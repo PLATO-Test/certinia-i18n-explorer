@@ -1,44 +1,156 @@
-"""Stub MCP server: one diagnostic tool, used to prove the plugin can launch it."""
+"""The MCP server behind the plugin (stdio).
+
+Built on the SDK's low-level server on purpose: it passes tool arguments through
+without validating them against the input schema, so every call, valid or not, is
+counted, recorded in the trajectory, and report_finding answers with its own
+field-level errors.
+
+One server process lives as long as the Claude Code session. start_run opens a run
+(closing any earlier one); every other tool acts on the current run.
+"""
 
 from __future__ import annotations
 
-import json
+import asyncio
 import os
-import sys
+import re
+from datetime import datetime
+from importlib.metadata import version
+from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import anyio
 import mcp_types as types
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
+from . import options
+from .browser import BrowserSession, SetupError
+from .findings import load_schema
+from .session import TOOL_NAMES, RunInfo, Session, input_schemas
+from .texts import Texts, load_texts
+
 SERVER_NAME = "explorer"
+DISTRIBUTION = "i18n-explorer"
+# Must match `model:` in agents/explorer.md (a test checks it); the server cannot see
+# which model the agent actually runs on.
+MODEL_CONFIGURED = "claude-sonnet-5"
+START_SCHEMA = {"type": "object", "properties": {"arguments": {"type": "string"}}, "required": ["arguments"]}
 
 
-async def _list_tools(ctx: Any, params: Any) -> types.ListToolsResult:
-    return types.ListToolsResult(tools=[
-        types.Tool(name="diag", description="Report the server's runtime environment.",
-                   inputSchema={"type": "object", "properties": {}}),
-    ])
+def project_dir() -> Path:
+    """The user's project folder, passed in by .mcp.json; the working directory otherwise."""
+    return Path(os.environ.get("I18N_EXPLORER_PROJECT_DIR") or os.getcwd())
 
 
-async def _call_tool(ctx: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
-    info = {
-        "tool": params.name,
-        "arguments": params.arguments,
-        "cwd": os.getcwd(),
-        "executable": sys.executable,
-        "version": sys.version,
-        "I18N_EXPLORER_PROJECT_DIR": os.environ.get("I18N_EXPLORER_PROJECT_DIR"),
-        "UV_PROJECT_ENVIRONMENT": os.environ.get("UV_PROJECT_ENVIRONMENT"),
-    }
-    return types.CallToolResult(content=[types.TextContent(type="text", text=json.dumps(info, indent=2))])
+def run_id_for(base_url: str, when: datetime) -> str:
+    parts = urlsplit(base_url)
+    host = parts.hostname or "site"
+    name = f"{host}-{parts.port}" if parts.port else host
+    return f"{when:%Y%m%d-%H%M%S}-{re.sub(r'[^A-Za-z0-9.-]', '_', name)}"
+
+
+def run_folder(output_dir: str, run_id: str, base: Path) -> tuple[Path, str]:
+    """The run folder, and how to show it: relative to the project folder when inside it."""
+    root = Path(output_dir)
+    root = root if root.is_absolute() else base / root
+    folder = root / run_id
+    suffix = 2
+    while folder.exists():
+        folder = root / f"{run_id}-{suffix}"
+        suffix += 1
+    try:
+        shown = folder.resolve().relative_to(base.resolve()).as_posix()
+    except ValueError:
+        shown = folder.resolve().as_posix()
+    return folder, shown
+
+
+def _content(block: dict[str, Any]) -> types.TextContent | types.ImageContent:
+    if block["type"] == "image":
+        return types.ImageContent(type="image", data=block["data"], mimeType=block["mimeType"])
+    return types.TextContent(type="text", text=block["text"])
+
+
+def _result(text: str, is_error: bool = False) -> types.CallToolResult:
+    return types.CallToolResult(content=[types.TextContent(type="text", text=text)], isError=is_error)
+
+
+class Explorer:
+    """The server's state: the texts, the schema and the current run."""
+
+    def __init__(self, texts: Texts | None = None) -> None:
+        self.texts = texts or load_texts()
+        self.schema = load_schema()
+        self.session: Session | None = None
+        self._start_lock = asyncio.Lock()
+
+    def tools(self) -> list[types.Tool]:
+        schemas = input_schemas(self.schema)
+        tools = [types.Tool(name="start_run", description=self.texts.tools["start_run"], inputSchema=START_SCHEMA)]
+        tools += [types.Tool(name=n, description=self.texts.tools[n], inputSchema=schemas[n]) for n in TOOL_NAMES]
+        return tools
+
+    async def start_run(self, arguments: str) -> types.CallToolResult:
+        async with self._start_lock:
+            try:
+                opts = options.parse(arguments)
+            except options.OptionsError as exc:
+                return _result(self.texts.msg("run_not_started", message=exc, usage=options.USAGE), True)
+            await self.close()
+            base = project_dir()
+            started = datetime.now().astimezone()
+            run_id = run_id_for(opts.base_url, started)
+            folder, shown = run_folder(opts.output_dir, run_id, base)
+            info = RunInfo(run_id=folder.name, base_url=opts.base_url, plugin_version=version(DISTRIBUTION),
+                           model_configured=MODEL_CONFIGURED, run_dir=folder, display_dir=shown)
+            browser = BrowserSession(base_url=opts.base_url, messages=self.texts)
+            session = Session(info=info, texts=self.texts, limits=opts.limits, browser=browser, schema=self.schema)
+            try:
+                text = await session.start(arguments)
+            except SetupError as exc:
+                await session.close()
+                return _result(self.texts.msg("error", message=exc), True)
+            self.session = session
+            return _result(text)
+
+    async def call(self, name: str, arguments: dict[str, Any] | None) -> types.CallToolResult:
+        if name == "start_run":
+            return await self.start_run(str((arguments or {}).get("arguments", "")))
+        if name not in TOOL_NAMES:
+            return _result(self.texts.msg("error", message=f"unknown tool {name}"), True)
+        if self.session is None:
+            return _result(self.texts.msg("no_run"), True)
+        result = await self.session.call(name, arguments)
+        return types.CallToolResult(content=[_content(b) for b in result["content"]],
+                                    isError=bool(result.get("is_error")))
+
+    async def close(self) -> None:
+        if self.session is not None:
+            session, self.session = self.session, None
+            await session.close()
+
+
+def build_server(explorer: Explorer) -> Server:
+    async def list_tools(ctx: Any, params: Any) -> types.ListToolsResult:
+        return types.ListToolsResult(tools=explorer.tools())
+
+    async def call_tool(ctx: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
+        return await explorer.call(params.name, params.arguments)
+
+    return Server(SERVER_NAME, version=version(DISTRIBUTION), on_list_tools=list_tools, on_call_tool=call_tool)
 
 
 async def _serve() -> None:
-    server = Server(SERVER_NAME, version="0.1.0", on_list_tools=_list_tools, on_call_tool=_call_tool)
-    async with stdio_server() as (read_stream, write_stream):
-        await server.run(read_stream, write_stream, server.create_initialization_options())
+    explorer = Explorer()
+    server = build_server(explorer)
+    try:
+        async with stdio_server() as (read_stream, write_stream):
+            await server.run(read_stream, write_stream, server.create_initialization_options())
+    finally:
+        with anyio.CancelScope(shield=True):
+            await explorer.close()
 
 
 def main() -> None:

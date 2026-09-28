@@ -1,0 +1,160 @@
+"""report.md: a pure renderer from the findings document and coverage to markdown.
+
+No I/O here, so another format (HTML) can be added next to it from the same inputs.
+All links are relative to the run folder, where report.md is written.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime
+from typing import Any
+
+SEVERITIES = ("high", "medium", "low")
+LANGUAGE_NAMES = {"fr": "French", "en": "English", "other": "Other or undeclared language"}
+STATUS_TEXT = {
+    "completed": "completed",
+    "budget_exhausted": "budget exhausted",
+    "incomplete": "incomplete: finish was not called (the run is still in progress, or the agent "
+                  "stopped early); the findings recorded so far are included",
+}
+LIMIT_NAMES = {"tool_calls": "tool calls", "screenshots": "screenshots", "time": "time"}
+REVIEW_NOTE = ("> **Review required.** These findings were produced by an AI agent. They are not "
+               "deterministic and may be incomplete or wrong. A person who reads both English and "
+               "Canadian French must review each one before acting on it.")
+
+
+def code(text: str | None) -> str:
+    """Inline code that survives backticks and line breaks in the text."""
+    if text is None or text == "":
+        return "—"
+    flat = re.sub(r"\s*\n\s*", " ⏎ ", text)
+    longest = max((len(m) for m in re.findall(r"`+", flat)), default=0)
+    fence = "`" * (longest + 1)
+    pad = " " if flat.startswith("`") or flat.endswith("`") else ""
+    return f"{fence}{pad}{flat}{pad}{fence}"
+
+
+def cell(text: Any) -> str:
+    """Plain text safe inside a table cell."""
+    return str(text).replace("|", "\\|").replace("\n", " ")
+
+
+def link(url: str | None) -> str:
+    return f"<{url}>" if url else "—"
+
+
+def _when(iso: str | None) -> str:
+    if not iso:
+        return "—"
+    try:
+        return datetime.fromisoformat(iso).strftime("%Y-%m-%d %H:%M:%S %z").strip()
+    except ValueError:
+        return iso
+
+
+def _duration(seconds: float) -> str:
+    minutes, secs = divmod(int(round(seconds)), 60)
+    return f"{minutes} min {secs:02d} s"
+
+
+def _evidence(paths: list[str]) -> str:
+    items = []
+    for path in paths:
+        target = path.split("#", 1)[0]
+        label = path.replace("#seq=", ", entry ") if "#seq=" in path else path
+        items.append(f"[{label}]({target})")
+    return ", ".join(items) or "—"
+
+
+def _metadata(run: dict[str, Any], count: int) -> list[str]:
+    used, lim = run["budget_used"], run["limits"]
+    exhausted = f" · limit reached: {LIMIT_NAMES.get(used['exhausted'], used['exhausted'])}" if used["exhausted"] else ""
+    rows = [
+        ("Target", link(run["base_url"])),
+        ("Status", STATUS_TEXT.get(run["status"], run["status"])),
+        ("Started", _when(run["started_at"])),
+        ("Finished", _when(run["finished_at"])),
+        ("Duration", _duration(run["duration_s"])),
+        ("Budget used", f"{used['tool_calls']}/{lim['max_tool_calls']} tool calls · "
+                        f"{used['screenshots']}/{lim['max_screenshots']} screenshots · "
+                        f"{used['minutes']:g}/{lim['max_minutes']:g} min{exhausted}"),
+        ("Model", f"{run['model_configured']} (configured)"),
+        ("Plugin version", run["plugin_version"]),
+        ("Findings", str(count)),
+        ("Run ID", run["run_id"]),
+    ]
+    return ["| | |", "|---|---|", *(f"| {k} | {cell(v)} |" for k, v in rows)]
+
+
+def _summary_table(findings: list[dict[str, Any]]) -> list[str]:
+    if not findings:
+        return ["No findings were reported."]
+    counts: dict[str, dict[str, int]] = {}
+    for f in findings:
+        counts.setdefault(f["category"], dict.fromkeys(SEVERITIES, 0))[f["severity"]] += 1
+    order = sorted(counts, key=lambda c: (-sum(counts[c].values()), c))
+    lines = ["| Category | High | Medium | Low | Total |", "|---|---:|---:|---:|---:|"]
+    for category in order:
+        c = counts[category]
+        lines.append(f"| {category} | {c['high']} | {c['medium']} | {c['low']} | {sum(c.values())} |")
+    totals = {s: sum(counts[c][s] for c in counts) for s in SEVERITIES}
+    lines.append(f"| **Total** | **{totals['high']}** | **{totals['medium']}** | **{totals['low']}** | "
+                 f"**{len(findings)}** |")
+    return lines
+
+
+def _finding(f: dict[str, Any]) -> list[str]:
+    where = "French" if f["locale"] == "fr" else "English"
+    return [
+        f"### {f['id']} · {f['category']} · {f['severity']}",
+        "",
+        f"{f['description']}",
+        "",
+        f"- **Appears in:** {where} version",
+        f"- **FR URL:** {link(f['fr_url'])}",
+        f"- **EN URL:** {link(f['en_url'])}",
+        f"- **Element:** {code(f['element'])}",
+        f"- **EN text:** {code(f['en_text'])}",
+        f"- **FR text:** {code(f['fr_text'])}",
+        f"- **Suggested fix:** {code(f['suggested_fix'])}",
+        f"- **Evidence:** {_evidence(f['evidence'])}",
+    ]
+
+
+def _coverage(coverage: dict[str, Any]) -> list[str]:
+    lines = ["Taken from the trajectory: the pages and states the agent reached, by the page's declared "
+             "language. There is no site map, so pages the agent did not reach are not listed."]
+    languages = coverage.get("languages") or {}
+    if not languages:
+        lines += ["", "No pages were reached."]
+    for lang, data in languages.items():
+        pages = data["pages"]
+        lines += ["", f"### {LANGUAGE_NAMES.get(lang, lang)}", "",
+                  f"{len(pages)} pages · {data['dialogs_opened']} dialogs opened · "
+                  f"{data['forms_submitted']} form submissions", "",
+                  "| Page | Dialogs opened | Forms submitted |", "|---|---|---|"]
+        for page in pages:
+            dialogs = ", ".join(code(d) for d in page["dialogs"]) or "—"
+            forms = "; ".join(f"{code(f['form'])}: {', '.join(f['submitted'])}" for f in page["forms"]) or "—"
+            lines.append(f"| {code(page['path'])} | {cell(dialogs)} | {cell(forms)} |")
+    blocked = coverage.get("blocked_navigations") or []
+    if blocked:
+        lines += ["", f"Navigations to other sites that were blocked: {len(blocked)} "
+                      f"({', '.join(code(u) for u in blocked[:10])}{', …' if len(blocked) > 10 else ''})"]
+    return lines
+
+
+def render(document: dict[str, Any], coverage: dict[str, Any]) -> str:
+    run, findings = document["run"], document["findings"]
+    lines = [f"# i18n-explorer report: {run['base_url']}", "", REVIEW_NOTE, "", "## Run", "",
+             *_metadata(run, len(findings))]
+    if run.get("finish_summary"):
+        lines += ["", "**Agent's summary:** " + run["finish_summary"].strip()]
+    lines += ["", "## Summary", "", *_summary_table(findings)]
+    if findings:
+        lines += ["", "## Findings"]
+        for f in findings:
+            lines += ["", *_finding(f)]
+    lines += ["", "## Coverage", "", *_coverage(coverage), ""]
+    return "\n".join(lines)

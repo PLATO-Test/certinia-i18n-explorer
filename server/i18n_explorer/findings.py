@@ -1,0 +1,100 @@
+"""report_finding: validation against the findings schema, and the findings file.
+
+A report is validated against the finding definition minus the fields the server
+adds (id, evidence). Every field-level error is returned at once, so the agent can
+correct all of them in one retry. A valid report is recorded as given.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+from dataclasses import dataclass, field
+from functools import cache
+from pathlib import Path
+from typing import Any, Callable
+
+import jsonschema
+
+SCHEMA_FILE = Path(__file__).parent / "schema" / "findings.schema.json"
+SCHEMA_VERSION = "1.0.0"
+SERVER_FIELDS = ("id", "evidence")
+AGENT_FIELDS = ("category", "severity", "locale", "fr_url", "en_url", "element", "fr_text", "en_text",
+                "suggested_fix", "description")
+
+
+@cache
+def load_schema() -> dict[str, Any]:
+    return json.loads(SCHEMA_FILE.read_text(encoding="utf-8"))
+
+
+def _validator(schema: dict[str, Any]) -> jsonschema.Draft202012Validator:
+    return jsonschema.Draft202012Validator(schema, format_checker=jsonschema.FormatChecker())
+
+
+def report_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    """The finding definition as the agent reports it: without the server's fields."""
+    finding = copy.deepcopy(schema["$defs"]["finding"])
+    for name in SERVER_FIELDS:
+        finding["properties"].pop(name)
+        finding["required"].remove(name)
+    return {"$schema": schema["$schema"], **finding}
+
+
+def field_errors(validator: jsonschema.Draft202012Validator, report: Any) -> list[str]:
+    """Every validation error, one line per field, in field order."""
+    messages: list[str] = []
+    for err in sorted(validator.iter_errors(report), key=lambda e: [str(p) for p in e.absolute_path]):
+        where = ".".join(str(p) for p in err.absolute_path)
+        if "then" in err.schema_path and err.validator == "type" and isinstance(report, dict):
+            text = f"{where}: required when locale is {report.get('locale')!r}, got {err.instance!r}"
+        elif err.validator == "additionalProperties":
+            text = f"{err.message}; allowed fields: {', '.join(AGENT_FIELDS)}"
+        else:
+            text = f"{where}: {err.message}" if where else err.message
+        if text not in messages:
+            messages.append(text)
+    return messages
+
+
+def affected_url(report: dict[str, Any]) -> str | None:
+    """The URL of the language version where the problem appears."""
+    return report.get("fr_url") if report.get("locale") == "fr" else report.get("en_url")
+
+
+@dataclass
+class FindingStore:
+    schema: dict[str, Any]
+    messages: Any  # texts.Texts
+    evidence_for: Callable[[str | None, int], list[str]]  # (affected URL, seq) -> evidence paths
+    findings: list[dict[str, Any]] = field(default_factory=list)
+    events: list[dict[str, Any]] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        self._validator = _validator(report_schema(self.schema))
+
+    def report(self, args: dict[str, Any], seq: int) -> str:
+        errors = field_errors(self._validator, args)
+        if errors:
+            message = "; ".join(errors)
+            self.events.append({"seq": seq, "event": "invalid", "message": message})
+            return self.messages.msg("invalid", message=message)
+        finding = {"id": f"F{len(self.findings) + 1:03d}"}
+        finding.update({k: args[k] for k in AGENT_FIELDS})
+        finding["evidence"] = self.evidence_for(affected_url(args), seq)
+        self.findings.append(finding)
+        self.events.append({"seq": seq, "event": "recorded", "id": finding["id"]})
+        return self.messages.msg("recorded", n=len(self.findings))
+
+
+def validate_document(document: dict[str, Any], schema: dict[str, Any]) -> None:
+    _validator(schema).validate(document)
+
+
+def write_json(path: Path, document: dict[str, Any]) -> None:
+    """Write through a temporary file, so a reader never sees half a file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, path)

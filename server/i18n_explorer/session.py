@@ -1,0 +1,412 @@
+"""One exploration run: the tools, their budget accounting, the trajectory and the outputs.
+
+Every tool call goes through Session.call, which serialises calls (the browser has one
+page), counts them against the budget, records them in trajectory.jsonl, and appends
+the budget line to the result.
+
+Once a limit reaches 100% the run winds down: report_finding (up to GRACE_REPORTS more)
+and finish are accepted, every other tool is refused with the exhausted message. The
+server cannot stop the agent, so findings.json and report.md are rewritten after every
+recorded finding: a run that ends without finish (turn limit, rate limit, interrupted)
+keeps everything reported so far, with status "incomplete".
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import time
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from . import coverage, report_md
+from .browser import BrowserSession, Refused, SetupError, Target, ToolError
+from .budget import Budget, Limits
+from .findings import SCHEMA_VERSION, FindingStore, report_schema, validate_document, write_json
+from .texts import Texts
+
+READ_PAGE_CAP = 12000
+# After a limit reaches 100%, unreported findings must not be lost: report_finding is
+# still accepted this many more times, and finish once; every other tool is refused.
+GRACE_REPORTS = 25
+
+TOOL_NAMES = ("navigate", "read_page", "screenshot", "click", "fill", "select", "press",
+              "inspect", "page_info", "report_finding", "finish")
+
+_TARGET = {
+    "type": "object",
+    "properties": {
+        "testid": {"type": "string"},
+        "role": {"type": "string"},
+        "name": {"type": "string"},
+        "index": {"type": "integer", "minimum": 0},
+    },
+}
+
+
+def _strip_descriptions(node: Any) -> Any:
+    """The agent learns the fields from its instructions, not from schema descriptions."""
+    if isinstance(node, dict):
+        return {k: _strip_descriptions(v) for k, v in node.items() if k != "description"}
+    if isinstance(node, list):
+        return [_strip_descriptions(v) for v in node]
+    return node
+
+
+def input_schemas(schema: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """JSON input schemas of the run tools. report_finding's fields come from the findings schema."""
+    report = report_schema(schema)
+    obj = lambda props, req=(): {"type": "object", "properties": props, "required": list(req)}  # noqa: E731
+    return {
+        "navigate": obj({"url": {"type": "string"}}, ["url"]),
+        "read_page": obj({}),
+        "screenshot": obj({"full_page": {"type": "boolean", "default": False}}),
+        "click": obj({"target": _TARGET}, ["target"]),
+        "fill": obj({"target": _TARGET, "value": {"type": "string"}}, ["target", "value"]),
+        "select": obj({"target": _TARGET, "value": {"type": "string"}}, ["target", "value"]),
+        "press": obj({"key": {"type": "string"}, "target": _TARGET}, ["key"]),
+        "inspect": obj({"target": _TARGET}, ["target"]),
+        "page_info": obj({}),
+        "report_finding": obj(_strip_descriptions(report["properties"]), report["required"]),
+        "finish": obj({"summary": {"type": "string"}}, ["summary"]),
+    }
+
+
+def norm_path(path: str | None) -> str | None:
+    """Compare paths ignoring a trailing slash, so /fr/ and /fr match."""
+    return (path.rstrip("/") or "/") if path else path
+
+
+def _now() -> datetime:
+    return datetime.now().astimezone()
+
+
+def _text(s: str) -> dict[str, Any]:
+    return {"type": "text", "text": s}
+
+
+def _append_line(blocks: list[dict[str, Any]], line: str) -> None:
+    for block in reversed(blocks):
+        if block["type"] == "text":
+            block["text"] += "\n\n" + line
+            return
+    blocks.append(_text(line))
+
+
+@dataclass
+class RunInfo:
+    run_id: str
+    base_url: str
+    plugin_version: str
+    model_configured: str
+    run_dir: Path
+    display_dir: str  # how the run folder is shown to the agent and the user
+
+
+@dataclass
+class Session:
+    info: RunInfo
+    texts: Texts
+    limits: Limits
+    browser: BrowserSession
+    schema: dict[str, Any]
+    events: list[dict[str, Any]] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        self.budget = Budget(self.limits)
+        self.started_at = _now()
+        self.lock = asyncio.Lock()
+        self.grace_reports = 0
+        self.finished = False
+        self.finished_after_limit = False
+        self.closed = False
+        self.summary: str | None = None
+        self.finished_at: datetime | None = None
+        self.screenshots: list[dict[str, Any]] = []
+        self.path_events: list[tuple[int, str]] = []  # (seq, page path) after each browser call
+        self.last_lang: str | None = None
+        self.store = FindingStore(self.schema, self.texts, self._evidence_for)
+        self.started = False
+        self.run_dir = self.info.run_dir
+        self.trajectory_file = self.run_dir / "trajectory.jsonl"
+        self._impl = {
+            "navigate": self._navigate, "read_page": self._read_page, "screenshot": self._screenshot,
+            "click": self._click, "fill": self._fill, "select": self._select, "press": self._press,
+            "inspect": self._inspect, "page_info": self._page_info,
+            "report_finding": self._report_finding, "finish": self._finish,
+        }
+        assert tuple(self._impl) == TOOL_NAMES
+
+    # -- lifecycle -------------------------------------------------------------
+    async def start(self, arguments: str) -> str:
+        """Open the browser at the base URL. Returns start_run's result."""
+        async with self.lock:
+            event: dict[str, Any] = {"seq": 0, "ts": _now().isoformat(), "tool": "start_run",
+                                     "args": {"arguments": arguments}}
+            await self.browser.start()
+            try:
+                final, status, title = await self.browser.navigate(self.info.base_url)
+            except ToolError as exc:
+                raise SetupError(f"cannot open {self.info.base_url} ({exc}). Check that the site is "
+                                 f"running and reachable from this machine") from None
+            opened = self.texts.msg("navigated", url=final, status=status, title=title)
+            self.run_dir.mkdir(parents=True, exist_ok=True)
+            self.started = True
+            state = await self._record_state(0)
+            lim = self.limits
+            text = self.texts.msg("run_started", base_url=self.info.base_url, output=self.info.display_dir,
+                                  calls=lim.max_tool_calls, shots=lim.max_screenshots,
+                                  minutes=f"{lim.max_minutes:g}", opened=opened)
+            event.update({"result": text, "budget": self.budget.snapshot()})
+            self._add_state(event, state)
+            self._log(event)
+            self.write_outputs()
+            return text
+
+    async def close(self) -> None:
+        """Close the browser and write the final outputs (status incomplete unless finished)."""
+        if self.closed:
+            return
+        self.closed = True
+        try:
+            await self.browser.close()
+        finally:
+            if self.started:
+                self.write_outputs()
+
+    # -- the single entry point for every tool call -------------------------
+    async def call(self, name: str, args: dict[str, Any] | None) -> dict[str, Any]:
+        args = args or {}
+        async with self.lock:
+            started = time.monotonic()
+            self.budget.check_exhausted()  # time runs out between calls too
+            self.budget.tool_calls += 1
+            seq = self.budget.tool_calls
+            event: dict[str, Any] = {"seq": seq, "ts": _now().isoformat(), "tool": name, "args": args}
+            page = self.browser.page
+            if page is not None and page.url.startswith("http"):
+                event["path_before"] = urlsplit(page.url).path
+                event["lang_before"] = self.last_lang
+            is_error = False
+            extra: dict[str, Any] = {}
+            # after a limit reached 100%: only report_finding (up to GRACE_REPORTS) and finish
+            winding_down = self.budget.exhausted is not None
+            accepted = not self.finished and (not winding_down or name == "finish" or (
+                name == "report_finding" and self.grace_reports < GRACE_REPORTS))
+            if not accepted:
+                if self.finished:
+                    blocks = [_text(self.texts.msg("finished"))]
+                elif name == "report_finding":
+                    blocks = [_text(self.texts.msg("reports_used_up"))]
+                else:
+                    blocks = []
+                event["after_stop" if self.finished else "refused_after_limit"] = True
+            else:
+                if winding_down:
+                    event["after_limit"] = True
+                try:
+                    blocks, extra = await self._impl[name](args, seq)
+                except ToolError as exc:
+                    blocks, is_error = [_text(str(exc))], not isinstance(exc, Refused)
+                except Exception as exc:  # a tool must never crash the run
+                    blocks, is_error = [_text(self.texts.msg("error", message=str(exc)[:300]))], True
+                if winding_down and name == "report_finding":
+                    self.grace_reports += 1
+            browser_call = accepted and name not in ("report_finding", "finish")
+            state = await self._record_state(seq) if browser_call else {}
+
+            exhausted = self.budget.check_exhausted()
+            line = self._budget_line()
+            if exhausted:
+                line += "\n" + self.texts.msg("exhausted", limit=self._limit_name(exhausted))
+            elif (wrap := self.budget.wrap_up_limit()):
+                line += "\n" + self.texts.msg("wrap_up", limit=self._limit_name(wrap))
+            if not self.finished or name != "finish":
+                _append_line(blocks, line)
+
+            result_text = "\n".join(b["text"] for b in blocks if b["type"] == "text")
+            event.update({
+                "result_chars": len(result_text),
+                "result": result_text,
+                "is_error": is_error,
+                "elapsed_s": round(time.monotonic() - started, 3),
+                "budget": self.budget.snapshot(),
+                **extra,
+            })
+            self._add_state(event, state)
+            self._log(event)
+            if accepted and (name == "finish" or extra.get("finding_event") == "recorded"):
+                self.write_outputs()
+        if accepted and name == "finish":
+            await self.close()
+        result: dict[str, Any] = {"content": blocks}
+        if is_error:
+            result["is_error"] = True
+        return result
+
+    # -- outputs -------------------------------------------------------------
+    def status(self) -> str:
+        if not self.finished:
+            return "incomplete"
+        return "budget_exhausted" if self.finished_after_limit else "completed"
+
+    def document(self) -> dict[str, Any]:
+        end = self.finished_at or _now()
+        used = self.budget.snapshot()
+        run = {
+            "schema_version": SCHEMA_VERSION,
+            "run_id": self.info.run_id,
+            "plugin_version": self.info.plugin_version,
+            "model_configured": self.info.model_configured,
+            "base_url": self.info.base_url,
+            "started_at": self.started_at.isoformat(),
+            "finished_at": self.finished_at.isoformat() if self.finished_at else None,
+            "duration_s": round((end - self.started_at).total_seconds(), 1),
+            "status": self.status(),
+            "limits": self.limits.as_dict(),
+            "budget_used": {"tool_calls": used["tool_calls"], "screenshots": used["screenshots"],
+                            "minutes": used["minutes"], "exhausted": used["exhausted"]},
+            "finish_summary": self.summary,
+        }
+        return {"run": run, "findings": list(self.store.findings)}
+
+    def write_outputs(self) -> None:
+        document = self.document()
+        validate_document(document, self.schema)
+        write_json(self.run_dir / "findings.json", document)
+        report = report_md.render(document, coverage.build(self.events))
+        tmp = self.run_dir / "report.md.tmp"
+        tmp.write_text(report, encoding="utf-8", newline="\n")
+        tmp.replace(self.run_dir / "report.md")
+
+    def _log(self, event: dict[str, Any]) -> None:
+        self.events.append(event)
+        with self.trajectory_file.open("a", encoding="utf-8", newline="\n") as out:
+            out.write(json.dumps(event, ensure_ascii=False) + "\n")
+
+    # -- budget text ---------------------------------------------------------
+    def _limit_name(self, key: str | None) -> str:
+        return self.texts.messages["limit_names"].get(key or "", key or "")
+
+    def _budget_line(self) -> str:
+        b, lim = self.budget, self.limits
+        return self.texts.msg(
+            "budget_line", calls=b.tool_calls, max_calls=lim.max_tool_calls, shots=b.screenshots,
+            max_shots=lim.max_screenshots, minutes=f"{b.minutes():.1f}", max_minutes=f"{lim.max_minutes:g}",
+        )
+
+    # -- state recorded after each browser call ------------------------------
+    async def _record_state(self, seq: int) -> dict[str, Any]:
+        if self.browser.page is None:
+            return {}
+        state = await self.browser.state()
+        path = state.get("path")
+        if path:
+            self.path_events.append((seq, path))
+        self.last_lang = state.get("lang")
+        return state
+
+    def _add_state(self, event: dict[str, Any], state: dict[str, Any]) -> None:
+        if state:
+            event["url"] = state.get("url")
+            event["path"] = state.get("path")
+            event["lang"] = state.get("lang")
+            event["dialog_open"] = state.get("dialog_open")
+            event["dialogs"] = state.get("dialogs")
+        if self.browser.blocked_navigations:
+            event["blocked_navigations"] = list(self.browser.blocked_navigations)
+            self.browser.blocked_navigations.clear()
+        if self.browser.native_dialogs:
+            event["native_dialogs"] = list(self.browser.native_dialogs)
+            self.browser.native_dialogs.clear()
+
+    def _evidence_for(self, url: str | None, seq: int) -> list[str]:
+        """The latest screenshot of the page, then its latest trajectory entry."""
+        want = norm_path(urlsplit(url).path) if url else None
+        evidence: list[str] = []
+        shot = next((s for s in reversed(self.screenshots) if want and norm_path(s["path"]) == want), None)
+        if shot:
+            evidence.append(shot["file"])
+        at = next((s for s, path in reversed(self.path_events) if want and norm_path(path) == want), seq)
+        evidence.append(f"trajectory.jsonl#seq={at}")
+        return evidence
+
+    # -- tools -----------------------------------------------------------------
+    def _action_text(self, template: str, result, **kw: Any) -> str:
+        m = self.texts.messages
+        return self.texts.msg(template, url=result.url, nav=m["nav_navigated"] if result.navigated else m["nav_same"],
+                              dialog=m["yes"] if result.dialog_open else m["no"], **kw)
+
+    @staticmethod
+    def _action_extra(result) -> dict[str, Any]:
+        extra: dict[str, Any] = {"navigated": result.navigated}
+        if result.submit:
+            extra["submit"] = result.submit
+        if result.popup:
+            extra["popup"] = result.popup
+        return extra
+
+    async def _navigate(self, args, seq):
+        final, status, title = await self.browser.navigate(str(args.get("url", "")))
+        return [_text(self.texts.msg("navigated", url=final, status=status, title=title))], {}
+
+    async def _read_page(self, args, seq):
+        return [_text(await self.browser.read_page(READ_PAGE_CAP))], {}
+
+    async def _screenshot(self, args, seq):
+        full = bool(args.get("full_page", False))
+        rel = f"screenshots/{seq:03d}.png"
+        data, clipped = await self.browser.screenshot(full, self.run_dir / rel)
+        self.budget.screenshots += 1
+        path = (await self.browser.state()).get("path")
+        self.screenshots.append({"seq": seq, "file": rel, "path": path, "full_page": full, "clipped": clipped})
+        blocks = [
+            {"type": "image", "data": base64.b64encode(data).decode("ascii"), "mimeType": "image/png"},
+            _text(self.texts.msg("screenshot_saved", k=self.budget.screenshots, max=self.limits.max_screenshots)),
+        ]
+        return blocks, {"screenshot": rel, "full_page": full, "clipped": clipped, "image_bytes": len(data)}
+
+    async def _click(self, args, seq):
+        result = await self.browser.click(Target.from_args(args.get("target")))
+        return [_text(self._action_text("clicked", result))], self._action_extra(result)
+
+    async def _press(self, args, seq):
+        key = str(args.get("key", ""))
+        target = Target.from_args(args.get("target")) if args.get("target") else None
+        result = await self.browser.press(key, target)
+        return [_text(self._action_text("pressed", result, key=key))], self._action_extra(result)
+
+    async def _fill(self, args, seq):
+        target = Target.from_args(args.get("target"))
+        value = await self.browser.fill(target, str(args.get("value", "")))
+        return [_text(self.texts.msg("filled", field=target.describe(), value=value))], {}
+
+    async def _select(self, args, seq):
+        label = await self.browser.select(Target.from_args(args.get("target")), str(args.get("value", "")))
+        return [_text(self.texts.msg("selected", label=label))], {}
+
+    async def _inspect(self, args, seq):
+        return [_text(await self.browser.inspect(Target.from_args(args.get("target"))))], {}
+
+    async def _page_info(self, args, seq):
+        return [_text(await self.browser.page_info())], {}
+
+    async def _report_finding(self, args, seq):
+        reply = self.store.report(args, seq)
+        return [_text(reply)], {"finding_event": self.store.events[-1]["event"]}
+
+    async def _finish(self, args, seq):
+        self.finished = True
+        self.finished_after_limit = self.budget.exhausted is not None
+        self.finished_at = _now()
+        self.summary = str(args.get("summary", ""))
+        findings = self.store.findings
+        severities = ", ".join(f"{sum(1 for f in findings if f['severity'] == s)} {s}"
+                               for s in ("high", "medium", "low"))
+        text = self.texts.msg("finish_result", status=self.status(), count=len(findings),
+                              severities=severities, report=f"{self.info.display_dir}/report.md")
+        return [_text(text)], {}

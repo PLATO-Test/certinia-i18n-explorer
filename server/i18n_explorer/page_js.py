@@ -1,0 +1,263 @@
+"""JavaScript evaluated by the harness, never by the agent.
+
+The agent has no JavaScript tool; these functions only implement read_page, inspect
+and page_info, and record page state (testids, open dialogs, form fill status) for
+the trajectory and coverage. Nothing here is specific to any app.
+"""
+
+# read_page: the visible content as an indented, accessibility-style tree.
+READ_PAGE_JS = r"""
+() => {
+  const NOTABLE_TAGS = new Set(["A","BUTTON","INPUT","SELECT","TEXTAREA","IMG","H1","H2","H3",
+    "H4","H5","H6","DIALOG","FORM","NAV","MAIN","HEADER","FOOTER","ASIDE","TABLE","SVG","IFRAME"]);
+  const NAME_FROM_CONTENT = new Set(["link","button","heading","tab","menuitem","option","cell",
+    "columnheader","rowheader","switch","checkbox","radio","treeitem","tooltip"]);
+  const NOTABLE_SELECTOR = "a[href],button,input,select,textarea,img,h1,h2,h3,h4,h5,h6,dialog," +
+    "form,nav,main,header,footer,aside,table,svg,iframe,[data-testid],[role],[aria-label],[lang],[aria-hidden='true']";
+  const htmlLang = (document.documentElement.getAttribute("lang") || "").toLowerCase();
+  const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
+  const q = (s) => JSON.stringify(s);
+
+  function visible(el) {
+    if (el.tagName === "DIALOG" && !el.open) return false;
+    if (typeof el.checkVisibility === "function" &&
+        !el.checkVisibility({visibilityProperty: true, opacityProperty: true})) return false;
+    const cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden" || cs.visibility === "collapse") return false;
+    if (el.tagName === "INPUT" && (el.type || "").toLowerCase() === "hidden") return false;
+    return true;
+  }
+  function visuallyHidden(el) {
+    const r = el.getBoundingClientRect();
+    return r.width <= 1 && r.height <= 1;
+  }
+  function role(el) {
+    const explicit = clean(el.getAttribute("role")).split(" ")[0];
+    if (explicit) return explicit;
+    const t = el.tagName;
+    if (t === "A") return el.hasAttribute("href") ? "link" : "";
+    if (t === "BUTTON") return "button";
+    if (/^H[1-6]$/.test(t)) return "heading";
+    if (t === "INPUT") {
+      const ty = (el.type || "text").toLowerCase();
+      return ({checkbox:"checkbox", radio:"radio", range:"slider", number:"spinbutton",
+               search:"searchbox", submit:"button", button:"button", reset:"button",
+               image:"button"})[ty] || "textbox";
+    }
+    if (t === "SELECT") return el.multiple || el.size > 1 ? "listbox" : "combobox";
+    if (t === "TEXTAREA") return "textbox";
+    if (t === "IMG") return el.getAttribute("alt") === "" ? "presentation" : "img";
+    if (t === "DIALOG") return "dialog";
+    if (t === "FORM") return "form";
+    if (t === "NAV") return "navigation";
+    if (t === "MAIN") return "main";
+    if (t === "HEADER") return el.closest("article,aside,main,nav,section") ? "" : "banner";
+    if (t === "FOOTER") return el.closest("article,aside,main,nav,section") ? "" : "contentinfo";
+    if (t === "ASIDE") return "complementary";
+    if (t === "TABLE") return "table";
+    if (t === "SVG") return "graphics";
+    if (t === "IFRAME") return "iframe";
+    return "";
+  }
+  function name(el, r) {
+    const label = el.getAttribute("aria-label");
+    if (label) return clean(label);
+    const by = el.getAttribute("aria-labelledby");
+    if (by) {
+      const txt = by.split(/\s+/).map((id) => document.getElementById(id))
+        .filter(Boolean).map((n) => clean(n.innerText || n.textContent)).join(" ");
+      if (txt) return txt;
+    }
+    if (el.labels && el.labels.length) return clean([...el.labels].map((l) => l.innerText).join(" "));
+    if (el.tagName === "IMG") return clean(el.getAttribute("alt"));
+    if (el.tagName === "INPUT" && ["submit","button","reset"].includes((el.type||"").toLowerCase()))
+      return clean(el.value);
+    if (NAME_FROM_CONTENT.has(r)) return clean(el.innerText || el.textContent);
+    if (r === "dialog" || r === "alertdialog") {
+      const h = el.querySelector("h1,h2,h3,h4,h5,h6");
+      if (h) return clean(h.innerText);
+    }
+    return clean(el.getAttribute("title"));
+  }
+  function attrs(el, r) {
+    const out = [];
+    const tid = el.getAttribute("data-testid");
+    if (tid) out.push(`[testid=${tid}]`);
+    if (/^H[1-6]$/.test(el.tagName)) out.push(`[level=${el.tagName[1]}]`);
+    const lang = el.getAttribute("lang");
+    if (lang && lang.toLowerCase() !== htmlLang) out.push(`[lang=${lang}]`);
+    if (el.tagName === "A" && el.hasAttribute("href")) out.push(`-> ${el.getAttribute("href")}`);
+    if (["INPUT","TEXTAREA","SELECT"].includes(el.tagName)) {
+      const ty = el.tagName === "INPUT" ? (el.type || "text").toLowerCase() : el.tagName.toLowerCase();
+      out.push(`type=${ty}`);
+      if (el.name) out.push(`name=${q(el.name)}`);
+      if (el.tagName === "SELECT") {
+        const sel = el.selectedOptions && el.selectedOptions[0];
+        out.push(`selected=${q(sel ? clean(sel.text) : "")}`);
+        out.push(`options=[${[...el.options].map((o) => clean(o.text)).join(" | ")}]`);
+      } else if (["checkbox","radio"].includes(ty)) {
+        out.push(el.checked ? "checked" : "unchecked");
+      } else if (!["submit","button","reset","image"].includes(ty)) {
+        out.push(`value=${q(ty === "password" && el.value ? "********" : el.value)}`);
+      }
+      const ph = el.getAttribute("placeholder");
+      if (ph) out.push(`placeholder=${q(ph)}`);
+      if (el.required) out.push("required");
+      if (el.disabled) out.push("disabled");
+      if (el.getAttribute("aria-invalid") === "true") out.push("invalid");
+      const desc = el.getAttribute("aria-describedby");
+      if (desc) {
+        const d = desc.split(/\s+/).map((id) => document.getElementById(id))
+          .filter((n) => n && visible(n)).map((n) => clean(n.innerText)).filter(Boolean).join(" ");
+        if (d) out.push(`description=${q(d)}`);
+      }
+    }
+    if (el.tagName === "IMG") {
+      const alt = el.getAttribute("alt");
+      out.push(alt === null ? "alt=(none)" : `alt=${q(alt)}`);
+      out.push(`src=${el.getAttribute("src") || ""}`);
+    }
+    if (el.tagName === "BUTTON" && el.disabled) out.push("disabled");
+    const title = el.getAttribute("title");
+    if (title && el.tagName !== "IMG") out.push(`title=${q(title)}`);
+    if (el.getAttribute("aria-expanded")) out.push(`expanded=${el.getAttribute("aria-expanded")}`);
+    const label = el.getAttribute("aria-label");
+    if (label && !el.querySelector(NOTABLE_SELECTOR) && !["INPUT","SELECT","TEXTAREA","IMG"].includes(el.tagName)) {
+      // the accessible name overrides the visible text; show both
+      const t = clean(el.innerText);
+      if (t && t !== clean(label)) out.push(`text=${q(t)}`);
+    }
+    if (r === "dialog" || r === "alertdialog") out.push("(open)");
+    if (el.getAttribute("aria-hidden") === "true") out.push("(aria-hidden)");
+    if (visuallyHidden(el)) out.push("(visually hidden)");
+    return out.join(" ");
+  }
+  function notable(el) {
+    if (NOTABLE_TAGS.has(el.tagName.toUpperCase())) {
+      if (el.tagName === "A" && !el.hasAttribute("href") && !el.hasAttribute("data-testid")) return false;
+      return true;
+    }
+    return el.hasAttribute("data-testid") || el.hasAttribute("role") ||
+           el.getAttribute("aria-hidden") === "true" ||
+           el.hasAttribute("aria-label") || (el.hasAttribute("lang") && el !== document.documentElement);
+  }
+  const lines = [];
+  function emit(depth, text) { lines.push("  ".repeat(depth) + "- " + text); }
+  function walk(el, depth) {
+    if (!visible(el)) return;
+    const tag = el.tagName.toUpperCase();
+    if (["SCRIPT","STYLE","NOSCRIPT","TEMPLATE","HEAD","META","LINK"].includes(tag)) return;
+    if (notable(el)) {
+      const r = role(el);
+      let n = name(el, r);
+      const leaf = !el.querySelector(NOTABLE_SELECTOR);
+      // an element notable only for its testid, lang or label: show its own text inline
+      const inline = !n && leaf && !["INPUT","SELECT","TEXTAREA","IMG","IFRAME","SVG"].includes(tag);
+      if (inline) n = clean(el.innerText);
+      const head = [r || tag.toLowerCase(), n ? q(n) : "", attrs(el, r)].filter(Boolean).join(" ");
+      emit(depth, head);
+      if (inline || ["INPUT","SELECT","TEXTAREA","IMG","IFRAME","SVG"].includes(tag)) return;
+      if (NAME_FROM_CONTENT.has(r) && !el.querySelector(NOTABLE_SELECTOR)) return;
+      children(el, depth + 1, NAME_FROM_CONTENT.has(r));
+      return;
+    }
+    if (!el.querySelector(NOTABLE_SELECTOR)) {
+      const t = clean(el.innerText);
+      if (t) emit(depth, `text ${q(t)}` + (visuallyHidden(el) ? " (visually hidden)" : ""));
+      return;
+    }
+    children(el, depth, false);
+  }
+  function children(el, depth, textInName) {
+    for (const node of el.childNodes) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        const t = clean(node.textContent);
+        if (t && !textInName) emit(depth, `text ${q(t)}`);
+      } else if (node.nodeType === Node.ELEMENT_NODE) {
+        walk(node, depth);
+      }
+    }
+  }
+  if (document.body) children(document.body, 0, false);
+  return lines.join("\n");
+}
+"""
+
+# inspect: box metrics, computed style and attributes of one element.
+INSPECT_JS = r"""
+(el) => {
+  const cs = getComputedStyle(el);
+  const r = el.getBoundingClientRect();
+  const attrs = {};
+  for (const a of el.attributes) attrs[a.name] = a.value;
+  return {
+    tag: el.tagName.toLowerCase(),
+    text: (el.innerText || el.value || "").replace(/\s+/g, " ").trim().slice(0, 300),
+    box: {x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height)},
+    scrollWidth: el.scrollWidth, clientWidth: el.clientWidth,
+    scrollHeight: el.scrollHeight, clientHeight: el.clientHeight,
+    overflowX: cs.overflowX, overflowY: cs.overflowY,
+    whiteSpace: cs.whiteSpace, textOverflow: cs.textOverflow,
+    lineClamp: cs.webkitLineClamp || cs.getPropertyValue("-webkit-line-clamp") || "none",
+    attributes: attrs,
+  };
+}
+"""
+
+# page_info: declared language and alternates.
+PAGE_INFO_JS = r"""
+() => ({
+  lang: document.documentElement.getAttribute("lang"),
+  dir: document.documentElement.getAttribute("dir") || getComputedStyle(document.documentElement).direction,
+  alternates: [...document.querySelectorAll("link[rel~='alternate'][hreflang]")]
+    .map((l) => ({hreflang: l.getAttribute("hreflang"), href: l.getAttribute("href")})),
+})
+"""
+
+# Page state recorded after every action (trajectory and coverage only), including the
+# declared language, so coverage can be reported per language.
+PAGE_STATE_JS = r"""
+() => {
+  const vis = (el) => {
+    if (typeof el.checkVisibility === "function") return el.checkVisibility({visibilityProperty: true});
+    const cs = getComputedStyle(el); return cs.display !== "none" && cs.visibility !== "hidden";
+  };
+  const dialogs = [...document.querySelectorAll("dialog[open],[role='dialog'],[role='alertdialog'],[aria-modal='true']")]
+    .filter(vis);
+  return {
+    testids: [...new Set([...document.querySelectorAll("[data-testid]")].map((e) => e.getAttribute("data-testid")))],
+    dialog_open: dialogs.length > 0,
+    dialogs: dialogs.map((d) => d.getAttribute("data-testid") || d.id || d.tagName.toLowerCase()),
+    forms: document.forms.length,
+    lang: document.documentElement.getAttribute("lang"),
+  };
+}
+"""
+
+# Before a click or key press: would it submit a form, and how filled is that form?
+SUBMIT_INFO_JS = r"""
+(el, key) => {
+  if (!el) return null;
+  const form = el.form || el.closest("form");
+  if (!form) return null;
+  const tag = el.tagName, ty = (el.getAttribute("type") || "").toLowerCase();
+  const submits = key
+    ? (key === "Enter" && tag === "INPUT" && !["checkbox","radio","button","submit","reset"].includes(ty))
+    : ((tag === "BUTTON" && (ty === "" || ty === "submit")) || (tag === "INPUT" && ["submit","image"].includes(ty)));
+  if (!submits) return null;
+  let filled = 0, empty = 0;
+  for (const f of form.elements) {
+    const t = (f.type || "").toLowerCase();
+    if (["submit","button","reset","hidden","file","image","fieldset"].includes(t) || f.tagName === "FIELDSET") continue;
+    if (f.tagName === "OUTPUT" || f.tagName === "SELECT") continue;  // a select always has a value
+    const has = ["checkbox","radio"].includes(t) ? f.checked : (f.value || "").trim() !== "";
+    if (has) filled++; else empty++;
+  }
+  return {
+    form_index: [...document.forms].indexOf(form),
+    form_testid: form.getAttribute("data-testid"),
+    fields_filled: filled, fields_empty: empty,
+    fill: filled === 0 ? "empty" : (empty === 0 ? "filled" : "partial"),
+  };
+}
+"""

@@ -1,0 +1,402 @@
+"""The browser the agent drives: Playwright (async), Chromium only, headless.
+
+The browser context is fixed: a 1280x800 viewport, the America/Toronto timezone and
+an fr-CA Accept-Language. The main frame can never leave the base URL's origin:
+navigate() refuses other sites, and a route guard answers any main-frame navigation
+(link, redirect, form post, new tab) to another origin with 204 No Content, so the
+browser stays where it is.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from dataclasses import dataclass, field
+from importlib.metadata import version
+from pathlib import Path
+from typing import Any
+from urllib.parse import urljoin, urlsplit
+
+from playwright.async_api import Browser, BrowserContext, Locator, Page, Playwright, async_playwright
+
+from .page_js import INSPECT_JS, PAGE_INFO_JS, PAGE_STATE_JS, READ_PAGE_JS, SUBMIT_INFO_JS
+
+ACTION_TIMEOUT_MS = 5000
+NAV_TIMEOUT_MS = 30000
+MAX_SCREENSHOT_HEIGHT = 7900  # the model's image input refuses a side above 8000 px
+
+VIEWPORT = {"width": 1280, "height": 800}
+DEVICE_SCALE_FACTOR = 1
+TIMEZONE_ID = "America/Toronto"
+ACCEPT_LANGUAGE = "fr-CA"
+
+
+def install_command() -> str:
+    """The command that installs the Chromium build this Playwright version drives."""
+    return f"uvx --from playwright=={version('playwright')} playwright install chromium"
+
+
+class ToolError(Exception):
+    """A failure the agent should read, already worded for it."""
+
+
+class SetupError(Exception):
+    """The browser cannot start; worded for the user."""
+
+
+@dataclass
+class Target:
+    testid: str | None = None
+    role: str | None = None
+    name: str | None = None
+    index: int | None = None
+
+    @classmethod
+    def from_args(cls, args: dict[str, Any] | None) -> "Target":
+        args = args or {}
+        index = args.get("index")
+        return cls(
+            testid=args.get("testid") or None,
+            role=args.get("role") or None,
+            name=args.get("name"),
+            index=int(index) if index is not None else None,
+        )
+
+    def describe(self) -> str:
+        if self.testid:
+            text = f"testid={self.testid}"
+        elif self.role:
+            text = f'{self.role} "{self.name}"' if self.name is not None else self.role
+        else:
+            text = "(no target)"
+        return text if self.index is None else f"{text} index {self.index}"
+
+
+def origin_of(url: str) -> str:
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}".lower()
+
+
+def allowed_url(url: str, origin: str) -> bool:
+    """The origin lock: only http(s) URLs on the base URL's origin may be opened."""
+    return url.startswith(("http://", "https://")) and origin_of(url) == origin
+
+
+@dataclass
+class ActionResult:
+    url: str
+    navigated: bool
+    dialog_open: bool
+    submit: dict[str, Any] | None = None
+    popup: str | None = None
+
+
+@dataclass
+class BrowserSession:
+    base_url: str
+    messages: Any  # texts.Texts, for the few results worded here
+    headless: bool = True
+    # recorded for the trajectory
+    blocked_navigations: list[str] = field(default_factory=list)
+    native_dialogs: list[dict[str, str]] = field(default_factory=list)
+    _pw: Playwright | None = None
+    _browser: Browser | None = None
+    _context: BrowserContext | None = None
+    page: Page | None = None
+    _nav_count: int = 0
+    _popups: list[Page] = field(default_factory=list)
+
+    @property
+    def origin(self) -> str:
+        return origin_of(self.base_url)
+
+    # -- lifecycle ---------------------------------------------------------
+    async def start(self) -> None:
+        self._pw = await async_playwright().start()
+        try:
+            self._browser = await self._pw.chromium.launch(headless=self.headless)
+        except Exception as exc:
+            await self.close()
+            if "Executable doesn't exist" in str(exc):
+                raise SetupError(f"Chromium is not installed. Run: {install_command()}") from None
+            raise SetupError(f"Chromium could not start: {_short(exc)}") from None
+        self._context = await self._browser.new_context(
+            viewport=VIEWPORT,
+            device_scale_factor=DEVICE_SCALE_FACTOR,
+            timezone_id=TIMEZONE_ID,
+            locale=ACCEPT_LANGUAGE,
+        )
+        self.page = await self._context.new_page()
+        self._context.on("page", self._on_popup)  # after the main page exists
+        self.page.on("framenavigated", self._on_nav)
+        self.page.on("dialog", self._on_native_dialog)
+        await self._context.route("**/*", self._guard)  # covers new tabs too
+
+    async def close(self) -> None:
+        for closer in (self._context, self._browser):
+            try:
+                if closer is not None:
+                    await closer.close()
+            except Exception:
+                pass
+        self._context = self._browser = self.page = None
+        if self._pw is not None:
+            try:
+                await self._pw.stop()
+            except Exception:
+                pass
+            self._pw = None
+
+    # -- guards and listeners ----------------------------------------------
+    async def _guard(self, route) -> None:
+        request = route.request
+        try:
+            main_frame_nav = request.is_navigation_request() and request.frame.parent_frame is None
+        except Exception:
+            main_frame_nav = False
+        if main_frame_nav and not allowed_url(request.url, self.origin):
+            self.blocked_navigations.append(request.url)
+            # 204 No Content: the browser stays on the current page (an abort would
+            # leave it on Chromium's error page)
+            await route.fulfill(status=204, body="")
+            return
+        await route.continue_()
+
+    def _on_nav(self, frame) -> None:
+        if self.page is not None and frame == self.page.main_frame:
+            self._nav_count += 1
+
+    def _on_native_dialog(self, dialog) -> None:
+        self.native_dialogs.append({"type": dialog.type, "message": dialog.message})
+        asyncio.ensure_future(dialog.accept())
+
+    def _on_popup(self, page: Page) -> None:
+        if page is not self.page:
+            self._popups.append(page)
+
+    # -- helpers -----------------------------------------------------------
+    def same_origin(self, url: str) -> bool:
+        return allowed_url(url, self.origin)
+
+    def resolve(self, url: str) -> str:
+        current = self.page.url if self.page and self.page.url.startswith("http") else self.base_url
+        return urljoin(current, url)
+
+    def check_navigation(self, url: str) -> str:
+        """The absolute URL navigate() would open, or Refused if it is off the origin."""
+        absolute = self.resolve(url)
+        if not self.same_origin(absolute):
+            raise Refused(self.messages.msg("refused", url=url, origin=self.origin))
+        return absolute
+
+    async def _settle(self) -> None:
+        page = self.page
+        await page.wait_for_timeout(150)
+        for state, timeout in (("load", 10000), ("networkidle", 3000)):
+            try:
+                await page.wait_for_load_state(state, timeout=timeout)
+            except Exception:
+                pass
+        await page.wait_for_timeout(150)
+
+    async def _follow_popups(self) -> str | None:
+        """A link that opens a new tab: close the tab, open its URL in the main page."""
+        if not self._popups:
+            return None
+        popups, self._popups = self._popups, []
+        url = None
+        for popup in popups:
+            try:
+                await popup.wait_for_load_state("domcontentloaded", timeout=5000)
+            except Exception:
+                pass
+            url = url or popup.url
+            await popup.close()
+        if url and self.same_origin(url):
+            await self.page.goto(url, wait_until="load", timeout=NAV_TIMEOUT_MS)
+            await self._settle()
+        elif url:
+            self.blocked_navigations.append(url)
+        return url
+
+    async def locate(self, target: Target) -> Locator:
+        page = self.page
+        if target.testid:
+            loc = page.get_by_test_id(target.testid)
+        elif target.role:
+            if target.name is not None:
+                loc = page.get_by_role(target.role, name=target.name, exact=True)
+            else:
+                loc = page.get_by_role(target.role)
+        else:
+            raise ToolError(self.messages.msg("no_match", target=target.describe()))
+        try:
+            count = await loc.count()  # an unknown role fails here
+        except Exception as exc:
+            raise ToolError(self.messages.msg("error", message=_short(exc))) from None
+        if count == 0:
+            raise ToolError(self.messages.msg("no_match", target=target.describe()))
+        if target.index is not None:
+            if target.index >= count or target.index < 0:
+                raise ToolError(self.messages.msg("no_match", target=target.describe()))
+            return loc.nth(target.index)
+        if count > 1:
+            visible = loc.filter(visible=True)
+            if await visible.count() == 1:
+                return visible.first
+            raise ToolError(self.messages.msg("many_matches", count=count, target=target.describe()))
+        return loc.first
+
+    # -- state -------------------------------------------------------------
+    async def state(self) -> dict[str, Any]:
+        page = self.page
+        url = page.url
+        try:
+            info = await page.evaluate(PAGE_STATE_JS)
+        except Exception:
+            info = {"testids": [], "dialog_open": False, "dialogs": [], "forms": 0, "lang": None}
+        info["url"] = url
+        info["path"] = urlsplit(url).path if url.startswith("http") else None
+        return info
+
+    async def dialog_open(self) -> bool:
+        return bool((await self.state()).get("dialog_open"))
+
+    # -- actions -----------------------------------------------------------
+    async def navigate(self, url: str) -> tuple[str, int | None, str]:
+        absolute = self.check_navigation(url)
+        try:
+            response = await self.page.goto(absolute, wait_until="load", timeout=NAV_TIMEOUT_MS)
+        except Exception as exc:
+            raise ToolError(self.messages.msg("error", message=_short(exc))) from None
+        await self._settle()
+        return self.page.url, (response.status if response else None), await self.page.title()
+
+    async def _act(self, loc_or_none: Locator | None, action, *, key: str | None = None) -> ActionResult:
+        page = self.page
+        submit = None
+        try:
+            if loc_or_none is not None:
+                submit = await loc_or_none.evaluate(SUBMIT_INFO_JS, key)
+            else:
+                submit = await page.evaluate(f"(key) => ({SUBMIT_INFO_JS})(document.activeElement, key)", key)
+        except Exception:
+            submit = None
+        url_before, navs_before = page.url, self._nav_count
+        try:
+            await action()
+        except Exception as exc:
+            raise ToolError(self.messages.msg("error", message=_short(exc))) from None
+        await self._settle()
+        popup = await self._follow_popups()
+        navigated = self._nav_count != navs_before or page.url != url_before
+        return ActionResult(url=page.url, navigated=navigated, dialog_open=await self.dialog_open(),
+                            submit=submit, popup=popup)
+
+    async def click(self, target: Target) -> ActionResult:
+        loc = await self.locate(target)
+        return await self._act(loc, lambda: loc.click(timeout=ACTION_TIMEOUT_MS))
+
+    async def press(self, key: str, target: Target | None) -> ActionResult:
+        if target is not None and (target.testid or target.role):
+            loc = await self.locate(target)
+            return await self._act(loc, lambda: loc.press(key, timeout=ACTION_TIMEOUT_MS), key=key)
+        return await self._act(None, lambda: self.page.keyboard.press(key), key=key)
+
+    async def fill(self, target: Target, value: str) -> str:
+        loc = await self.locate(target)
+        try:
+            await loc.fill(value, timeout=ACTION_TIMEOUT_MS)
+            return await loc.input_value(timeout=ACTION_TIMEOUT_MS)
+        except Exception as exc:
+            raise ToolError(self.messages.msg("error", message=_short(exc))) from None
+
+    async def select(self, target: Target, value: str) -> str:
+        loc = await self.locate(target)
+        try:
+            try:
+                await loc.select_option(label=value, timeout=ACTION_TIMEOUT_MS)
+            except Exception:
+                await loc.select_option(value=value, timeout=ACTION_TIMEOUT_MS)
+            await self._settle()
+            return await loc.evaluate("(el) => el.selectedOptions[0] ? el.selectedOptions[0].text.trim() : ''")
+        except Exception as exc:
+            raise ToolError(self.messages.msg("error", message=_short(exc))) from None
+
+    # -- reading -----------------------------------------------------------
+    async def read_page(self, cap: int) -> str:
+        page = self.page
+        try:
+            body = await page.evaluate(READ_PAGE_JS)
+            title = await page.title()
+        except Exception as exc:
+            raise ToolError(self.messages.msg("error", message=_short(exc))) from None
+        header = self.messages.msg("read_page_header", url=page.url, title=title, chars=len(body))
+        if len(body) > cap:
+            cut = body[:cap]
+            cut = cut[: cut.rfind("\n")] if "\n" in cut else cut
+            return f"{header}\n{cut}\n{self.messages.msg('read_page_truncated', cap=cap, chars=len(body))}"
+        return f"{header}\n{body}"
+
+    async def inspect(self, target: Target) -> str:
+        loc = await self.locate(target)
+        try:
+            m = await loc.evaluate(INSPECT_JS)
+        except Exception as exc:
+            raise ToolError(self.messages.msg("error", message=_short(exc))) from None
+        box = m["box"]
+        return "\n".join([
+            f'tag: {m["tag"]} · text {json.dumps(m["text"], ensure_ascii=False)}',
+            f'box: x={box["x"]} y={box["y"]} width={box["width"]} height={box["height"]}',
+            f'scrollWidth {m["scrollWidth"]} / clientWidth {m["clientWidth"]} · '
+            f'scrollHeight {m["scrollHeight"]} / clientHeight {m["clientHeight"]}',
+            f'overflow-x {m["overflowX"]} · overflow-y {m["overflowY"]} · white-space {m["whiteSpace"]} · '
+            f'text-overflow {m["textOverflow"]} · line-clamp {m["lineClamp"]}',
+            f'attributes: {json.dumps(m["attributes"], ensure_ascii=False)}',
+        ])
+
+    async def page_info(self) -> str:
+        page = self.page
+        try:
+            info = await page.evaluate(PAGE_INFO_JS)
+        except Exception as exc:
+            raise ToolError(self.messages.msg("error", message=_short(exc))) from None
+        alternates = " ; ".join(f'{a["hreflang"]} -> {a["href"]}' for a in info["alternates"]) or "none"
+        path = urlsplit(page.url).path
+        segment = path.strip("/").split("/", 1)[0] if path.strip("/") else ""
+        return "\n".join([
+            f'html lang: {info["lang"] if info["lang"] is not None else "(none)"} · dir: {info["dir"]}',
+            f"hreflang alternates: {alternates}",
+            f"URL: {page.url} · first path segment: {segment or '(none)'}",
+        ])
+
+    async def screenshot(self, full_page: bool, path: Path) -> tuple[bytes, bool]:
+        """Returns (png bytes, clipped). CSS scale keeps the image inside the model's limits."""
+        page = self.page
+        clipped = False
+        try:
+            if full_page:
+                height = await page.evaluate("Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)")
+                if height > MAX_SCREENSHOT_HEIGHT:
+                    clipped = True
+                    width = page.viewport_size["width"]
+                    data = await page.screenshot(full_page=True, scale="css", type="png",
+                                                 clip={"x": 0, "y": 0, "width": width, "height": MAX_SCREENSHOT_HEIGHT})
+                else:
+                    data = await page.screenshot(full_page=True, scale="css", type="png")
+            else:
+                data = await page.screenshot(full_page=False, scale="css", type="png")
+        except Exception as exc:
+            raise ToolError(self.messages.msg("error", message=_short(exc))) from None
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return data, clipped
+
+
+class Refused(ToolError):
+    """navigate() to another site."""
+
+
+def _short(exc: Exception) -> str:
+    text = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
+    return text[:300]

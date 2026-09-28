@@ -1,0 +1,185 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:i18n-explorer:findings:1.0.0",
+  "title": "i18n-explorer findings",
+  "description": "The findings.json file written by one i18n-explorer run: run metadata and the localization problems the agent reported.",
+  "type": "object",
+  "required": ["run", "findings"],
+  "additionalProperties": false,
+  "properties": {
+    "run": { "$ref": "#/$defs/run" },
+    "findings": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/finding" }
+    }
+  },
+  "$defs": {
+    "run": {
+      "type": "object",
+      "description": "Metadata about the run that produced these findings.",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "run_id",
+        "plugin_version",
+        "model_configured",
+        "base_url",
+        "started_at",
+        "finished_at",
+        "duration_s",
+        "status",
+        "limits",
+        "budget_used",
+        "finish_summary"
+      ],
+      "properties": {
+        "schema_version": { "const": "1.0.0" },
+        "run_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Also the name of the run folder: <YYYYMMDD-HHMMSS>-<host>[-<port>], local time."
+        },
+        "plugin_version": { "type": "string", "minLength": 1 },
+        "model_configured": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The model set in the explorer agent's configuration."
+        },
+        "base_url": { "type": "string", "pattern": "^https?://" },
+        "started_at": { "type": "string", "format": "date-time" },
+        "finished_at": {
+          "type": ["string", "null"],
+          "format": "date-time",
+          "description": "Null while the run is in progress, or when it ended without finish."
+        },
+        "duration_s": { "type": "number", "minimum": 0 },
+        "status": {
+          "enum": ["incomplete", "completed", "budget_exhausted"],
+          "description": "completed: finish was called within the budget. budget_exhausted: a limit was reached before finish. incomplete: finish was not called (the run is in progress, or the agent stopped early)."
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["max_tool_calls", "max_screenshots", "max_minutes"],
+          "properties": {
+            "max_tool_calls": { "type": "integer", "minimum": 1 },
+            "max_screenshots": { "type": "integer", "minimum": 1 },
+            "max_minutes": { "type": "number", "exclusiveMinimum": 0 }
+          }
+        },
+        "budget_used": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tool_calls", "screenshots", "minutes", "exhausted"],
+          "properties": {
+            "tool_calls": { "type": "integer", "minimum": 0 },
+            "screenshots": { "type": "integer", "minimum": 0 },
+            "minutes": { "type": "number", "minimum": 0 },
+            "exhausted": {
+              "enum": ["tool_calls", "screenshots", "time", null],
+              "description": "The first limit that reached 100%, if any."
+            }
+          }
+        },
+        "finish_summary": {
+          "type": ["string", "null"],
+          "description": "The agent's own summary, passed to finish."
+        }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "category",
+        "severity",
+        "locale",
+        "fr_url",
+        "en_url",
+        "element",
+        "fr_text",
+        "en_text",
+        "suggested_fix",
+        "description",
+        "evidence"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^F[0-9]{3,}$",
+          "description": "Assigned by the server in reporting order: F001, F002, ..."
+        },
+        "category": {
+          "enum": [
+            "missing_translation",
+            "placeholder",
+            "hardcoded_text",
+            "truncation",
+            "number_currency_format",
+            "date_format",
+            "lang_attribute",
+            "locale_navigation",
+            "untranslated_validation",
+            "plural",
+            "terminology",
+            "register",
+            "mistranslation",
+            "omission",
+            "image_text",
+            "other"
+          ]
+        },
+        "severity": { "enum": ["high", "medium", "low"] },
+        "locale": {
+          "enum": ["fr", "en"],
+          "description": "The language version in which the problem appears."
+        },
+        "fr_url": {
+          "type": ["string", "null"],
+          "pattern": "^https?://",
+          "description": "Full URL of the French page, as in the address bar. Required when locale is fr."
+        },
+        "en_url": {
+          "type": ["string", "null"],
+          "pattern": "^https?://",
+          "description": "Full URL of the English counterpart. Required when locale is en."
+        },
+        "element": {
+          "type": ["string", "null"],
+          "description": "The element: its data-testid, or its role and accessible name."
+        },
+        "fr_text": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "description": "The exact text, value, attribute or image file name on the French page. Required when locale is fr."
+        },
+        "en_text": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "description": "The same on the English page. Required when locale is en."
+        },
+        "suggested_fix": {
+          "type": ["string", "null"],
+          "description": "What it should be: corrected text or format."
+        },
+        "description": { "type": "string", "minLength": 1, "description": "What is wrong, in English." },
+        "evidence": {
+          "type": "array",
+          "description": "Added by the server, relative to the run folder: the latest screenshot of the page, then the trajectory entry (trajectory.jsonl#seq=N).",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "locale": { "const": "fr" } }, "required": ["locale"] },
+          "then": { "properties": { "fr_url": { "type": "string" }, "fr_text": { "type": "string" } } }
+        },
+        {
+          "if": { "properties": { "locale": { "const": "en" } }, "required": ["locale"] },
+          "then": { "properties": { "en_url": { "type": "string" }, "en_text": { "type": "string" } } }
+        }
+      ]
+    }
+  }
+}

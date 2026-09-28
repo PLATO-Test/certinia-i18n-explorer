@@ -1,0 +1,75 @@
+# Every text the explorer agent reads besides its system prompt (agents/explorer.md):
+# tool descriptions and the templates of tool results.
+
+tools:
+  start_run: >-
+    Start a run. Pass the arguments you were given, verbatim, as one string: the base
+    URL, optionally followed by budget options. Opens the browser at the base URL and
+    returns your budget.
+  navigate: >-
+    Open a page of the application. Accepts an absolute URL on the same site as the
+    base URL, or a path starting with '/'. Other sites are refused. Returns the final
+    URL after redirects, the HTTP status and the page title.
+  read_page: >-
+    Return the visible content of the current page as an indented tree: role,
+    accessible name, visible text, data-testid, link targets, form fields and images.
+    Open dialogs are included; hidden elements are not. Capped at 12,000 characters;
+    the output says when it was truncated.
+  screenshot: >-
+    Capture the viewport, or the whole page with full_page=true, as an image. Counts
+    against the screenshot budget. Use it when visual evidence matters.
+  click: >-
+    Click one element, addressed by data-testid, or by ARIA role plus exact accessible
+    name. If several elements match, pass index (0-based). Returns the resulting URL,
+    whether the page navigated, and whether a dialog is open.
+  fill: >-
+    Clear a text field and type a value into it. An empty value clears the field.
+  select: >-
+    Choose an option of a select element by its visible label or its value.
+  press: >-
+    Press a key (for example Enter, Tab, Escape) on the given element, or on the
+    focused element.
+  inspect: >-
+    Measure one element: box, scroll and client sizes, computed overflow, white-space,
+    text-overflow and line clamp, and all its attributes. A scroll size larger than the
+    client size with hidden or clipped overflow means content is cut off.
+  page_info: >-
+    Return the page's declared language (<html lang>), text direction, hreflang
+    alternate links, current URL and its first path segment.
+  report_finding: >-
+    Record one confirmed problem. Fields as described in your instructions.
+  finish: >-
+    End the run with a short summary. No tool calls are possible afterwards.
+
+messages:
+  run_started: "run started · base URL {base_url} · output folder {output}\nBudget: {calls} tool calls, {shots} screenshots, {minutes} minutes.\n{opened}\nStart exploring."
+  run_not_started: "error: {message}. Usage: {usage}"
+  no_run: "error: no run in progress. Call start_run first."
+  budget_line: "[budget] tool calls {calls}/{max_calls} · screenshots {shots}/{max_shots} · time {minutes}/{max_minutes} min"
+  wrap_up: "[budget] WRAP UP: {limit} is at 90%. Report any confirmed problems not yet reported, then call finish."
+  exhausted: "[budget] EXHAUSTED: {limit} reached. Only report_finding and finish are accepted now. Report any confirmed problems not yet reported, then call finish."
+  reports_used_up: "refused: no more findings can be recorded after the budget limit. Call finish."
+  limit_names:
+    tool_calls: tool calls
+    screenshots: screenshots
+    time: time
+  navigated: "navigated: {url} · status {status} · title \"{title}\""
+  refused: "refused: {url} is not on {origin}"
+  clicked: "clicked · now {url} ({nav}) · dialog open: {dialog}"
+  pressed: "pressed {key} · now {url} ({nav}) · dialog open: {dialog}"
+  nav_navigated: navigated
+  nav_same: same page
+  "yes": "yes"
+  "no": "no"
+  filled: "filled {field} · value now \"{value}\""
+  selected: "selected \"{label}\""
+  no_match: "no match for {target}"
+  many_matches: "{count} matches for {target}, pass index"
+  screenshot_saved: "screenshot {k}/{max} saved"
+  read_page_header: "URL: {url} · title \"{title}\" · {chars} chars"
+  read_page_truncated: "[truncated at {cap} of {chars} chars]"
+  recorded: "recorded (finding {n})"
+  invalid: "invalid: {message}. Correct the fields and call report_finding again."
+  finished: "run finished"
+  finish_result: "run finished · status {status} · {count} findings ({severities})\nreport: {report}"
+  error: "error: {message}"

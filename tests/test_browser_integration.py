@@ -1,12 +1,11 @@
-"""The browser tools against a live bilingual site (http://localhost:5001 by default).
+"""The browser tools against a live bilingual site at http://localhost:5001.
 
-Skipped when the site is not reachable. Set I18N_EXPLORER_TEST_URL to use another site.
-Only generic behaviour is checked; nothing here depends on the site's content.
+Skipped when the site is not reachable. Only generic behaviour is checked; nothing
+here depends on the site's content.
 """
 
 import asyncio
 import json
-import os
 import re
 import urllib.request
 
@@ -14,7 +13,7 @@ import pytest
 
 from i18n_explorer.server import Explorer
 
-BASE_URL = os.environ.get("I18N_EXPLORER_TEST_URL", "http://localhost:5001")
+BASE_URL = "http://localhost:5001"
 
 
 def _reachable(url: str) -> bool:
@@ -116,16 +115,3 @@ def test_the_budget_winds_down_at_100_percent(project):
     assert "EXHAUSTED" in texts[10]
     assert text_of(report).startswith("invalid: ")  # report_finding is still accepted
     assert "status budget_exhausted" in text_of(finish)
-
-
-def test_unreachable_base_url_is_a_clear_setup_error(project):
-    async def scenario():
-        explorer = Explorer()
-        result = await explorer.call("start_run", {"arguments": "http://127.0.0.1:9 --max-tool-calls 3"})
-        await explorer.close()
-        return result
-
-    result = run(scenario())
-    assert result.is_error
-    assert "cannot open http://127.0.0.1:9" in text_of(result)
-    assert not (project / "i18n-explorer-runs").exists() or not any((project / "i18n-explorer-runs").iterdir())

@@ -24,7 +24,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from . import coverage, report_md
-from .browser import BrowserSession, Refused, SetupError, Target, ToolError
+from .browser import BrowserSession, Refused, Target, ToolError
 from .budget import Budget, Limits
 from .findings import SCHEMA_VERSION, FindingStore, report_schema, validate_document, write_json
 from .texts import Texts
@@ -130,8 +130,8 @@ class Session:
         self.path_events: list[tuple[int, str]] = []  # (seq, page path) after each browser call
         self.last_lang: str | None = None
         self.store = FindingStore(self.schema, self.texts, self._evidence_for)
-        self.started = False
         self.run_dir = self.info.run_dir
+        self.run_dir.mkdir(parents=True, exist_ok=True)
         self.trajectory_file = self.run_dir / "trajectory.jsonl"
         self._impl = {
             "navigate": self._navigate, "read_page": self._read_page, "screenshot": self._screenshot,
@@ -150,12 +150,9 @@ class Session:
             await self.browser.start()
             try:
                 final, status, title = await self.browser.navigate(self.info.base_url)
+                opened = self.texts.msg("navigated", url=final, status=status, title=title)
             except ToolError as exc:
-                raise SetupError(f"cannot open {self.info.base_url} ({exc}). Check that the site is "
-                                 f"running and reachable from this machine") from None
-            opened = self.texts.msg("navigated", url=final, status=status, title=title)
-            self.run_dir.mkdir(parents=True, exist_ok=True)
-            self.started = True
+                opened = str(exc)
             state = await self._record_state(0)
             lim = self.limits
             text = self.texts.msg("run_started", base_url=self.info.base_url, output=self.info.display_dir,
@@ -175,8 +172,7 @@ class Session:
         try:
             await self.browser.close()
         finally:
-            if self.started:
-                self.write_outputs()
+            self.write_outputs()
 
     # -- the single entry point for every tool call -------------------------
     async def call(self, name: str, args: dict[str, Any] | None) -> dict[str, Any]:

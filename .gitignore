@@ -1,0 +1,14 @@
+# Python / uv
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+build/
+dist/
+*.egg-info/
+
+# Run output
+i18n-explorer-runs/
+
+# Local Claude Code settings (per developer)
+.claude/settings.local.json

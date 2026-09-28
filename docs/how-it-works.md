@@ -1,0 +1,71 @@
+# How it works
+
+The plugin has three parts. The logic lives in the MCP server; the agent and the
+command stay thin.
+
+```text
+/i18n-explore <url> [options]        skill: skills/i18n-explore/SKILL.md
+        │  runs in a separate context (fork)
+        ▼
+explorer agent                       agents/explorer.md, model claude-sonnet-5,
+        │  tool calls                tools: this plugin's MCP tools only
+        ▼
+MCP server "explorer"                server/i18n_explorer/, Python, started by uv
+        │                            (budget, origin lock, validation, trajectory, outputs)
+        ▼
+headless Chromium (Playwright)  ──►  the website
+```
+
+## 1. The command
+
+`/i18n-explore` is a skill with `context: fork`. Claude Code runs it inside the `explorer`
+agent, in its own context. Your session does not see the browsing, only the agent's final
+message: the run status, the number of findings by severity, and the path to `report.md`.
+
+## 2. The agent
+
+The agent is a QA tester for Canadian French. It has no site map and no list of known
+problems. It finds the site's two languages through the language switcher or `hreflang`
+links. For each page and state it reaches in French, it compares the English counterpart
+in the same state. It opens menus and dialogs and submits every form both empty or invalid
+and with plausible input. It reports each problem once, as soon as it has confirmed it.
+
+The agent can use only the plugin's tools. It has no access to files, the shell or the web
+outside the browser.
+
+## 3. The MCP server
+
+Claude Code starts the server with `uv run`, from the plugin folder. The first start
+creates a Python environment in the plugin's data folder. The tools:
+
+| Tool | What it does |
+|---|---|
+| `start_run` | Parses the command's arguments, opens the browser at the base URL, and returns the budget. |
+| `navigate`, `click`, `fill`, `select`, `press` | Drive the page. Elements are addressed by `data-testid`, or by ARIA role and accessible name. |
+| `read_page` | The visible page as an accessibility-style tree, including open dialogs. |
+| `screenshot` | The viewport or the full page, as evidence. |
+| `inspect` | An element's size, overflow and attributes, to confirm cut-off text. |
+| `page_info` | The declared language, the `hreflang` alternates and the URL. |
+| `report_finding` | Validates a finding against the [schema](findings-schema.md) and records it. |
+| `finish` | Ends the run with the agent's summary. |
+
+The server, not the agent, enforces the rules:
+
+- **Budget.** It counts tool calls, screenshots and minutes. Every result ends with the
+  budget used. From 90% of any limit the result also says to wrap up. At 100%, only
+  `report_finding` and `finish` are accepted.
+- **Origin lock.** Only the base URL's origin can be opened. A link, redirect, form or new
+  tab that leads elsewhere is blocked, and the browser stays where it was.
+- **Validation.** A finding with invalid or missing fields is refused, with every error listed.
+- **Trajectory.** Every call, with its arguments, result, page URL and page language, is
+  appended to `trajectory.jsonl`.
+
+The browser is always the same: headless Chromium, a 1280×800 viewport, the
+America/Toronto timezone, and `Accept-Language: fr-CA`.
+
+## Outputs and coverage
+
+After every recorded finding and at `finish`, the server rewrites `findings.json` and
+`report.md`. Coverage in the report comes from the trajectory. It lists, per declared page
+language, the pages reached, the dialogs opened and the forms submitted (empty, partial or
+filled). There is no site map, so it cannot list what was missed.

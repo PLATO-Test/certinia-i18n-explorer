@@ -1,0 +1,75 @@
+# Findings schema
+
+`findings.json` in every run folder follows the JSON Schema
+[`server/i18n_explorer/schema/findings.schema.json`](../server/i18n_explorer/schema/findings.schema.json)
+(draft 2020-12, `$id` `urn:i18n-explorer:findings:1.0.0`).
+
+**Current version: 1.0.0.** The version is in `run.schema_version`. It follows semantic
+versioning: a new optional field is a minor version; a removed, renamed or retyped field,
+or a new required one, is a major version. Changes are listed in the [changelog](../CHANGELOG.md).
+
+## Document
+
+```json
+{ "run": { ... }, "findings": [ { ... }, ... ] }
+```
+
+## `run`
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | `"1.0.0"` | Version of this schema. |
+| `run_id` | string | Also the run folder's name: `<YYYYMMDD-HHMMSS>-<host>[-<port>]`, local time. |
+| `plugin_version` | string | Version of the plugin that produced the run. |
+| `model_configured` | string | The model set in the explorer agent's configuration. |
+| `base_url` | string | The URL the run started from. |
+| `started_at` | date-time | When `start_run` was called, with the UTC offset. |
+| `finished_at` | date-time or null | When `finish` was called; null if it was not called (yet). |
+| `duration_s` | number | Seconds from start to finish, or to the last write. |
+| `status` | enum | `completed`: `finish` was called within the budget. `budget_exhausted`: a limit was reached before `finish`. `incomplete`: `finish` was not called; the run is in progress, or the agent stopped early. |
+| `limits` | object | `max_tool_calls`, `max_screenshots`, `max_minutes`. |
+| `budget_used` | object | `tool_calls`, `screenshots`, `minutes`, and `exhausted`: the first limit that reached 100% (`tool_calls`, `screenshots`, `time`) or null. Calls refused after the limit are counted too. |
+| `finish_summary` | string or null | The agent's own summary of what it covered. |
+
+## `findings[]`
+
+The agent reports every field except `id` and `evidence`, which the server adds.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string | `F001`, `F002`, … in reporting order. |
+| `category` | enum | See [categories](#categories). |
+| `severity` | enum | `high`: a French-speaking user would understand something materially different, or could not complete a task. `medium`: clearly wrong or untranslated. `low`: minor or cosmetic. |
+| `locale` | `fr` or `en` | The language version in which the problem appears. |
+| `fr_url` | string or null | Full URL of the French page, as in the address bar. Required when `locale` is `fr`. |
+| `en_url` | string or null | Full URL of the English counterpart. Required when `locale` is `en`. |
+| `element` | string or null | The element's `data-testid`, or its role and accessible name (`button "Envoyer"`). |
+| `fr_text` | string or null | The exact text, value, attribute or image file name on the French page. Required when `locale` is `fr`. |
+| `en_text` | string or null | The same on the English page. Required when `locale` is `en`. |
+| `suggested_fix` | string or null | What it should be: corrected text or format. |
+| `description` | string | What is wrong, in English. |
+| `evidence` | string[] | Paths relative to the run folder: the latest screenshot of the page, if any, then the trajectory entry, as `trajectory.jsonl#seq=N` (the line whose `seq` is N). |
+
+A report that does not validate is not recorded. The agent receives every field-level
+error in one message and reports again.
+
+## Categories
+
+| Category | Meaning |
+|---|---|
+| `missing_translation` | Text left in English, or identical in both versions, where a French translation is expected. |
+| `hardcoded_text` | English text built into a French page rather than translated, including attributes and assembled messages. |
+| `placeholder` | A template variable, key or formatting token shown instead of a value, or a value in the wrong place. |
+| `number_currency_format` | Numbers, amounts or currencies not in Canadian French format. |
+| `date_format` | Dates or times not in Canadian French format. |
+| `plural` | A singular or plural form that does not agree with the number shown. |
+| `truncation` | Text cut off, overflowing or overlapping, typically because the French is longer. |
+| `untranslated_validation` | Validation or error messages in English, or not matching the English message. |
+| `lang_attribute` | The declared document language or the language alternates do not match the page. |
+| `locale_navigation` | A link, redirect, form submission or language switch that lands in the other language, or loses the page or state. |
+| `image_text` | An image with text in the wrong language, or wrong or untranslated alternative text. |
+| `mistranslation` | The French says something different from the English, or uses a wrong word in context. |
+| `omission` | The French drops information present in the English. |
+| `terminology` | Quebec French usage problems, anglicisms, or different terms for the same concept. |
+| `register` | Inconsistent register (tu / vous). |
+| `other` | Anything else a native fr-CA speaker would consider wrong or unnatural. |

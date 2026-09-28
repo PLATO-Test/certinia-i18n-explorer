@@ -1,1 +1,147 @@
 # i18n-explorer
+
+A Claude Code plugin that sends an AI agent through a bilingual English/French (fr-CA)
+website in a real browser and writes a report of the localization problems it finds.
+
+## Requirements
+
+- [Claude Code](https://claude.com/claude-code). A Claude subscription login is enough; no API key is needed.
+- [uv](https://docs.astral.sh/uv/). The plugin's MCP server is a Python 3.12 program that uv runs.
+  uv downloads Python 3.12 if you don't have it.
+- Chromium for Playwright (see [Setup](#setup)).
+- A target website with English and Canadian French versions, reachable from your machine,
+  that links its two languages with a language switcher or `hreflang` alternates.
+
+## Install
+
+In Claude Code:
+
+```text
+/plugin marketplace add <git-url-of-this-repository>
+/plugin install i18n-explorer@i18n-explorer
+```
+
+Or from a terminal:
+
+```bash
+claude plugin marketplace add <git-url-of-this-repository>
+claude plugin install i18n-explorer@i18n-explorer
+```
+
+To install from a local copy, pass its folder instead of the URL, for example
+`claude plugin marketplace add ./i18n-explorer` (a path must start with `./`, `../` or be absolute).
+Add `--scope project` or `--scope local` to `plugin install` to enable the plugin for one project only.
+
+Check the install with `/plugin` (the plugin is listed and enabled) and `/mcp`
+(the `plugin:i18n-explorer:explorer` server is connected).
+
+## Setup
+
+Install the Chromium build the plugin drives:
+
+```bash
+uvx --from playwright==1.56.0 playwright install chromium
+```
+
+That's all. The plugin's Python environment is created automatically by `uv` the first
+time Claude Code starts the plugin's MCP server, in the plugin's data folder; there is no
+`uv sync` to run. The first start takes longer while dependencies install.
+
+If Chromium is missing, the first run stops with the exact command to install it.
+
+## Quick start
+
+```text
+/i18n-explore https://www.example.ca
+```
+
+The agent opens the site, finds how it switches between English and French, and
+explores both versions: pages, menus, dialogs and forms (empty, invalid and valid input).
+It reports each problem as soon as it confirms it. The run happens in a separate agent
+context; your session receives only the final summary and the path to `report.md`.
+
+The first time, Claude Code asks you to approve the plugin's tools. To skip the prompts,
+add this rule to `permissions.allow` in your settings:
+
+```text
+mcp__plugin_i18n-explorer_explorer
+```
+
+To run without the interactive UI:
+
+```bash
+claude -p "/i18n-explore https://www.example.ca" --allowedTools mcp__plugin_i18n-explorer_explorer
+```
+
+## Configuration
+
+```text
+/i18n-explore <base-url> [--max-tool-calls N] [--max-screenshots N] [--max-minutes N] [--output-dir DIR]
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--max-tool-calls` | 120 | Browser and reporting tool calls the agent may make. |
+| `--max-screenshots` | 20 | Screenshots the agent may take. |
+| `--max-minutes` | 25 | Wall-clock time for the run. |
+| `--output-dir` | `i18n-explorer-runs` | Where run folders are written, relative to your project folder (or absolute). |
+
+The MCP server parses and enforces these options, not the model. When any limit reaches 90%,
+every tool result tells the agent to wrap up. At 100%, only reporting findings and finishing
+are accepted, so confirmed findings are not lost.
+
+## Output
+
+Each run writes a folder `<output-dir>/<YYYYMMDD-HHMMSS>-<host>[-<port>]/`:
+
+| File | Content |
+|---|---|
+| `report.md` | Run metadata (plugin version, model, target, date, budget used, duration), a summary table by category and severity, one section per finding (EN and FR URLs, element, EN and FR text, what is wrong, suggested fix, links to evidence), and coverage per language. |
+| `findings.json` | The same findings as data, in the [findings schema](docs/findings-schema.md) (version 1.0.0). |
+| `trajectory.jsonl` | One line per tool call: arguments, result, page URL and language, timestamp and budget. |
+| `screenshots/` | The screenshots the agent took, named by the tool call that took them. |
+
+All paths inside these files are relative to the run folder. `findings.json` and `report.md`
+are rewritten after every finding, so a run that is interrupted keeps what it found, with
+status `incomplete`.
+
+An example run is in [examples/sample-report](examples/sample-report/report.md).
+[How it works](docs/how-it-works.md) explains the parts.
+
+## Limitations
+
+- **English and Canadian French only.** Other language pairs are not supported.
+- **The site must link its languages** with a language switcher or `hreflang` alternates.
+  The agent finds the other-language version of a page that way.
+- **Language by URL only.** The browser always sends `Accept-Language: fr-CA`. Sites that
+  choose the language from that header instead of the URL are not supported.
+- **Origin-locked.** The agent can only open pages on the base URL's scheme, host and port.
+  Links to other sites, subdomains included, are refused.
+- **No login.** Authenticated areas and flows that need an account are not explored.
+- **The budget bounds coverage.** A large site is not covered in one run. The coverage
+  section lists what the agent reached, not what it missed.
+- **Findings need human review.** They come from an AI model: runs are not deterministic,
+  two runs on the same site find different things, and findings can be wrong or incomplete.
+  Have a person fluent in both languages review each finding before acting on it.
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| The run stops with "Chromium is not installed" | Run the command it prints, for example `uvx --from playwright==1.56.0 playwright install chromium`. |
+| `/i18n-explore` is not found | Check `/plugin` lists `i18n-explorer` as enabled. If another plugin has the same command, use `/i18n-explorer:i18n-explore`. |
+| `/mcp` shows the `plugin:i18n-explorer:explorer` server as failed | Check `uv --version` works in the terminal Claude Code was started from. Then restart Claude Code. The first start installs dependencies and can take a minute on a slow connection. |
+| Every tool call asks for approval | Add `mcp__plugin_i18n-explorer_explorer` to `permissions.allow`, or pass it to `--allowedTools` in headless mode. |
+| `navigate` answers "refused: … is not on …" | The page is on another origin. Start the run from a base URL on the origin you want to test. |
+| The report's status is `incomplete` | The agent stopped before calling `finish`, for example because of a rate limit or an interruption. The findings recorded so far are in the report. |
+| The agent uses tools other than the plugin's | Your settings add tools to every agent (for example the `advisorModel` setting). Turn them off for the run, for example `claude -p … --settings '{"advisorModel": ""}'`. |
+
+## Development
+
+```bash
+uv sync                  # creates .venv with the test dependencies
+uv run pytest            # unit tests, and browser tests if http://localhost:5001 is reachable
+claude plugin validate .
+```
+
+Versions are listed in [CHANGELOG.md](CHANGELOG.md).

@@ -1,0 +1,41 @@
+# i18n-explorer
+
+Claude Code plugin: an agent explores a bilingual en/fr-CA website through an MCP server
+(Python, Playwright) and writes `report.md`, `findings.json`, `trajectory.jsonl` and
+`screenshots/` per run. User docs: `README.md`, `docs/`.
+
+## Layout
+
+- `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`: the repo is its own marketplace (`source: "./"`).
+- `.mcp.json`: starts the server with `uv run --project ${CLAUDE_PLUGIN_ROOT} --locked --no-dev i18n-explorer-mcp`.
+  The venv goes to `${CLAUDE_PLUGIN_DATA}/venv` (`UV_PROJECT_ENVIRONMENT`), the user's project folder
+  comes in as `I18N_EXPLORER_PROJECT_DIR`, and `PYTHONDONTWRITEBYTECODE=1` keeps the plugin folder clean.
+- `agents/explorer.md`: the agent prompt. Its `tools:` list and `model:` are checked against the server by `tests/test_plugin_config.py`.
+- `skills/i18n-explore/SKILL.md`: the `/i18n-explore` entry point (`context: fork`, `agent: i18n-explorer:explorer`).
+- `server/i18n_explorer/`: all logic. `session.py` (dispatch, budget accounting, trajectory, outputs),
+  `browser.py` (Playwright, origin lock), `findings.py` + `schema/findings.schema.json`, `coverage.py`,
+  `report_md.py` (pure renderer), `options.py` (argument parsing), `texts/tools.yaml` (every text the agent reads).
+
+## Environment
+
+- Windows; Claude Code runs natively. Python 3.12 via uv. Commands: `uv sync`, `uv run pytest`, `claude plugin validate .`.
+- Claude Code uses a subscription login; there is no API key, and nothing may require one.
+- Browser integration tests use `http://localhost:5001` and skip when it is unreachable. No test calls the model.
+- In Git Bash, a bare `/i18n-explore` argument to `claude -p` is rewritten into a Windows path;
+  set `MSYS_NO_PATHCONV=1` or use PowerShell.
+- The plugin is installed locally from this folder (directory marketplace, local scope). For a directory
+  marketplace, `${CLAUDE_PLUGIN_ROOT}` is this working tree, so server changes apply on the next server start.
+- Per-developer rules and the local install live in `.claude/settings.local.json` (gitignored).
+
+## Ground rules
+
+- Keep the agent and the skill thin; behaviour belongs in the server.
+- `agents/explorer.md` is a measured prompt: change it only when the runtime requires it, and record why.
+- Every text the agent reads (tool descriptions, result templates) is in `texts/tools.yaml`.
+- A change to `findings.schema.json` bumps the schema version and is documented in `docs/findings-schema.md` and `CHANGELOG.md`.
+- Paths inside run outputs are relative to the run folder; use `pathlib` for all paths.
+- Do not show cost figures in reports.
+- The version is in `pyproject.toml` and `.claude-plugin/plugin.json`, and has a `CHANGELOG.md` entry.
+- `examples/sample-report/` is real run output, committed as produced. Never edit it by hand.
+- All code, docs and prompts are in English.
+- Back every claim that something works with a command run in the session.

@@ -1,0 +1,12 @@
+{
+  "name": "i18n-explorer",
+  "description": "Marketplace for the i18n-explorer Claude Code plugin.",
+  "owner": { "name": "Alex Hotvianskyi" },
+  "plugins": [
+    {
+      "name": "i18n-explorer",
+      "source": "./",
+      "description": "An AI agent that explores a bilingual English/French (fr-CA) website in a browser and reports localization problems."
+    }
+  ]
+}

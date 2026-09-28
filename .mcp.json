@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "explorer": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--quiet",
+        "--project",
+        "${CLAUDE_PLUGIN_ROOT}",
+        "--locked",
+        "--no-dev",
+        "i18n-explorer-mcp"
+      ],
+      "env": {
+        "UV_PROJECT_ENVIRONMENT": "${CLAUDE_PLUGIN_DATA}/venv",
+        "I18N_EXPLORER_PROJECT_DIR": "${CLAUDE_PROJECT_DIR}"
+      },
+      "alwaysLoad": true
+    }
+  }
+}

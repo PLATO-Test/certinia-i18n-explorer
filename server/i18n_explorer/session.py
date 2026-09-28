@@ -131,7 +131,7 @@ class Session:
         self.last_lang: str | None = None
         self.store = FindingStore(self.schema, self.texts, self._evidence_for)
         self.run_dir = self.info.run_dir
-        self.run_dir.mkdir(parents=True, exist_ok=True)
+        (self.run_dir / "screenshots").mkdir(parents=True, exist_ok=True)
         self.trajectory_file = self.run_dir / "trajectory.jsonl"
         self._impl = {
             "navigate": self._navigate, "read_page": self._read_page, "screenshot": self._screenshot,

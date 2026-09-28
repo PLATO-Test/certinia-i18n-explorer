@@ -1,0 +1,85 @@
+import json
+from pathlib import Path
+
+from i18n_explorer import coverage
+from i18n_explorer.report_md import code, render
+
+DOCUMENT = json.loads((Path(__file__).parent / "fixtures" / "findings.json").read_text(encoding="utf-8"))
+EVENTS = [
+    {"seq": 0, "tool": "start_run", "path": "/", "lang": "en"},
+    {"seq": 1, "tool": "click", "path": "/fr/", "lang": "fr-CA", "dialog_open": False},
+    {"seq": 2, "tool": "click", "path": "/fr/contact", "lang": "fr-CA", "dialog_open": True,
+     "dialogs": ["help-dialog"]},
+    {"seq": 3, "tool": "click", "path_before": "/fr/contact", "lang_before": "fr-CA", "path": "/fr/contact",
+     "lang": "fr-CA", "submit": {"form_index": 0, "form_testid": "contact-form", "fill": "empty"}},
+    {"seq": 4, "tool": "press", "path_before": "/fr/contact", "lang_before": "fr-CA", "path": "/fr/merci",
+     "lang": "fr-CA", "submit": {"form_index": 0, "form_testid": None, "fill": "filled"}},
+    {"seq": 5, "tool": "click", "path": "/en/", "lang": "en", "blocked_navigations": ["https://social.example/x"]},
+    {"seq": 6, "tool": "navigate", "path": "/legacy", "lang": None},
+    {"seq": 7, "tool": "report_finding"},
+]
+
+
+def report() -> str:
+    return render(DOCUMENT, coverage.build(EVENTS))
+
+
+def test_run_metadata():
+    text = report()
+    assert text.startswith("# i18n-explorer report: https://site.example/")
+    for row in ("| Target | <https://site.example/> |", "| Status | completed |",
+                "| Duration | 21 min 30 s |", "| Model | claude-sonnet-5 (configured) |",
+                "| Plugin version | 0.1.0 |",
+                "| Budget used | 97/120 tool calls · 6/20 screenshots · 21.5/25 min |",
+                "| Started | 2026-01-01 12:00:00 -0500 |"):
+        assert row in text
+    assert "**Agent's summary:** Covered the home" in text
+    assert "cost" not in text.lower()
+
+
+def test_human_review_note():
+    assert "must review each one before acting on it" in report()
+
+
+def test_summary_table_by_category_and_severity():
+    text = report()
+    assert "| untranslated_validation | 1 | 0 | 0 | 1 |" in text
+    assert "| number_currency_format | 0 | 1 | 0 | 1 |" in text
+    assert "| **Total** | **1** | **1** | **1** | **3** |" in text
+
+
+def test_one_section_per_finding_with_every_field():
+    text = report()
+    assert "### F001 · untranslated_validation · high" in text
+    assert "- **FR URL:** <https://site.example/fr/contact>" in text
+    assert "- **EN URL:** <https://site.example/en/contact>" in text
+    assert "- **Suggested fix:** `Veuillez entrer une adresse courriel valide`" in text
+    assert ("- **Evidence:** [screenshots/014.png](screenshots/014.png), "
+            "[trajectory.jsonl, entry 14](trajectory.jsonl)") in text
+    assert "- **EN URL:** —" in text
+    assert "- **Appears in:** English version" in text
+
+
+def test_text_with_backticks_stays_intact():
+    assert "- **FR text:** `` Total : $1,234.50 `net` ``" in report()
+    assert code("a`b") == "``a`b``"
+    assert code("line one\nline two") == "`line one ⏎ line two`"
+    assert code(None) == "—"
+
+
+def test_coverage_per_language():
+    text = report()
+    assert "### French\n\n3 pages · 1 dialogs opened · 2 form submissions" in text
+    assert "| `/fr/contact` | `help-dialog` | `contact-form`: empty; `form #1`: filled |" in text
+    assert "### English\n\n2 pages · 0 dialogs opened · 0 form submissions" in text
+    assert "### Other or undeclared language" in text
+    assert "blocked: 1 (`https://social.example/x`)" in text
+
+
+def test_no_findings_and_incomplete_run():
+    run = dict(DOCUMENT["run"], status="incomplete", finished_at=None)
+    text = render({"run": run, "findings": []}, coverage.build([]))
+    assert "No findings were reported." in text
+    assert "incomplete: finish was not called" in text
+    assert "| Finished | — |" in text
+    assert "No pages were reached." in text

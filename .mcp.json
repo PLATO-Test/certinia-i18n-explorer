@@ -13,6 +13,7 @@
       ],
       "env": {
         "UV_PROJECT_ENVIRONMENT": "${CLAUDE_PLUGIN_DATA}/venv",
+        "PYTHONDONTWRITEBYTECODE": "1",
         "I18N_EXPLORER_PROJECT_DIR": "${CLAUDE_PROJECT_DIR}"
       },
       "alwaysLoad": true

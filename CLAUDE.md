@@ -12,6 +12,9 @@ Claude Code plugin: an agent explores a bilingual en/fr-CA website through an MC
   comes in as `I18N_EXPLORER_PROJECT_DIR`, and `PYTHONDONTWRITEBYTECODE=1` keeps the plugin folder clean.
 - `agents/explorer.md`: the agent prompt. Its `tools:` list and `model:` are checked against the server by `tests/test_plugin_config.py`.
 - `skills/i18n-explore/SKILL.md`: the `/i18n-explore` entry point (`context: fork`, `agent: i18n-explorer:explorer`).
+- `hooks/hooks.json`, `hooks/sync_venv.py`: a `SessionStart` hook that runs `uv sync` on the server's venv,
+  so the server is connected before the skill forks the explorer (else: "spawned with zero tools").
+  The script is standard library only; a test keeps its uv options in line with `.mcp.json`.
 - `server/i18n_explorer/`: all logic. `session.py` (dispatch, budget accounting, trajectory, outputs),
   `browser.py` (Playwright, origin lock), `findings.py` + `schema/findings.schema.json`, `coverage.py`,
   `report_md.py` (pure renderer), `options.py` (argument parsing), `texts/tools.yaml` (every text the agent reads).

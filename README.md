@@ -43,9 +43,11 @@ Install the Chromium build the plugin drives:
 uvx --from playwright==1.56.0 playwright install chromium
 ```
 
-That's all. The plugin's Python environment is created automatically by `uv` the first
-time Claude Code starts the plugin's MCP server, in the plugin's data folder; there is no
-`uv sync` to run. The first start takes longer while dependencies install.
+That's all. The plugin's Python environment is created automatically by `uv`, in the
+plugin's data folder; there is no `uv sync` to run. A `SessionStart` hook brings it up to
+date when a session starts or resumes, and Claude Code holds your first prompt until the
+hook is done. So the first session after an install or an update starts more slowly while
+dependencies install; later sessions spend a fraction of a second on the check.
 
 If Chromium is missing, the first run stops with the exact command to install it.
 
@@ -136,6 +138,7 @@ An example run is in [examples/sample-report](examples/sample-report/report.md).
 |---|---|
 | The run stops with "Chromium is not installed" | Run the command it prints, for example `uvx --from playwright==1.56.0 playwright install chromium`. |
 | `/i18n-explore` is not found | Check `/plugin` lists `i18n-explorer` as enabled. If another plugin has the same command, use `/i18n-explorer:i18n-explore`. |
+| The run fails at once with "Agent 'i18n-explorer:explorer' would be spawned with zero tools" | The plugin's MCP server was not connected yet when the agent started, usually because its Python environment was still installing. The plugin's `SessionStart` hook prevents this; it does not run if hooks are turned off (`disableAllHooks`) or if `uv` fails. Run the command again: the failed start has usually finished installing the environment by then. In an interactive session, `/mcp` shows when `plugin:i18n-explorer:explorer` is connected. |
 | `/mcp` shows the `plugin:i18n-explorer:explorer` server as failed | Check `uv --version` works in the terminal Claude Code was started from. Then restart Claude Code. The first start installs dependencies and can take a minute on a slow connection. |
 | Every tool call asks for approval | Add `mcp__plugin_i18n-explorer_explorer` to `permissions.allow`, or pass it to `--allowedTools` in headless mode. |
 | `navigate` answers "refused: … is not on …" | The page is on another origin. Start the run from a base URL on the origin you want to test. |

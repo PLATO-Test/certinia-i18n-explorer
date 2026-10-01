@@ -35,8 +35,11 @@ outside the browser.
 
 ## 3. The MCP server
 
-Claude Code starts the server with `uv run`, from the plugin folder. The first start
-creates a Python environment in the plugin's data folder. The tools:
+Claude Code starts the server with `uv run`, from the plugin folder, in a Python
+environment in the plugin's data folder. A `SessionStart` hook (`hooks/`) creates or
+updates that environment with `uv sync` before the first prompt. Without it, a new or
+outdated environment could still be installing when `/i18n-explore` starts the agent, and
+the agent would start without its tools. The tools:
 
 | Tool | What it does |
 |---|---|

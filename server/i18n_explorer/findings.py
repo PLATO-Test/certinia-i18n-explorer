@@ -2,7 +2,8 @@
 
 A report is validated against the finding definition minus the fields the server
 adds (id, evidence). Every field-level error is returned at once, so the agent can
-correct all of them in one retry. A valid report is recorded as given.
+correct all of them in one retry. A valid report is recorded as given, except that an
+element written in read_page's testid notation is reduced to the bare testid.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
@@ -22,6 +24,11 @@ SCHEMA_VERSION = "1.0.0"
 SERVER_FIELDS = ("id", "evidence")
 AGENT_FIELDS = ("category", "severity", "locale", "fr_url", "en_url", "element", "fr_text", "en_text",
                 "suggested_fix", "description")
+
+
+# read_page shows a testid as `[testid=X]` after the role (`img [testid=X]`), and action
+# results say `testid=X`. Agents sometimes copy either where the schema asks for X itself.
+ELEMENT_TESTID = re.compile(r"\s*(?:[a-z]+\s+)?\[testid=([^\s\[\]]+)\]\s*|\s*testid=([^\s\[\]]+)\s*")
 
 
 @cache
@@ -58,6 +65,14 @@ def field_errors(validator: jsonschema.Draft202012Validator, report: Any) -> lis
     return messages
 
 
+def normalize_element(element: str | None) -> str | None:
+    """The bare testid for `[testid=X]`, `testid=X` or `<role> [testid=X]`; anything else unchanged."""
+    if element is None or element.count("testid=") != 1:
+        return element
+    match = ELEMENT_TESTID.fullmatch(element)
+    return (match.group(1) or match.group(2)) if match else element
+
+
 def affected_url(report: dict[str, Any]) -> str | None:
     """The URL of the language version where the problem appears."""
     return report.get("fr_url") if report.get("locale") == "fr" else report.get("en_url")
@@ -82,6 +97,7 @@ class FindingStore:
             return self.messages.msg("invalid", message=message)
         finding = {"id": f"F{len(self.findings) + 1:03d}"}
         finding.update({k: args[k] for k in AGENT_FIELDS})
+        finding["element"] = normalize_element(finding["element"])
         finding["evidence"] = self.evidence_for(affected_url(args), seq)
         self.findings.append(finding)
         self.events.append({"seq": seq, "event": "recorded", "id": finding["id"]})

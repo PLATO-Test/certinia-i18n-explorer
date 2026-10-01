@@ -43,7 +43,7 @@ The agent reports every field except `id` and `evidence`, which the server adds.
 | `locale` | `fr` or `en` | The language version in which the problem appears. |
 | `fr_url` | string or null | Full URL of the French page, as in the address bar. Required when `locale` is `fr`. |
 | `en_url` | string or null | Full URL of the English counterpart. Required when `locale` is `en`. |
-| `element` | string or null | The element's `data-testid`, or its role and accessible name (`button "Envoyer"`). |
+| `element` | string or null | The element's `data-testid`, or its role and accessible name (`button "Envoyer"`). A value with exactly one testid written as `[testid=X]`, `testid=X` or `<role> [testid=X]` is recorded as `X`; `trajectory.jsonl` keeps the value as reported. |
 | `fr_text` | string or null | The exact text, value, attribute or image file name on the French page. Required when `locale` is `fr`. |
 | `en_text` | string or null | The same on the English page. Required when `locale` is `en`. |
 | `suggested_fix` | string or null | What it should be: corrected text or format. |

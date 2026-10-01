@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from i18n_explorer.findings import AGENT_FIELDS, FindingStore, load_schema, validate_document
+from i18n_explorer.findings import AGENT_FIELDS, FindingStore, load_schema, normalize_element, validate_document
 from i18n_explorer.texts import load_texts
 
 VALID = {
@@ -65,6 +65,27 @@ def test_unknown_and_server_fields_are_rejected(store):
     assert "Additional properties are not allowed" in reply
     assert "allowed fields: category, severity" in reply
     assert store.findings == []
+
+
+@pytest.mark.parametrize("given, recorded", [
+    ("[testid=site-footer]", "site-footer"),
+    ("testid=site-footer", "site-footer"),
+    ("img [testid=landing-banner-image]", "landing-banner-image"),
+    ("site-footer", "site-footer"),
+    ('button "Envoyer"', 'button "Envoyer"'),
+    ('heading "Not Found"', 'heading "Not Found"'),
+    ("[testid=a] / [testid=b]", "[testid=a] / [testid=b]"),
+    ("testid=a testid=b", "testid=a testid=b"),
+    ("apply-email-label / apply-error-email", "apply-email-label / apply-error-email"),
+    (None, None),
+])
+def test_element_in_testid_notation_is_reduced_to_the_testid(given, recorded):
+    assert normalize_element(given) == recorded
+
+
+def test_a_recorded_finding_has_the_bare_testid(store):
+    store.report(dict(VALID, element="img [testid=landing-banner-image]"), seq=4)
+    assert store.findings[0]["element"] == "landing-banner-image"
 
 
 def test_the_fixture_document_is_valid():

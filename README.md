@@ -90,6 +90,12 @@ The MCP server parses and enforces these options, not the model. When any limit 
 every tool result tells the agent to wrap up. At 100%, only reporting findings and finishing
 are accepted, so confirmed findings are not lost.
 
+The model and the effort level are fixed in the agent (`agents/explorer.md`):
+`claude-sonnet-5-5` at effort `high`. They are not options. Results depend on the model
+version: the same site explored with another model, or another effort level, gives
+different findings. After changing the model or the effort level, run the plugin again
+on a site whose problems you already know and compare the reports.
+
 ## Output
 
 Each run writes a folder `<output-dir>/<YYYYMMDD-HHMMSS>-<host>[-<port>]/`:

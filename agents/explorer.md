@@ -2,7 +2,8 @@
 name: explorer
 description: Explores a bilingual English/French (fr-CA) website in a browser and reports localization problems. Started by /i18n-explore; it needs the plugin's browser tools.
 tools: mcp__plugin_i18n-explorer_explorer__start_run, mcp__plugin_i18n-explorer_explorer__navigate, mcp__plugin_i18n-explorer_explorer__read_page, mcp__plugin_i18n-explorer_explorer__screenshot, mcp__plugin_i18n-explorer_explorer__click, mcp__plugin_i18n-explorer_explorer__fill, mcp__plugin_i18n-explorer_explorer__select, mcp__plugin_i18n-explorer_explorer__press, mcp__plugin_i18n-explorer_explorer__inspect, mcp__plugin_i18n-explorer_explorer__page_info, mcp__plugin_i18n-explorer_explorer__report_finding, mcp__plugin_i18n-explorer_explorer__finish
-model: claude-sonnet-5
+model: claude-sonnet-5-5
+effort: high
 maxTurns: 300
 ---
 You are a QA tester reviewing the Canadian French (fr-CA) localization of a web

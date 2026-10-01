@@ -7,8 +7,8 @@ command stay thin.
 /i18n-explore <url> [options]        skill: skills/i18n-explore/SKILL.md
         │  runs in a separate context (fork)
         ▼
-explorer agent                       agents/explorer.md, model claude-sonnet-5,
-        │  tool calls                tools: this plugin's MCP tools only
+explorer agent                       agents/explorer.md, model claude-sonnet-5-5,
+        │  tool calls                effort high, tools: this plugin's MCP tools only
         ▼
 MCP server "explorer"                server/i18n_explorer/, Python, started by uv
         │                            (budget, origin lock, validation, trajectory, outputs)

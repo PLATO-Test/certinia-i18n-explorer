@@ -35,7 +35,7 @@ SERVER_NAME = "explorer"
 DISTRIBUTION = "i18n-explorer"
 # Must match `model:` in agents/explorer.md (a test checks it); the server cannot see
 # which model the agent actually runs on.
-MODEL_CONFIGURED = "claude-sonnet-5"
+MODEL_CONFIGURED = "claude-sonnet-5-5"
 START_SCHEMA = {"type": "object", "properties": {"arguments": {"type": "string"}}, "required": ["arguments"]}
 
 

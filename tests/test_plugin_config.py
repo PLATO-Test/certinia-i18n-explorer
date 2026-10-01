@@ -24,7 +24,11 @@ def test_agent_tools_are_exactly_the_server_tools():
 
 
 def test_agent_model_matches_the_model_in_reports():
-    assert frontmatter(ROOT / "agents" / "explorer.md")["model"] == MODEL_CONFIGURED
+    assert frontmatter(ROOT / "agents" / "explorer.md")["model"] == MODEL_CONFIGURED == "claude-sonnet-5-5"
+
+
+def test_agent_runs_at_high_effort():
+    assert frontmatter(ROOT / "agents" / "explorer.md")["effort"] == "high"
 
 
 def test_skill_forks_into_the_agent():

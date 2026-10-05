@@ -5,8 +5,6 @@ every tool result tells the agent to wrap up. Once a limit reaches 100% only
 report_finding and finish are accepted, so no confirmed finding is lost.
 """
 
-from __future__ import annotations
-
 import time
 from dataclasses import dataclass, field
 from typing import Callable

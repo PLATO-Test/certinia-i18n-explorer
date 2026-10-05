@@ -6,8 +6,6 @@ correct all of them in one retry. A valid report is recorded as given, except th
 element written in read_page's testid notation is reduced to the bare testid.
 """
 
-from __future__ import annotations
-
 import copy
 import json
 import os

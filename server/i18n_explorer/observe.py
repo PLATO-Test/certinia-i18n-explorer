@@ -9,8 +9,6 @@ changes between versions, so a value that cannot be read is None, never an error
 the transcript may not yet hold the last response when the hook runs.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import re

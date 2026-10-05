@@ -11,8 +11,6 @@ recorded finding: a run that ends without finish (turn limit, rate limit, interr
 keeps everything reported so far, with status "incomplete".
 """
 
-from __future__ import annotations
-
 import asyncio
 import base64
 import json

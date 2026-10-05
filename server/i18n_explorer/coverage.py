@@ -5,8 +5,6 @@ There is no page map, so coverage lists what was reached; it cannot say what was
 missed.
 """
 
-from __future__ import annotations
-
 from typing import Any, Iterable
 
 LANGUAGES = ("fr", "en")

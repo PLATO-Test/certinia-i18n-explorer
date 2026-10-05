@@ -1,7 +1,5 @@
 """The texts the agent reads through the server: tool descriptions and result templates."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path

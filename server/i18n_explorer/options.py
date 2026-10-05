@@ -5,8 +5,6 @@ deterministically, never by the model. /i18n-explore-quick adds `--preset quick`
 front of them; the option is not documented for users.
 """
 
-from __future__ import annotations
-
 import shlex
 from dataclasses import dataclass
 from urllib.parse import urlsplit

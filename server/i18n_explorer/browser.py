@@ -7,8 +7,6 @@ navigate() refuses other sites, and a route guard answers any main-frame navigat
 browser stays where it is.
 """
 
-from __future__ import annotations
-
 import asyncio
 import json
 from dataclasses import dataclass, field
@@ -52,7 +50,7 @@ class Target:
     index: int | None = None
 
     @classmethod
-    def from_args(cls, args: dict[str, Any] | None) -> "Target":
+    def from_args(cls, args: dict[str, Any] | None) -> Target:
         args = args or {}
         index = args.get("index")
         return cls(

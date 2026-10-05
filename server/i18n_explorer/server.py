@@ -9,8 +9,6 @@ One server process lives as long as the Claude Code session. start_run opens a r
 (closing any earlier one); every other tool acts on the current run.
 """
 
-from __future__ import annotations
-
 import asyncio
 import os
 import re

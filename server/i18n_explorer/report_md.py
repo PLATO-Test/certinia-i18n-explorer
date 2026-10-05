@@ -4,8 +4,6 @@ No I/O here, so another format (HTML) can be added next to it from the same inpu
 All links are relative to the run folder, where report.md is written.
 """
 
-from __future__ import annotations
-
 import re
 from datetime import datetime
 from typing import Any

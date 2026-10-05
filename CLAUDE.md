@@ -40,5 +40,8 @@ Claude Code plugin: an agent explores a bilingual en/fr-CA website through an MC
 - Do not show cost figures in reports.
 - The version is in `pyproject.toml` and `.claude-plugin/plugin.json`, and has a `CHANGELOG.md` entry.
 - `examples/sample-report/` is real run output, committed as produced. Never edit it by hand.
+- Start every run whose output is committed (`examples/sample-report/`) or used for measurement
+  from a neutral folder outside this repo, with the plugin installed or loaded via `--plugin-dir`.
+  A run started in this repo puts this CLAUDE.md into the explorer's context.
 - All code, docs and prompts are in English.
 - Back every claim that something works with a command run in the session.

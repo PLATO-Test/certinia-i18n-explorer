@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-10-05
+
+### Added
+
+- A quick preset: `/i18n-explore-quick` takes the same arguments as `/i18n-explore` and
+  runs the `explorer-quick` agent, the same agent on `claude-sonnet-5-5` at effort
+  `medium` instead of `high`. On the sample site it found 16 to 18 of 21 known problems
+  in three runs, against 19 in every run for the default, in about two thirds of the
+  time and usage. A quick run's `report.md` says that it used the quick preset. A test
+  fails if the two agents differ in anything but name, description and effort.
+- Every run records its preset and the configured model and effort level, and the
+  model and effort level the agent actually used. A `SubagentStop` hook (type `mcp_tool`)
+  calls the server's new `record_agent` tool when the agent stops. The agent's name and
+  its effort level come from the hook input; the models and effort levels per API
+  response are counted from the agent's transcript, whose format is internal to Claude
+  Code. A value that cannot be read is recorded as null and shown as "not observed".
+  `report.md` shows both values, and flags an agent that does not match the preset.
+- Findings schema 1.1.0: optional `run` fields `preset`, `effort_configured` and
+  `observed`. Existing fields are unchanged.
+
+### Unchanged
+
+- The default preset: `claude-sonnet-5-5` at effort `high`, with the same prompt.
+
 ## [0.2.0] - 2026-10-01
 
 ### Changed

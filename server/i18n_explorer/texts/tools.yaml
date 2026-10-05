@@ -1,5 +1,6 @@
 # Every text the explorer agent reads besides its system prompt (agents/explorer.md):
-# tool descriptions and the templates of tool results.
+# tool descriptions and the templates of tool results. record_agent and its messages
+# are for the plugin's SubagentStop hook, not for the agent.
 
 tools:
   start_run: >-
@@ -40,6 +41,9 @@ tools:
     Record one confirmed problem. Fields as described in your instructions.
   finish: >-
     End the run with a short summary. No tool calls are possible afterwards.
+  record_agent: >-
+    Called by the plugin's SubagentStop hook to record which model and effort level the
+    explorer ran on. Not for agents.
 
 messages:
   run_started: "run started · base URL {base_url} · output folder {output}\nBudget: {calls} tool calls, {shots} screenshots, {minutes} minutes.\n{opened}\nStart exploring."
@@ -73,3 +77,5 @@ messages:
   finished: "run finished"
   finish_result: "run finished · status {status} · {count} findings ({severities})\nreport: {report}"
   error: "error: {message}"
+  agent_recorded: "recorded the agent's model and effort level in run {run_id}"
+  agent_not_recorded: "nothing recorded: no run of this agent"

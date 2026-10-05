@@ -102,7 +102,9 @@ class RunInfo:
     run_id: str
     base_url: str
     plugin_version: str
+    preset: str
     model_configured: str
+    effort_configured: str
     run_dir: Path
     display_dir: str  # how the run folder is shown to the agent and the user
 
@@ -125,6 +127,7 @@ class Session:
         self.finished_after_limit = False
         self.closed = False
         self.summary: str | None = None
+        self.observed: dict[str, Any] | None = None  # set by record_agent, after the agent stops
         self.finished_at: datetime | None = None
         self.screenshots: list[dict[str, Any]] = []
         self.path_events: list[tuple[int, str]] = []  # (seq, page path) after each browser call
@@ -163,6 +166,15 @@ class Session:
             self._log(event)
             self.write_outputs()
             return text
+
+    async def record_observed(self, observed: dict[str, Any]) -> None:
+        async with self.lock:
+            previous, self.observed = self.observed, observed
+            try:
+                self.write_outputs()
+            except Exception:
+                self.observed = previous
+                raise
 
     async def close(self) -> None:
         """Close the browser and write the final outputs (status incomplete unless finished)."""
@@ -257,7 +269,9 @@ class Session:
             "schema_version": SCHEMA_VERSION,
             "run_id": self.info.run_id,
             "plugin_version": self.info.plugin_version,
+            "preset": self.info.preset,
             "model_configured": self.info.model_configured,
+            "effort_configured": self.info.effort_configured,
             "base_url": self.info.base_url,
             "started_at": self.started_at.isoformat(),
             "finished_at": self.finished_at.isoformat() if self.finished_at else None,
@@ -267,6 +281,7 @@ class Session:
             "budget_used": {"tool_calls": used["tool_calls"], "screenshots": used["screenshots"],
                             "minutes": used["minutes"], "exhausted": used["exhausted"]},
             "finish_summary": self.summary,
+            "observed": self.observed,
         }
         return {"run": run, "findings": list(self.store.findings)}
 

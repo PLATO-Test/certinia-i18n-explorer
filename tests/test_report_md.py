@@ -28,7 +28,10 @@ def test_run_metadata():
     text = report()
     assert text.startswith("# i18n-explorer report: https://site.example/")
     for row in ("| Target | <https://site.example/> |", "| Status | completed |",
-                "| Duration | 21 min 30 s |", "| Model | claude-sonnet-5 (configured) |",
+                "| Duration | 21 min 30 s |", "| Preset | default |",
+                "| Model | configured: claude-sonnet-5 · used: claude-sonnet-5 (21 responses) |",
+                "| Effort | configured: high · used: high (21 responses) · at the agent's stop: high |",
+                "| Agent | i18n-explorer:explorer |",
                 "| Plugin version | 0.1.0 |",
                 "| Budget used | 97/120 tool calls · 6/20 screenshots · 21.5/25 min |",
                 "| Started | 2026-01-01 12:00:00 -0500 |"):
@@ -83,3 +86,34 @@ def test_no_findings_and_incomplete_run():
     assert "incomplete: finish was not called" in text
     assert "| Finished | — |" in text
     assert "No pages were reached." in text
+
+
+def test_quick_preset_notice():
+    run = dict(DOCUMENT["run"], preset="quick", effort_configured="medium",
+               observed=dict(DOCUMENT["run"]["observed"], agent_type="i18n-explorer:explorer-quick",
+                             effort_levels={"medium": 20, "high": 1}, effort_at_stop="medium"))
+    text = render({"run": run, "findings": []}, coverage.build([]))
+    assert "> **Quick preset.** This run used the quick preset: cheaper and faster, but it finds fewer problems." in text
+    assert text.index("Quick preset.") < text.index("## Run")
+    assert "| Effort | configured: medium · used: medium (20 responses), high (1 response) · at the agent's stop: medium |" in text
+    assert "| Agent | i18n-explorer:explorer-quick |" in text
+    assert "$" not in text
+    assert "Quick preset" not in report()
+
+
+def test_an_agent_that_does_not_match_the_preset_is_flagged():
+    run = dict(DOCUMENT["run"], preset="quick")
+    text = render({"run": run, "findings": []}, coverage.build([]))
+    assert ("| Agent | i18n-explorer:explorer (does not match the quick preset, "
+            "which runs i18n-explorer:explorer-quick) |") in text
+
+
+def test_values_that_were_not_observed():
+    text = render({"run": dict(DOCUMENT["run"], observed=None), "findings": []}, coverage.build([]))
+    assert "| Model | configured: claude-sonnet-5 · used: not observed |" in text
+    assert "| Effort | configured: high · used: not observed |" in text
+    assert "| Agent |" not in text
+    observed = dict(DOCUMENT["run"]["observed"], models=None, effort_levels=None, effort_at_stop=None)
+    text = render({"run": dict(DOCUMENT["run"], observed=observed), "findings": []}, coverage.build([]))
+    assert "| Effort | configured: high · used: not observed |" in text
+    assert "| Agent | i18n-explorer:explorer |" in text

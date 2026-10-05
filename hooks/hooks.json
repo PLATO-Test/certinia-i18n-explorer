@@ -11,6 +11,23 @@
           }
         ]
       }
+    ],
+    "SubagentStop": [
+      {
+        "matcher": "^i18n-explorer:explorer(-quick)?$",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:i18n-explorer:explorer",
+            "tool": "record_agent",
+            "input": {
+              "agent_type": "${agent_type}",
+              "agent_transcript_path": "${agent_transcript_path}",
+              "effort_level": "${effort.level}"
+            }
+          }
+        ]
+      }
     ]
   }
 }

@@ -10,6 +10,8 @@ import re
 from datetime import datetime
 from typing import Any
 
+from .options import PRESETS
+
 SEVERITIES = ("high", "medium", "low")
 LANGUAGE_NAMES = {"fr": "French", "en": "English", "other": "Other or undeclared language"}
 STATUS_TEXT = {
@@ -22,6 +24,9 @@ LIMIT_NAMES = {"tool_calls": "tool calls", "screenshots": "screenshots", "time":
 REVIEW_NOTE = ("> **Review required.** These findings were produced by an AI agent. They are not "
                "deterministic and may be incomplete or wrong. A person who reads both English and "
                "Canadian French must review each one before acting on it.")
+QUICK_NOTE = ("> **Quick preset.** This run used the quick preset: cheaper and faster, but it finds "
+              "fewer problems. For a full check, use `/i18n-explore` (the default preset).")
+NOT_OBSERVED = "not observed"
 
 
 def code(text: str | None) -> str:
@@ -67,6 +72,30 @@ def _evidence(paths: list[str]) -> str:
     return ", ".join(items) or "—"
 
 
+def _counted(counts: dict[str, int] | None) -> str:
+    if not counts:
+        return NOT_OBSERVED
+    return ", ".join(f"{value} ({n} {'response' if n == 1 else 'responses'})" for value, n in counts.items())
+
+
+def _model_and_effort(run: dict[str, Any]) -> list[tuple[str, str]]:
+    """Configured values next to what the explorer was observed to use."""
+    observed = run.get("observed") or {}
+    model = f"configured: {run['model_configured']} · used: {_counted(observed.get('models'))}"
+    effort = f"configured: {run.get('effort_configured') or '—'} · used: {_counted(observed.get('effort_levels'))}"
+    if observed.get("effort_at_stop"):
+        effort += f" · at the agent's stop: {observed['effort_at_stop']}"
+    rows = [("Model", model), ("Effort", effort)]
+    agent = observed.get("agent_type")
+    preset = PRESETS.get(run.get("preset") or "")
+    if agent:
+        expected = f"i18n-explorer:{preset.agent}" if preset else agent
+        if agent != expected:
+            agent += f" (does not match the {run['preset']} preset, which runs {expected})"
+        rows.append(("Agent", agent))
+    return rows
+
+
 def _metadata(run: dict[str, Any], count: int) -> list[str]:
     used, lim = run["budget_used"], run["limits"]
     exhausted = f" · limit reached: {LIMIT_NAMES.get(used['exhausted'], used['exhausted'])}" if used["exhausted"] else ""
@@ -79,7 +108,8 @@ def _metadata(run: dict[str, Any], count: int) -> list[str]:
         ("Budget used", f"{used['tool_calls']}/{lim['max_tool_calls']} tool calls · "
                         f"{used['screenshots']}/{lim['max_screenshots']} screenshots · "
                         f"{used['minutes']:g}/{lim['max_minutes']:g} min{exhausted}"),
-        ("Model", f"{run['model_configured']} (configured)"),
+        ("Preset", run.get("preset") or "—"),
+        *_model_and_effort(run),
         ("Plugin version", run["plugin_version"]),
         ("Findings", str(count)),
         ("Run ID", run["run_id"]),
@@ -147,8 +177,10 @@ def _coverage(coverage: dict[str, Any]) -> list[str]:
 
 def render(document: dict[str, Any], coverage: dict[str, Any]) -> str:
     run, findings = document["run"], document["findings"]
-    lines = [f"# i18n-explorer report: {run['base_url']}", "", REVIEW_NOTE, "", "## Run", "",
-             *_metadata(run, len(findings))]
+    lines = [f"# i18n-explorer report: {run['base_url']}", "", REVIEW_NOTE, ""]
+    if run.get("preset") == "quick":
+        lines += [QUICK_NOTE, ""]
+    lines += ["## Run", "", *_metadata(run, len(findings))]
     if run.get("finish_summary"):
         lines += ["", "**Agent's summary:** " + run["finish_summary"].strip()]
     lines += ["", "## Summary", "", *_summary_table(findings)]

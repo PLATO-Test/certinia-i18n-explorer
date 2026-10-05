@@ -25,7 +25,7 @@ import mcp_types as types
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
-from . import options
+from . import observe, options
 from .browser import BrowserSession, SetupError
 from .findings import load_schema
 from .session import TOOL_NAMES, RunInfo, Session, input_schemas
@@ -33,10 +33,12 @@ from .texts import Texts, load_texts
 
 SERVER_NAME = "explorer"
 DISTRIBUTION = "i18n-explorer"
-# Must match `model:` in agents/explorer.md (a test checks it); the server cannot see
-# which model the agent actually runs on.
-MODEL_CONFIGURED = "claude-sonnet-5-5"
 START_SCHEMA = {"type": "object", "properties": {"arguments": {"type": "string"}}, "required": ["arguments"]}
+# Called by the SubagentStop hook in hooks/hooks.json, not by the agents (see observe.py).
+RECORD_AGENT = "record_agent"
+RECORD_SCHEMA = {"type": "object", "properties": {"agent_type": {"type": "string"},
+                                                  "agent_transcript_path": {"type": "string"},
+                                                  "effort_level": {"type": "string"}}}
 
 
 def project_dir() -> Path:
@@ -90,6 +92,8 @@ class Explorer:
         schemas = input_schemas(self.schema)
         tools = [types.Tool(name="start_run", description=self.texts.tools["start_run"], inputSchema=START_SCHEMA)]
         tools += [types.Tool(name=n, description=self.texts.tools[n], inputSchema=schemas[n]) for n in TOOL_NAMES]
+        tools.append(types.Tool(name=RECORD_AGENT, description=self.texts.tools[RECORD_AGENT],
+                                inputSchema=RECORD_SCHEMA))
         return tools
 
     async def start_run(self, arguments: str) -> types.CallToolResult:
@@ -103,8 +107,10 @@ class Explorer:
             started = datetime.now().astimezone()
             run_id = run_id_for(opts.base_url, started)
             folder, shown = run_folder(opts.output_dir, run_id, base)
+            preset = options.PRESETS[opts.preset]
             info = RunInfo(run_id=folder.name, base_url=opts.base_url, plugin_version=version(DISTRIBUTION),
-                           model_configured=MODEL_CONFIGURED, run_dir=folder, display_dir=shown)
+                           preset=opts.preset, model_configured=preset.model, effort_configured=preset.effort,
+                           run_dir=folder, display_dir=shown)
             browser = BrowserSession(base_url=opts.base_url, messages=self.texts)
             session = Session(info=info, texts=self.texts, limits=opts.limits, browser=browser, schema=self.schema)
             try:
@@ -115,9 +121,25 @@ class Explorer:
             self.session = session
             return _result(text)
 
+    async def record_agent(self, arguments: dict[str, Any]) -> types.CallToolResult:
+        """Record what the explorer ran on in the current run's outputs. Never fails the run."""
+        session = self.session
+        if session is None:
+            return _result(self.texts.msg("agent_not_recorded"))
+        try:
+            observed = observe.observe(arguments, session.info.run_id, datetime.now().astimezone())
+            if observed is None:
+                return _result(self.texts.msg("agent_not_recorded"))
+            await session.record_observed(observed)
+        except Exception as exc:  # the hook reports it; the run's outputs stay as they were
+            return _result(self.texts.msg("error", message=str(exc)[:300]), True)
+        return _result(self.texts.msg("agent_recorded", run_id=session.info.run_id))
+
     async def call(self, name: str, arguments: dict[str, Any] | None) -> types.CallToolResult:
         if name == "start_run":
             return await self.start_run(str((arguments or {}).get("arguments", "")))
+        if name == RECORD_AGENT:
+            return await self.record_agent(arguments or {})
         if name not in TOOL_NAMES:
             return _result(self.texts.msg("error", message=f"unknown tool {name}"), True)
         if self.session is None:

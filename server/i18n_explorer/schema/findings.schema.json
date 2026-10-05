@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:i18n-explorer:findings:1.0.0",
+  "$id": "urn:i18n-explorer:findings:1.1.0",
   "title": "i18n-explorer findings",
   "description": "The findings.json file written by one i18n-explorer run: run metadata and the localization problems the agent reported.",
   "type": "object",
@@ -33,17 +33,25 @@
         "finish_summary"
       ],
       "properties": {
-        "schema_version": { "const": "1.0.0" },
+        "schema_version": { "const": "1.1.0" },
         "run_id": {
           "type": "string",
           "minLength": 1,
           "description": "Also the name of the run folder: <YYYYMMDD-HHMMSS>-<host>[-<port>], local time."
         },
         "plugin_version": { "type": "string", "minLength": 1 },
+        "preset": {
+          "enum": ["default", "quick"],
+          "description": "Added in 1.1.0. The preset the run was started with: default (/i18n-explore) or quick (/i18n-explore-quick)."
+        },
         "model_configured": {
           "type": "string",
           "minLength": 1,
           "description": "The model set in the explorer agent's configuration."
+        },
+        "effort_configured": {
+          "$ref": "#/$defs/effort_level",
+          "description": "Added in 1.1.0. The effort level set in the explorer agent's configuration."
         },
         "base_url": { "type": "string", "pattern": "^https?://" },
         "started_at": { "type": "string", "format": "date-time" },
@@ -84,6 +92,41 @@
         "finish_summary": {
           "type": ["string", "null"],
           "description": "The agent's own summary, passed to finish."
+        },
+        "observed": {
+          "description": "Added in 1.1.0. What the explorer actually ran on, recorded by the plugin's SubagentStop hook when the agent stops. Null when nothing was recorded: the run is in progress, or the hook did not run.",
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/observed" }]
+        }
+      }
+    },
+    "effort_level": { "enum": ["low", "medium", "high", "xhigh", "max"] },
+    "counts": {
+      "type": ["object", "null"],
+      "additionalProperties": { "type": "integer", "minimum": 1 },
+      "description": "API responses per value. Null when the transcript could not be read or holds no such value."
+    },
+    "observed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "recorded_at", "agent_type", "models", "effort_levels", "effort_at_stop"],
+      "properties": {
+        "source": { "const": "subagent_stop_hook" },
+        "recorded_at": { "type": "string", "format": "date-time" },
+        "agent_type": {
+          "type": ["string", "null"],
+          "description": "The agent that ran, from the hook input: i18n-explorer:explorer or i18n-explorer:explorer-quick."
+        },
+        "models": {
+          "$ref": "#/$defs/counts",
+          "description": "API responses per model, counted from the agent's transcript (message.model)."
+        },
+        "effort_levels": {
+          "$ref": "#/$defs/counts",
+          "description": "API responses per effort level, counted from the agent's transcript."
+        },
+        "effort_at_stop": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/effort_level" }],
+          "description": "The agent's effort level when it stopped, from the hook input (effort.level)."
         }
       }
     },

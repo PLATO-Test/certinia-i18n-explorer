@@ -1,7 +1,8 @@
-"""Parse the /i18n-explore argument string.
+"""Parse the /i18n-explore argument string, and the presets the skills select.
 
 The agent passes the user's arguments to start_run verbatim; they are parsed here,
-deterministically, never by the model.
+deterministically, never by the model. /i18n-explore-quick adds `--preset quick` in
+front of them; the option is not documented for users.
 """
 
 from __future__ import annotations
@@ -13,8 +14,25 @@ from urllib.parse import urlsplit
 from .budget import Limits
 
 DEFAULT_OUTPUT_DIR = "i18n-explorer-runs"
-USAGE = ("/i18n-explore <base-url> [--max-tool-calls N] [--max-screenshots N] "
+USAGE = ("/i18n-explore[-quick] <base-url> [--max-tool-calls N] [--max-screenshots N] "
          "[--max-minutes N] [--output-dir DIR]")
+FLAGS = ("--max-tool-calls", "--max-screenshots", "--max-minutes", "--output-dir")
+
+
+@dataclass(frozen=True)
+class Preset:
+    agent: str  # the agent's name in agents/; Claude Code calls it i18n-explorer:<agent>
+    model: str
+    effort: str
+
+
+# Must match the agents' frontmatter (a test checks it); the server cannot see which
+# model and effort level the agent actually runs on (see observe.py).
+PRESETS = {
+    "default": Preset(agent="explorer", model="claude-sonnet-5-5", effort="high"),
+    "quick": Preset(agent="explorer-quick", model="claude-sonnet-5-5", effort="medium"),
+}
+DEFAULT_PRESET = "default"
 
 
 class OptionsError(ValueError):
@@ -26,6 +44,7 @@ class RunOptions:
     base_url: str
     limits: Limits
     output_dir: str = DEFAULT_OUTPUT_DIR
+    preset: str = DEFAULT_PRESET
 
 
 def _positive_int(flag: str, value: str) -> int:
@@ -63,14 +82,14 @@ def parse(arguments: str) -> RunOptions:
     defaults = Limits()
     values: dict[str, str] = {}
     positional: list[str] = []
-    flags = ("--max-tool-calls", "--max-screenshots", "--max-minutes", "--output-dir")
+    flags = (*FLAGS, "--preset")
     i = 0
     while i < len(tokens):
         token = tokens[i]
         if token.startswith("--"):
             name, eq, inline = token.partition("=")
             if name not in flags:
-                raise OptionsError(f"unknown option {name}; valid options: {', '.join(flags)}")
+                raise OptionsError(f"unknown option {name}; valid options: {', '.join(FLAGS)}")
             if name in values:
                 raise OptionsError(f"{name} is given more than once")
             if eq:
@@ -98,4 +117,8 @@ def parse(arguments: str) -> RunOptions:
     output_dir = values.get("--output-dir", DEFAULT_OUTPUT_DIR)
     if not output_dir.strip():
         raise OptionsError("--output-dir must not be empty")
-    return RunOptions(base_url=check_base_url(positional[0]), limits=limits, output_dir=output_dir)
+    preset = values.get("--preset", DEFAULT_PRESET)
+    if preset not in PRESETS:
+        raise OptionsError(f"unknown preset {preset!r}; presets: {', '.join(PRESETS)}")
+    return RunOptions(base_url=check_base_url(positional[0]), limits=limits, output_dir=output_dir,
+                      preset=preset)

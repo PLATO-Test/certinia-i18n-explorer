@@ -9,6 +9,12 @@ def test_base_url_only_uses_defaults():
     assert opts.base_url == "https://site.example"
     assert opts.limits == Limits()
     assert opts.output_dir == DEFAULT_OUTPUT_DIR
+    assert opts.preset == "default"
+
+
+def test_the_quick_skill_selects_its_preset():
+    assert parse("--preset quick https://site.example --max-tool-calls 5").preset == "quick"
+    assert parse("https://site.example --preset=default").preset == "default"
 
 
 def test_all_options_in_both_spellings():
@@ -37,7 +43,15 @@ def test_options_may_come_before_the_url():
     ("https://site.example --max-screenshots 1 --max-screenshots 2", "more than once"),
     ("https://site.example --output-dir ''", "must not be empty"),
     ("https://site.example 'unclosed", "cannot parse"),
+    ("https://site.example --preset fast", "unknown preset 'fast'; presets: default, quick"),
+    ("--preset quick https://site.example --preset quick", "--preset is given more than once"),
 ])
 def test_invalid_arguments(arguments, message):
     with pytest.raises(OptionsError, match=message):
         parse(arguments)
+
+
+def test_the_preset_option_is_not_offered_to_users():
+    with pytest.raises(OptionsError) as error:
+        parse("https://site.example --turns 5")
+    assert "--preset" not in str(error.value)

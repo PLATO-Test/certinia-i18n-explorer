@@ -2,11 +2,16 @@
 
 `findings.json` in every run folder follows the JSON Schema
 [`server/i18n_explorer/schema/findings.schema.json`](../server/i18n_explorer/schema/findings.schema.json)
-(draft 2020-12, `$id` `urn:i18n-explorer:findings:1.0.0`).
+(draft 2020-12, `$id` `urn:i18n-explorer:findings:1.1.0`).
 
-**Current version: 1.0.0.** The version is in `run.schema_version`. It follows semantic
+**Current version: 1.1.0.** The version is in `run.schema_version`. It follows semantic
 versioning: a new optional field is a minor version; a removed, renamed or retyped field,
 or a new required one, is a major version. Changes are listed in the [changelog](../CHANGELOG.md).
+
+| Version | Plugin | Change |
+|---|---|---|
+| 1.1.0 | 0.3.0 | New optional `run` fields: `preset`, `effort_configured`, `observed`. Existing fields are unchanged. |
+| 1.0.0 | 0.1.0 | First version. |
 
 ## Document
 
@@ -18,10 +23,12 @@ or a new required one, is a major version. Changes are listed in the [changelog]
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schema_version` | `"1.0.0"` | Version of this schema. |
+| `schema_version` | `"1.1.0"` | Version of this schema. |
 | `run_id` | string | Also the run folder's name: `<YYYYMMDD-HHMMSS>-<host>[-<port>]`, local time. |
 | `plugin_version` | string | Version of the plugin that produced the run. |
+| `preset` | `default` or `quick` | Since 1.1.0. The preset the run was started with: `default` (`/i18n-explore`) or `quick` (`/i18n-explore-quick`). |
 | `model_configured` | string | The model set in the explorer agent's configuration. |
+| `effort_configured` | enum | Since 1.1.0. The effort level set in the explorer agent's configuration: `low`, `medium`, `high`, `xhigh` or `max`. |
 | `base_url` | string | The URL the run started from. |
 | `started_at` | date-time | When `start_run` was called, with the UTC offset. |
 | `finished_at` | date-time or null | When `finish` was called; null if it was not called (yet). |
@@ -30,6 +37,28 @@ or a new required one, is a major version. Changes are listed in the [changelog]
 | `limits` | object | `max_tool_calls`, `max_screenshots`, `max_minutes`. |
 | `budget_used` | object | `tool_calls`, `screenshots`, `minutes`, and `exhausted`: the first limit that reached 100% (`tool_calls`, `screenshots`, `time`) or null. Calls refused after the limit are counted too. |
 | `finish_summary` | string or null | The agent's own summary of what it covered. |
+| `observed` | object or null | Since 1.1.0. What the agent actually ran on; see [below](#runobserved). Null until the agent stops, and when nothing was recorded. |
+
+### `run.observed`
+
+The server cannot see the model it is serving. When the explorer agent stops, the plugin's
+`SubagentStop` hook (`hooks/hooks.json`) calls the server's `record_agent` tool, which
+rewrites `findings.json` and `report.md`. `agent_type` and `effort_at_stop` come from the
+hook input, which Claude Code documents. `models` and `effort_levels` are counted from
+the agent's own transcript, whose format is internal to Claude Code and can change
+between versions. A value that cannot be read is null. The transcript may not yet hold
+the agent's last response when the hook runs, so the counts can be one short.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `source` | `"subagent_stop_hook"` | How the values were recorded. |
+| `recorded_at` | date-time | When they were recorded. |
+| `agent_type` | string or null | The agent that ran: `i18n-explorer:explorer` (default) or `i18n-explorer:explorer-quick` (quick). |
+| `models` | object or null | API responses per model, from the transcript, for example `{"claude-sonnet-5-5": 22}`. More than one model means Claude Code switched models during the run, for example after a safety fallback. |
+| `effort_levels` | object or null | API responses per effort level, from the transcript, for example `{"high": 22}`. |
+| `effort_at_stop` | enum or null | The agent's effort level when it stopped, from the hook input. |
+
+A document of version 1.0.0 has none of these fields.
 
 ## `findings[]`
 

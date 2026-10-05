@@ -8,10 +8,13 @@ import tomllib
 from importlib.metadata import version
 from pathlib import Path
 
-from i18n_explorer.server import MODEL_CONFIGURED, Explorer
+from i18n_explorer.options import PRESETS, Preset
+from i18n_explorer.server import RECORD_AGENT, RECORD_SCHEMA, Explorer
 
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "mcp__plugin_i18n-explorer_explorer__"
+SKILLS = {"default": ROOT / "skills" / "i18n-explore" / "SKILL.md",
+          "quick": ROOT / "skills" / "i18n-explore-quick" / "SKILL.md"}
 
 
 def frontmatter(path: Path) -> dict[str, str]:
@@ -19,25 +22,48 @@ def frontmatter(path: Path) -> dict[str, str]:
     return dict(line.split(": ", 1) for line in head.strip().splitlines())
 
 
+def body(path: Path) -> str:
+    return path.read_text(encoding="utf-8").split("---\n", 2)[2]
+
+
+def agent_file(preset: Preset) -> Path:
+    return ROOT / "agents" / f"{preset.agent}.md"
+
+
 def test_agent_tools_are_exactly_the_server_tools():
-    agent = frontmatter(ROOT / "agents" / "explorer.md")
-    listed = [t.strip() for t in agent["tools"].split(",")]
-    assert listed == [PREFIX + t.name for t in Explorer().tools()]
+    for preset in PRESETS.values():
+        listed = [t.strip() for t in frontmatter(agent_file(preset))["tools"].split(",")]
+        assert listed == [PREFIX + t.name for t in Explorer().tools() if t.name != RECORD_AGENT]
 
 
-def test_agent_model_matches_the_model_in_reports():
-    assert frontmatter(ROOT / "agents" / "explorer.md")["model"] == MODEL_CONFIGURED == "claude-sonnet-5-5"
+def test_presets_are_fixed():
+    assert PRESETS == {"default": Preset("explorer", "claude-sonnet-5-5", "high"),
+                       "quick": Preset("explorer-quick", "claude-sonnet-5-5", "medium")}
 
 
-def test_agent_runs_at_high_effort():
-    assert frontmatter(ROOT / "agents" / "explorer.md")["effort"] == "high"
+def test_agents_match_their_presets():
+    for preset in PRESETS.values():
+        agent = frontmatter(agent_file(preset))
+        assert (agent["name"], agent["model"], agent["effort"]) == (preset.agent, preset.model, preset.effort)
 
 
-def test_skill_forks_into_the_agent():
-    skill = frontmatter(ROOT / "skills" / "i18n-explore" / "SKILL.md")
-    assert skill["context"] == "fork"
-    assert skill["agent"] == "i18n-explorer:explorer"
-    assert skill["disable-model-invocation"] == "true"
+def test_the_quick_agent_is_the_default_agent_with_another_effort():
+    default, quick = agent_file(PRESETS["default"]), agent_file(PRESETS["quick"])
+    assert body(quick) == body(default)
+    same = lambda fm: {k: v for k, v in fm.items() if k not in ("name", "description", "effort")}  # noqa: E731
+    assert set(frontmatter(quick)) == set(frontmatter(default))
+    assert same(frontmatter(quick)) == same(frontmatter(default))
+
+
+def test_skills_fork_into_their_preset_agents():
+    for name, path in SKILLS.items():
+        skill = frontmatter(path)
+        assert skill["context"] == "fork"
+        assert skill["agent"] == f"i18n-explorer:{PRESETS[name].agent}"
+        assert skill["disable-model-invocation"] == "true"
+        assert skill["argument-hint"] == frontmatter(SKILLS["default"])["argument-hint"]
+    assert body(SKILLS["default"]) == "Arguments for start_run: $ARGUMENTS\n"
+    assert body(SKILLS["quick"]) == "Arguments for start_run: --preset quick $ARGUMENTS\n"
 
 
 def test_versions_agree():
@@ -51,6 +77,20 @@ def test_versions_agree():
 def test_mcp_server_name_matches_the_tool_prefix():
     config = json.loads((ROOT / ".mcp.json").read_text(encoding="utf-8"))
     assert list(config["mcpServers"]) == ["explorer"]
+
+
+def test_subagent_stop_hook_records_the_agent():
+    hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+    (entry,) = hooks["SubagentStop"]
+    for preset in PRESETS.values():
+        assert re.search(entry["matcher"], f"i18n-explorer:{preset.agent}")
+    for other in ("", "Explore", "i18n-explorer:other", "i18n-explorer:explorer-quick-2"):
+        assert not re.search(entry["matcher"], other)
+    (hook,) = entry["hooks"]
+    (server,) = json.loads((ROOT / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
+    assert (hook["type"], hook["server"], hook["tool"]) == ("mcp_tool", f"plugin:i18n-explorer:{server}", RECORD_AGENT)
+    assert RECORD_AGENT in [t.name for t in Explorer().tools()]
+    assert set(hook["input"]) == set(RECORD_SCHEMA["properties"])
 
 
 def test_session_start_hook_syncs_the_servers_environment(monkeypatch):

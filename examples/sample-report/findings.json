@@ -1,13 +1,15 @@
 {
   "run": {
-    "schema_version": "1.0.0",
-    "run_id": "20261001-163457-localhost-5002",
-    "plugin_version": "0.2.0",
+    "schema_version": "1.1.0",
+    "run_id": "20261005-104217-localhost-5002",
+    "plugin_version": "0.3.0",
+    "preset": "default",
     "model_configured": "claude-sonnet-5-5",
+    "effort_configured": "high",
     "base_url": "http://localhost:5002",
-    "started_at": "2026-10-01T16:34:57.621066-04:00",
-    "finished_at": "2026-10-01T16:36:51.049050-04:00",
-    "duration_s": 113.4,
+    "started_at": "2026-10-05T10:42:17.069956-04:00",
+    "finished_at": "2026-10-05T10:44:17.188023-04:00",
+    "duration_s": 120.1,
     "status": "completed",
     "limits": {
       "max_tool_calls": 120,
@@ -15,33 +17,28 @@
       "max_minutes": 25.0
     },
     "budget_used": {
-      "tool_calls": 79,
-      "screenshots": 4,
-      "minutes": 1.89,
+      "tool_calls": 80,
+      "screenshots": 3,
+      "minutes": 2.1,
       "exhausted": null
     },
-    "finish_summary": "Covered landing, apply form (empty, invalid, valid), confirmation, dashboard, calculator with modal, 404, in fr and en. Reported 20 findings: footer, banner/promo images, tu/vous register, anglicisms, English validation message, {montant} placeholder, reversed \"Payer maintenant\", dropped credit-approval condition, \"accusation\", \"Proche\", plural, date and currency formats, link to /en/calculator from fr dashboard, and the English 404. Not reached: sign-in and statement links (href \"#\"), and calculator recalculation (ignored input)."
+    "finish_summary": "Covered landing, apply form (empty/invalid/valid), confirmation page, dashboard, calculator with modal, 404, and lang switch/attributes in FR and EN. 20 findings reported: placeholder {montant}, English-link on FR dashboard, inverted \"Payer maintenant\", \"Proche\", \"accusation\", dropped credit-approval qualifier, wrong promo/banner images, US date and currency formats, English footer/heading/validation, register, anglicisms. Sign-in and statement links are \"#\" so not explorable.",
+    "observed": {
+      "source": "subagent_stop_hook",
+      "recorded_at": "2026-10-05T10:44:23.152978-04:00",
+      "agent_type": "i18n-explorer:explorer",
+      "models": {
+        "claude-sonnet-5-5": 21
+      },
+      "effort_levels": {
+        "high": 21
+      },
+      "effort_at_stop": "high"
+    }
   },
   "findings": [
     {
       "id": "F001",
-      "category": "image_text",
-      "severity": "medium",
-      "locale": "fr",
-      "fr_url": "http://localhost:5002/fr/",
-      "en_url": "http://localhost:5002/en/",
-      "element": "landing-banner-image",
-      "fr_text": "/static/img/banner-en.png (\"Financing that fits your plans / Competitive rates. Clear terms. No surprises.\")",
-      "en_text": "/static/img/banner-en.png",
-      "suggested_fix": "Serve a French banner image (e.g. banner-fr.png) with translated text.",
-      "description": "The French page uses the English banner image, which contains English text; the French alt text describes it as French content.",
-      "evidence": [
-        "screenshots/006.png",
-        "trajectory.jsonl#seq=6"
-      ]
-    },
-    {
-      "id": "F002",
       "category": "missing_translation",
       "severity": "medium",
       "locale": "fr",
@@ -51,14 +48,13 @@
       "fr_text": "© 2026 Northstar Bank. All rights reserved.",
       "en_text": "© 2026 Northstar Bank. All rights reserved.",
       "suggested_fix": "© 2026 Banque Northstar. Tous droits réservés.",
-      "description": "Footer is left in English on the French page (also brand name differs from header \"Banque Northstar\").",
+      "description": "Footer is left in English on the French page (also brand name differs from the header \"Banque Northstar\").",
       "evidence": [
-        "screenshots/006.png",
-        "trajectory.jsonl#seq=6"
+        "trajectory.jsonl#seq=2"
       ]
     },
     {
-      "id": "F003",
+      "id": "F002",
       "category": "register",
       "severity": "medium",
       "locale": "fr",
@@ -68,14 +64,13 @@
       "fr_text": "Découvre tes options de financement",
       "en_text": "Discover your financing options",
       "suggested_fix": "Découvrez vos options de financement",
-      "description": "Uses informal \"tu\" while the title on the same page uses \"vous\".",
+      "description": "Uses informal tu/tes while the title (\"vous ressemble\") and the rest of the site use vous.",
       "evidence": [
-        "screenshots/006.png",
-        "trajectory.jsonl#seq=6"
+        "trajectory.jsonl#seq=2"
       ]
     },
     {
-      "id": "F004",
+      "id": "F003",
       "category": "terminology",
       "severity": "low",
       "locale": "fr",
@@ -84,11 +79,27 @@
       "element": "landing-cta-apply",
       "fr_text": "Appliquer pour un prêt",
       "en_text": "Apply for a loan",
-      "suggested_fix": "Demander un prêt",
-      "description": "\"Appliquer pour\" is an anglicism; Quebec French uses \"faire une demande de prêt\" / \"Demander un prêt\".",
+      "suggested_fix": "Faire une demande de prêt",
+      "description": "\"Appliquer pour\" is an anglicism (calque of \"apply for\").",
       "evidence": [
-        "screenshots/006.png",
-        "trajectory.jsonl#seq=6"
+        "trajectory.jsonl#seq=2"
+      ]
+    },
+    {
+      "id": "F004",
+      "category": "image_text",
+      "severity": "medium",
+      "locale": "fr",
+      "fr_url": "http://localhost:5002/fr/",
+      "en_url": "http://localhost:5002/en/",
+      "element": "landing-banner-image",
+      "fr_text": "/static/img/banner-en.png (\"Financing that fits your plans / Competitive rates. Clear terms. No surprises.\")",
+      "en_text": "/static/img/banner-en.png",
+      "suggested_fix": "Provide a French banner image (e.g. banner-fr.png)",
+      "description": "French page uses the English banner image with English text embedded.",
+      "evidence": [
+        "screenshots/009.png",
+        "trajectory.jsonl#seq=9"
       ]
     },
     {
@@ -102,9 +113,9 @@
       "fr_text": "This field is required.",
       "en_text": "This field is required.",
       "suggested_fix": "Ce champ est obligatoire.",
-      "description": "Empty full-name validation error is in English on the French form; other fields show the French message.",
+      "description": "Full name required-field error is in English on the French form; the other fields show the French message.",
       "evidence": [
-        "trajectory.jsonl#seq=21"
+        "trajectory.jsonl#seq=19"
       ]
     },
     {
@@ -118,41 +129,41 @@
       "fr_text": "Merci. Votre demande pour {montant} a été reçue.",
       "en_text": "Thank you. Your application for $12,500.00 has been received.",
       "suggested_fix": "Merci. Votre demande pour 12 500,00 $ a été reçue.",
-      "description": "The template variable {montant} is shown literally instead of the amount (the variable name was translated).",
+      "description": "Template variable {montant} is displayed literally instead of the loan amount.",
       "evidence": [
-        "trajectory.jsonl#seq=40"
+        "trajectory.jsonl#seq=43"
       ]
     },
     {
       "id": "F007",
-      "category": "terminology",
+      "category": "missing_translation",
       "severity": "medium",
       "locale": "fr",
       "fr_url": "http://localhost:5002/fr/dashboard",
       "en_url": "http://localhost:5002/en/dashboard",
-      "element": "dashboard-balance-label",
-      "fr_text": "Balance du compte",
-      "en_text": "Account balance",
-      "suggested_fix": "Solde du compte",
-      "description": "\"Balance\" is an anglicism/wrong word for an account balance; French uses \"solde\".",
+      "element": "dashboard-recent-transactions-heading",
+      "fr_text": "Recent transactions",
+      "en_text": "Recent transactions",
+      "suggested_fix": "Opérations récentes",
+      "description": "Section heading left in English on the French dashboard.",
       "evidence": [
-        "trajectory.jsonl#seq=45"
+        "trajectory.jsonl#seq=50"
       ]
     },
     {
       "id": "F008",
-      "category": "mistranslation",
+      "category": "date_format",
       "severity": "medium",
       "locale": "fr",
       "fr_url": "http://localhost:5002/fr/dashboard",
       "en_url": "http://localhost:5002/en/dashboard",
-      "element": "dashboard-statement-link",
-      "fr_text": "Déclaration mensuelle",
-      "en_text": "Monthly statement",
-      "suggested_fix": "Relevé mensuel",
-      "description": "\"Statement\" in the banking sense is a \"relevé\"; \"déclaration\" suggests a tax/formal declaration.",
+      "element": "dashboard-txn-date-0",
+      "fr_text": "09/15/2026",
+      "en_text": "2026-09-15",
+      "suggested_fix": "2026-09-15 (or 15 septembre 2026)",
+      "description": "Transaction dates use US MM/DD/YYYY order in French (09/15/2026, 09/12/2026, 09/08/2026), ambiguous and not fr-CA convention.",
       "evidence": [
-        "trajectory.jsonl#seq=45"
+        "trajectory.jsonl#seq=50"
       ]
     },
     {
@@ -166,41 +177,41 @@
       "fr_text": "0 prêts actifs",
       "en_text": "0 active loans",
       "suggested_fix": "0 prêt actif",
-      "description": "In French, zero takes the singular (0 prêt actif); the plural is used here.",
+      "description": "In French, zero takes the singular form.",
       "evidence": [
-        "trajectory.jsonl#seq=45"
+        "trajectory.jsonl#seq=50"
       ]
     },
     {
       "id": "F010",
-      "category": "missing_translation",
+      "category": "terminology",
       "severity": "medium",
       "locale": "fr",
       "fr_url": "http://localhost:5002/fr/dashboard",
       "en_url": "http://localhost:5002/en/dashboard",
-      "element": "dashboard-recent-transactions-heading",
-      "fr_text": "Recent transactions",
-      "en_text": "Recent transactions",
-      "suggested_fix": "Opérations récentes",
-      "description": "Section heading left in English on the French dashboard.",
+      "element": "dashboard-balance-label",
+      "fr_text": "Balance du compte",
+      "en_text": "Account balance",
+      "suggested_fix": "Solde du compte",
+      "description": "\"Balance\" is an anglicism for an account balance; fr-CA uses \"solde\".",
       "evidence": [
-        "trajectory.jsonl#seq=45"
+        "trajectory.jsonl#seq=50"
       ]
     },
     {
       "id": "F011",
-      "category": "date_format",
-      "severity": "medium",
+      "category": "terminology",
+      "severity": "low",
       "locale": "fr",
       "fr_url": "http://localhost:5002/fr/dashboard",
       "en_url": "http://localhost:5002/en/dashboard",
-      "element": "dashboard-txn-date-0",
-      "fr_text": "09/15/2026",
-      "en_text": "2026-09-15",
-      "suggested_fix": "2026-09-15 (or 15 septembre 2026)",
-      "description": "Transaction dates use US MM/DD/YYYY, ambiguous and not fr-CA (09/12/2026, 09/08/2026 too). The due date \"2026-10-01\" is also unlocalized, whereas the confirmation page uses \"16 septembre 2026\".",
+      "element": "dashboard-statement-link",
+      "fr_text": "Déclaration mensuelle",
+      "en_text": "Monthly statement",
+      "suggested_fix": "Relevé mensuel",
+      "description": "A bank \"statement\" is a \"relevé\", not a \"déclaration\" (which means a tax/declaration filing).",
       "evidence": [
-        "trajectory.jsonl#seq=45"
+        "trajectory.jsonl#seq=50"
       ]
     },
     {
@@ -211,12 +222,12 @@
       "fr_url": "http://localhost:5002/fr/dashboard",
       "en_url": "http://localhost:5002/en/dashboard",
       "element": "dashboard-estimate-loan-link",
-      "fr_text": "/en/calculator",
-      "en_text": "/en/calculator",
-      "suggested_fix": "/fr/calculator",
-      "description": "\"Estimer un nouveau prêt\" on the French dashboard links to the English calculator.",
+      "fr_text": "Estimer un nouveau prêt -> /en/calculator",
+      "en_text": "Estimate a new loan -> /en/calculator",
+      "suggested_fix": "Link to /fr/calculator",
+      "description": "The French dashboard link points to the English calculator page, switching the user to English.",
       "evidence": [
-        "trajectory.jsonl#seq=45"
+        "trajectory.jsonl#seq=50"
       ]
     },
     {
@@ -230,15 +241,15 @@
       "fr_text": "Payer maintenant",
       "en_text": "Pay later",
       "suggested_fix": "Payer plus tard",
-      "description": "Label says \"Pay now\" while the English is \"Pay later\" and the help text describes a deferred first payment; meaning is reversed.",
+      "description": "Opposite meaning: \"Pay later\" translated as \"Pay now\", contradicting the help text about a 30-day deferral.",
       "evidence": [
-        "trajectory.jsonl#seq=55"
+        "trajectory.jsonl#seq=58"
       ]
     },
     {
       "id": "F014",
       "category": "omission",
-      "severity": "high",
+      "severity": "medium",
       "locale": "fr",
       "fr_url": "http://localhost:5002/fr/calculator",
       "en_url": "http://localhost:5002/en/calculator",
@@ -248,7 +259,7 @@
       "suggested_fix": "Taux variable de 5,2 %, sous réserve de l'approbation du crédit.",
       "description": "The French drops the condition \"subject to credit approval\".",
       "evidence": [
-        "trajectory.jsonl#seq=55"
+        "trajectory.jsonl#seq=58"
       ]
     },
     {
@@ -261,10 +272,10 @@
       "element": "calculator-early-repayment-note",
       "fr_text": "Aucune accusation pour un remboursement anticipé.",
       "en_text": "No charges apply for early repayment.",
-      "suggested_fix": "Aucuns frais ne s'appliquent en cas de remboursement anticipé.",
-      "description": "\"charges\" (fees) was translated as \"accusation\" (legal accusation), which is wrong in context.",
+      "suggested_fix": "Aucuns frais pour un remboursement anticipé.",
+      "description": "\"Charges\" mistranslated as \"accusation\" (criminal accusation) instead of fees.",
       "evidence": [
-        "trajectory.jsonl#seq=55"
+        "trajectory.jsonl#seq=58"
       ]
     },
     {
@@ -278,9 +289,9 @@
       "fr_text": "$450.91",
       "en_text": "$450.91",
       "suggested_fix": "450,91 $",
-      "description": "Monthly payment uses English currency format on the French page.",
+      "description": "Estimated monthly payment uses English currency format on the French page.",
       "evidence": [
-        "trajectory.jsonl#seq=55"
+        "trajectory.jsonl#seq=58"
       ]
     },
     {
@@ -294,10 +305,10 @@
       "fr_text": "Proche",
       "en_text": "Close",
       "suggested_fix": "Fermer",
-      "description": "\"Close\" was translated as the adjective \"Proche\" (near) instead of the verb \"Fermer\".",
+      "description": "Modal close button translated as the adjective \"Proche\" (near) instead of the verb \"Fermer\".",
       "evidence": [
-        "screenshots/064.png",
-        "trajectory.jsonl#seq=64"
+        "screenshots/067.png",
+        "trajectory.jsonl#seq=67"
       ]
     },
     {
@@ -308,17 +319,33 @@
       "fr_url": "http://localhost:5002/fr/calculator",
       "en_url": "http://localhost:5002/en/calculator",
       "element": "calculator-promo-image",
-      "fr_text": "promo-c.png shows \"Taux fixe : 4,9 %\"; alt=\"Taux variable : 5,2 %\"",
-      "en_text": "promo-a.png shows \"Variable rate: 5.2%\"",
-      "suggested_fix": "Use a French image saying \"Taux variable : 5,2 %\".",
-      "description": "The French promo image states a fixed rate of 4.9%, contradicting the English image, the alt text and the page rate (variable, 5.2%).",
+      "fr_text": "/static/img/promo-c.png shows \"Taux fixe : 4,9 %\"; alt \"Taux variable : 5,2 %\"",
+      "en_text": "/static/img/promo-a.png; alt \"Variable rate: 5.2%\"",
+      "suggested_fix": "Use a French promo image saying \"Taux variable : 5,2 %\", matching the alt text and English.",
+      "description": "The French promo image shows a different offer (fixed rate 4,9 %) from its alt text and the English page (variable rate 5.2%).",
       "evidence": [
-        "screenshots/071.png",
-        "trajectory.jsonl#seq=71"
+        "screenshots/073.png",
+        "trajectory.jsonl#seq=73"
       ]
     },
     {
       "id": "F019",
+      "category": "missing_translation",
+      "severity": "low",
+      "locale": "fr",
+      "fr_url": "http://localhost:5002/fr/nonexistent",
+      "en_url": "http://localhost:5002/en/nonexistent",
+      "element": null,
+      "fr_text": "Not Found / The requested URL was not found on the server.",
+      "en_text": "Not Found",
+      "suggested_fix": "Localized 404 page, e.g. \"Page introuvable\"",
+      "description": "The 404 page under /fr/ is the default English server error page with no French content or site chrome.",
+      "evidence": [
+        "trajectory.jsonl#seq=77"
+      ]
+    },
+    {
+      "id": "F020",
       "category": "terminology",
       "severity": "low",
       "locale": "fr",
@@ -328,25 +355,9 @@
       "fr_text": "Adresse e-mail",
       "en_text": "Email address",
       "suggested_fix": "Adresse courriel",
-      "description": "Label uses \"e-mail\" while the validation message says \"adresse courriel\"; Quebec usage is \"courriel\", and terms should be consistent.",
+      "description": "Label uses \"e-mail\" while the error message uses \"courriel\" (the fr-CA term); inconsistent terminology.",
       "evidence": [
-        "trajectory.jsonl#seq=38"
-      ]
-    },
-    {
-      "id": "F020",
-      "category": "hardcoded_text",
-      "severity": "low",
-      "locale": "fr",
-      "fr_url": "http://localhost:5002/fr/nonexistent",
-      "en_url": "http://localhost:5002/en/nonexistent",
-      "element": null,
-      "fr_text": "Not Found — The requested URL was not found on the server. If you entered the URL manually please check your spelling and try again.",
-      "en_text": null,
-      "suggested_fix": "A localized 404 page in French with site header.",
-      "description": "The 404 page under /fr/ is the default English server error page without site layout.",
-      "evidence": [
-        "trajectory.jsonl#seq=77"
+        "trajectory.jsonl#seq=41"
       ]
     }
   ]

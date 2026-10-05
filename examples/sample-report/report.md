@@ -8,54 +8,43 @@
 |---|---|
 | Target | <http://localhost:5002> |
 | Status | completed |
-| Started | 2026-10-01 16:34:57 -0400 |
-| Finished | 2026-10-01 16:36:51 -0400 |
-| Duration | 1 min 53 s |
-| Budget used | 79/120 tool calls · 4/20 screenshots · 1.89/25 min |
-| Model | claude-sonnet-5-5 (configured) |
-| Plugin version | 0.2.0 |
+| Started | 2026-10-05 10:42:17 -0400 |
+| Finished | 2026-10-05 10:44:17 -0400 |
+| Duration | 2 min 00 s |
+| Budget used | 80/120 tool calls · 3/20 screenshots · 2.1/25 min |
+| Preset | default |
+| Model | configured: claude-sonnet-5-5 · used: claude-sonnet-5-5 (21 responses) |
+| Effort | configured: high · used: high (21 responses) · at the agent's stop: high |
+| Agent | i18n-explorer:explorer |
+| Plugin version | 0.3.0 |
 | Findings | 20 |
-| Run ID | 20261001-163457-localhost-5002 |
+| Run ID | 20261005-104217-localhost-5002 |
 
-**Agent's summary:** Covered landing, apply form (empty, invalid, valid), confirmation, dashboard, calculator with modal, 404, in fr and en. Reported 20 findings: footer, banner/promo images, tu/vous register, anglicisms, English validation message, {montant} placeholder, reversed "Payer maintenant", dropped credit-approval condition, "accusation", "Proche", plural, date and currency formats, link to /en/calculator from fr dashboard, and the English 404. Not reached: sign-in and statement links (href "#"), and calculator recalculation (ignored input).
+**Agent's summary:** Covered landing, apply form (empty/invalid/valid), confirmation page, dashboard, calculator with modal, 404, and lang switch/attributes in FR and EN. 20 findings reported: placeholder {montant}, English-link on FR dashboard, inverted "Payer maintenant", "Proche", "accusation", dropped credit-approval qualifier, wrong promo/banner images, US date and currency formats, English footer/heading/validation, register, anglicisms. Sign-in and statement links are "#" so not explorable.
 
 ## Summary
 
 | Category | High | Medium | Low | Total |
 |---|---:|---:|---:|---:|
-| mistranslation | 1 | 3 | 0 | 4 |
-| terminology | 0 | 1 | 2 | 3 |
+| terminology | 0 | 1 | 3 | 4 |
+| missing_translation | 0 | 2 | 1 | 3 |
+| mistranslation | 1 | 2 | 0 | 3 |
 | image_text | 1 | 1 | 0 | 2 |
-| missing_translation | 0 | 2 | 0 | 2 |
 | date_format | 0 | 1 | 0 | 1 |
-| hardcoded_text | 0 | 0 | 1 | 1 |
 | locale_navigation | 1 | 0 | 0 | 1 |
 | number_currency_format | 0 | 1 | 0 | 1 |
-| omission | 1 | 0 | 0 | 1 |
+| omission | 0 | 1 | 0 | 1 |
 | placeholder | 1 | 0 | 0 | 1 |
 | plural | 0 | 0 | 1 | 1 |
 | register | 0 | 1 | 0 | 1 |
 | untranslated_validation | 0 | 1 | 0 | 1 |
-| **Total** | **5** | **11** | **4** | **20** |
+| **Total** | **4** | **11** | **5** | **20** |
 
 ## Findings
 
-### F001 · image_text · medium
+### F001 · missing_translation · medium
 
-The French page uses the English banner image, which contains English text; the French alt text describes it as French content.
-
-- **Appears in:** French version
-- **FR URL:** <http://localhost:5002/fr/>
-- **EN URL:** <http://localhost:5002/en/>
-- **Element:** `landing-banner-image`
-- **EN text:** `/static/img/banner-en.png`
-- **FR text:** `/static/img/banner-en.png ("Financing that fits your plans / Competitive rates. Clear terms. No surprises.")`
-- **Suggested fix:** `Serve a French banner image (e.g. banner-fr.png) with translated text.`
-- **Evidence:** [screenshots/006.png](screenshots/006.png), [trajectory.jsonl, entry 6](trajectory.jsonl)
-
-### F002 · missing_translation · medium
-
-Footer is left in English on the French page (also brand name differs from header "Banque Northstar").
+Footer is left in English on the French page (also brand name differs from the header "Banque Northstar").
 
 - **Appears in:** French version
 - **FR URL:** <http://localhost:5002/fr/>
@@ -64,11 +53,11 @@ Footer is left in English on the French page (also brand name differs from heade
 - **EN text:** `© 2026 Northstar Bank. All rights reserved.`
 - **FR text:** `© 2026 Northstar Bank. All rights reserved.`
 - **Suggested fix:** `© 2026 Banque Northstar. Tous droits réservés.`
-- **Evidence:** [screenshots/006.png](screenshots/006.png), [trajectory.jsonl, entry 6](trajectory.jsonl)
+- **Evidence:** [trajectory.jsonl, entry 2](trajectory.jsonl)
 
-### F003 · register · medium
+### F002 · register · medium
 
-Uses informal "tu" while the title on the same page uses "vous".
+Uses informal tu/tes while the title ("vous ressemble") and the rest of the site use vous.
 
 - **Appears in:** French version
 - **FR URL:** <http://localhost:5002/fr/>
@@ -77,11 +66,11 @@ Uses informal "tu" while the title on the same page uses "vous".
 - **EN text:** `Discover your financing options`
 - **FR text:** `Découvre tes options de financement`
 - **Suggested fix:** `Découvrez vos options de financement`
-- **Evidence:** [screenshots/006.png](screenshots/006.png), [trajectory.jsonl, entry 6](trajectory.jsonl)
+- **Evidence:** [trajectory.jsonl, entry 2](trajectory.jsonl)
 
-### F004 · terminology · low
+### F003 · terminology · low
 
-"Appliquer pour" is an anglicism; Quebec French uses "faire une demande de prêt" / "Demander un prêt".
+"Appliquer pour" is an anglicism (calque of "apply for").
 
 - **Appears in:** French version
 - **FR URL:** <http://localhost:5002/fr/>
@@ -89,12 +78,25 @@ Uses informal "tu" while the title on the same page uses "vous".
 - **Element:** `landing-cta-apply`
 - **EN text:** `Apply for a loan`
 - **FR text:** `Appliquer pour un prêt`
-- **Suggested fix:** `Demander un prêt`
-- **Evidence:** [screenshots/006.png](screenshots/006.png), [trajectory.jsonl, entry 6](trajectory.jsonl)
+- **Suggested fix:** `Faire une demande de prêt`
+- **Evidence:** [trajectory.jsonl, entry 2](trajectory.jsonl)
+
+### F004 · image_text · medium
+
+French page uses the English banner image with English text embedded.
+
+- **Appears in:** French version
+- **FR URL:** <http://localhost:5002/fr/>
+- **EN URL:** <http://localhost:5002/en/>
+- **Element:** `landing-banner-image`
+- **EN text:** `/static/img/banner-en.png`
+- **FR text:** `/static/img/banner-en.png ("Financing that fits your plans / Competitive rates. Clear terms. No surprises.")`
+- **Suggested fix:** `Provide a French banner image (e.g. banner-fr.png)`
+- **Evidence:** [screenshots/009.png](screenshots/009.png), [trajectory.jsonl, entry 9](trajectory.jsonl)
 
 ### F005 · untranslated_validation · medium
 
-Empty full-name validation error is in English on the French form; other fields show the French message.
+Full name required-field error is in English on the French form; the other fields show the French message.
 
 - **Appears in:** French version
 - **FR URL:** <http://localhost:5002/fr/apply>
@@ -103,11 +105,11 @@ Empty full-name validation error is in English on the French form; other fields 
 - **EN text:** `This field is required.`
 - **FR text:** `This field is required.`
 - **Suggested fix:** `Ce champ est obligatoire.`
-- **Evidence:** [trajectory.jsonl, entry 21](trajectory.jsonl)
+- **Evidence:** [trajectory.jsonl, entry 19](trajectory.jsonl)
 
 ### F006 · placeholder · high
 
-The template variable {montant} is shown literally instead of the amount (the variable name was translated).
+Template variable {montant} is displayed literally instead of the loan amount.
 
 - **Appears in:** French version
 - **FR URL:** <http://localhost:5002/fr/application/AP-100482>
@@ -116,48 +118,9 @@ The template variable {montant} is shown literally instead of the amount (the va
 - **EN text:** `Thank you. Your application for $12,500.00 has been received.`
 - **FR text:** `Merci. Votre demande pour {montant} a été reçue.`
 - **Suggested fix:** `Merci. Votre demande pour 12 500,00 $ a été reçue.`
-- **Evidence:** [trajectory.jsonl, entry 40](trajectory.jsonl)
+- **Evidence:** [trajectory.jsonl, entry 43](trajectory.jsonl)
 
-### F007 · terminology · medium
-
-"Balance" is an anglicism/wrong word for an account balance; French uses "solde".
-
-- **Appears in:** French version
-- **FR URL:** <http://localhost:5002/fr/dashboard>
-- **EN URL:** <http://localhost:5002/en/dashboard>
-- **Element:** `dashboard-balance-label`
-- **EN text:** `Account balance`
-- **FR text:** `Balance du compte`
-- **Suggested fix:** `Solde du compte`
-- **Evidence:** [trajectory.jsonl, entry 45](trajectory.jsonl)
-
-### F008 · mistranslation · medium
-
-"Statement" in the banking sense is a "relevé"; "déclaration" suggests a tax/formal declaration.
-
-- **Appears in:** French version
-- **FR URL:** <http://localhost:5002/fr/dashboard>
-- **EN URL:** <http://localhost:5002/en/dashboard>
-- **Element:** `dashboard-statement-link`
-- **EN text:** `Monthly statement`
-- **FR text:** `Déclaration mensuelle`
-- **Suggested fix:** `Relevé mensuel`
-- **Evidence:** [trajectory.jsonl, entry 45](trajectory.jsonl)
-
-### F009 · plural · low
-
-In French, zero takes the singular (0 prêt actif); the plural is used here.
-
-- **Appears in:** French version
-- **FR URL:** <http://localhost:5002/fr/dashboard>
-- **EN URL:** <http://localhost:5002/en/dashboard>
-- **Element:** `dashboard-active-loans-count`
-- **EN text:** `0 active loans`
-- **FR text:** `0 prêts actifs`
-- **Suggested fix:** `0 prêt actif`
-- **Evidence:** [trajectory.jsonl, entry 45](trajectory.jsonl)
-
-### F010 · missing_translation · medium
+### F007 · missing_translation · medium
 
 Section heading left in English on the French dashboard.
 
@@ -168,11 +131,11 @@ Section heading left in English on the French dashboard.
 - **EN text:** `Recent transactions`
 - **FR text:** `Recent transactions`
 - **Suggested fix:** `Opérations récentes`
-- **Evidence:** [trajectory.jsonl, entry 45](trajectory.jsonl)
+- **Evidence:** [trajectory.jsonl, entry 50](trajectory.jsonl)
 
-### F011 · date_format · medium
+### F008 · date_format · medium
 
-Transaction dates use US MM/DD/YYYY, ambiguous and not fr-CA (09/12/2026, 09/08/2026 too). The due date "2026-10-01" is also unlocalized, whereas the confirmation page uses "16 septembre 2026".
+Transaction dates use US MM/DD/YYYY order in French (09/15/2026, 09/12/2026, 09/08/2026), ambiguous and not fr-CA convention.
 
 - **Appears in:** French version
 - **FR URL:** <http://localhost:5002/fr/dashboard>
@@ -181,24 +144,63 @@ Transaction dates use US MM/DD/YYYY, ambiguous and not fr-CA (09/12/2026, 09/08/
 - **EN text:** `2026-09-15`
 - **FR text:** `09/15/2026`
 - **Suggested fix:** `2026-09-15 (or 15 septembre 2026)`
-- **Evidence:** [trajectory.jsonl, entry 45](trajectory.jsonl)
+- **Evidence:** [trajectory.jsonl, entry 50](trajectory.jsonl)
+
+### F009 · plural · low
+
+In French, zero takes the singular form.
+
+- **Appears in:** French version
+- **FR URL:** <http://localhost:5002/fr/dashboard>
+- **EN URL:** <http://localhost:5002/en/dashboard>
+- **Element:** `dashboard-active-loans-count`
+- **EN text:** `0 active loans`
+- **FR text:** `0 prêts actifs`
+- **Suggested fix:** `0 prêt actif`
+- **Evidence:** [trajectory.jsonl, entry 50](trajectory.jsonl)
+
+### F010 · terminology · medium
+
+"Balance" is an anglicism for an account balance; fr-CA uses "solde".
+
+- **Appears in:** French version
+- **FR URL:** <http://localhost:5002/fr/dashboard>
+- **EN URL:** <http://localhost:5002/en/dashboard>
+- **Element:** `dashboard-balance-label`
+- **EN text:** `Account balance`
+- **FR text:** `Balance du compte`
+- **Suggested fix:** `Solde du compte`
+- **Evidence:** [trajectory.jsonl, entry 50](trajectory.jsonl)
+
+### F011 · terminology · low
+
+A bank "statement" is a "relevé", not a "déclaration" (which means a tax/declaration filing).
+
+- **Appears in:** French version
+- **FR URL:** <http://localhost:5002/fr/dashboard>
+- **EN URL:** <http://localhost:5002/en/dashboard>
+- **Element:** `dashboard-statement-link`
+- **EN text:** `Monthly statement`
+- **FR text:** `Déclaration mensuelle`
+- **Suggested fix:** `Relevé mensuel`
+- **Evidence:** [trajectory.jsonl, entry 50](trajectory.jsonl)
 
 ### F012 · locale_navigation · high
 
-"Estimer un nouveau prêt" on the French dashboard links to the English calculator.
+The French dashboard link points to the English calculator page, switching the user to English.
 
 - **Appears in:** French version
 - **FR URL:** <http://localhost:5002/fr/dashboard>
 - **EN URL:** <http://localhost:5002/en/dashboard>
 - **Element:** `dashboard-estimate-loan-link`
-- **EN text:** `/en/calculator`
-- **FR text:** `/en/calculator`
-- **Suggested fix:** `/fr/calculator`
-- **Evidence:** [trajectory.jsonl, entry 45](trajectory.jsonl)
+- **EN text:** `Estimate a new loan -> /en/calculator`
+- **FR text:** `Estimer un nouveau prêt -> /en/calculator`
+- **Suggested fix:** `Link to /fr/calculator`
+- **Evidence:** [trajectory.jsonl, entry 50](trajectory.jsonl)
 
 ### F013 · mistranslation · high
 
-Label says "Pay now" while the English is "Pay later" and the help text describes a deferred first payment; meaning is reversed.
+Opposite meaning: "Pay later" translated as "Pay now", contradicting the help text about a 30-day deferral.
 
 - **Appears in:** French version
 - **FR URL:** <http://localhost:5002/fr/calculator>
@@ -207,9 +209,9 @@ Label says "Pay now" while the English is "Pay later" and the help text describe
 - **EN text:** `Pay later`
 - **FR text:** `Payer maintenant`
 - **Suggested fix:** `Payer plus tard`
-- **Evidence:** [trajectory.jsonl, entry 55](trajectory.jsonl)
+- **Evidence:** [trajectory.jsonl, entry 58](trajectory.jsonl)
 
-### F014 · omission · high
+### F014 · omission · medium
 
 The French drops the condition "subject to credit approval".
 
@@ -220,11 +222,11 @@ The French drops the condition "subject to credit approval".
 - **EN text:** `Variable rate of 5.2%, subject to credit approval.`
 - **FR text:** `Taux variable de 5,2 %.`
 - **Suggested fix:** `Taux variable de 5,2 %, sous réserve de l'approbation du crédit.`
-- **Evidence:** [trajectory.jsonl, entry 55](trajectory.jsonl)
+- **Evidence:** [trajectory.jsonl, entry 58](trajectory.jsonl)
 
 ### F015 · mistranslation · medium
 
-"charges" (fees) was translated as "accusation" (legal accusation), which is wrong in context.
+"Charges" mistranslated as "accusation" (criminal accusation) instead of fees.
 
 - **Appears in:** French version
 - **FR URL:** <http://localhost:5002/fr/calculator>
@@ -232,12 +234,12 @@ The French drops the condition "subject to credit approval".
 - **Element:** `calculator-early-repayment-note`
 - **EN text:** `No charges apply for early repayment.`
 - **FR text:** `Aucune accusation pour un remboursement anticipé.`
-- **Suggested fix:** `Aucuns frais ne s'appliquent en cas de remboursement anticipé.`
-- **Evidence:** [trajectory.jsonl, entry 55](trajectory.jsonl)
+- **Suggested fix:** `Aucuns frais pour un remboursement anticipé.`
+- **Evidence:** [trajectory.jsonl, entry 58](trajectory.jsonl)
 
 ### F016 · number_currency_format · medium
 
-Monthly payment uses English currency format on the French page.
+Estimated monthly payment uses English currency format on the French page.
 
 - **Appears in:** French version
 - **FR URL:** <http://localhost:5002/fr/calculator>
@@ -246,11 +248,11 @@ Monthly payment uses English currency format on the French page.
 - **EN text:** `$450.91`
 - **FR text:** `$450.91`
 - **Suggested fix:** `450,91 $`
-- **Evidence:** [trajectory.jsonl, entry 55](trajectory.jsonl)
+- **Evidence:** [trajectory.jsonl, entry 58](trajectory.jsonl)
 
 ### F017 · mistranslation · medium
 
-"Close" was translated as the adjective "Proche" (near) instead of the verb "Fermer".
+Modal close button translated as the adjective "Proche" (near) instead of the verb "Fermer".
 
 - **Appears in:** French version
 - **FR URL:** <http://localhost:5002/fr/calculator#calc-modal>
@@ -259,24 +261,37 @@ Monthly payment uses English currency format on the French page.
 - **EN text:** `Close`
 - **FR text:** `Proche`
 - **Suggested fix:** `Fermer`
-- **Evidence:** [screenshots/064.png](screenshots/064.png), [trajectory.jsonl, entry 64](trajectory.jsonl)
+- **Evidence:** [screenshots/067.png](screenshots/067.png), [trajectory.jsonl, entry 67](trajectory.jsonl)
 
 ### F018 · image_text · high
 
-The French promo image states a fixed rate of 4.9%, contradicting the English image, the alt text and the page rate (variable, 5.2%).
+The French promo image shows a different offer (fixed rate 4,9 %) from its alt text and the English page (variable rate 5.2%).
 
 - **Appears in:** French version
 - **FR URL:** <http://localhost:5002/fr/calculator>
 - **EN URL:** <http://localhost:5002/en/calculator>
 - **Element:** `calculator-promo-image`
-- **EN text:** `promo-a.png shows "Variable rate: 5.2%"`
-- **FR text:** `promo-c.png shows "Taux fixe : 4,9 %"; alt="Taux variable : 5,2 %"`
-- **Suggested fix:** `Use a French image saying "Taux variable : 5,2 %".`
-- **Evidence:** [screenshots/071.png](screenshots/071.png), [trajectory.jsonl, entry 71](trajectory.jsonl)
+- **EN text:** `/static/img/promo-a.png; alt "Variable rate: 5.2%"`
+- **FR text:** `/static/img/promo-c.png shows "Taux fixe : 4,9 %"; alt "Taux variable : 5,2 %"`
+- **Suggested fix:** `Use a French promo image saying "Taux variable : 5,2 %", matching the alt text and English.`
+- **Evidence:** [screenshots/073.png](screenshots/073.png), [trajectory.jsonl, entry 73](trajectory.jsonl)
 
-### F019 · terminology · low
+### F019 · missing_translation · low
 
-Label uses "e-mail" while the validation message says "adresse courriel"; Quebec usage is "courriel", and terms should be consistent.
+The 404 page under /fr/ is the default English server error page with no French content or site chrome.
+
+- **Appears in:** French version
+- **FR URL:** <http://localhost:5002/fr/nonexistent>
+- **EN URL:** <http://localhost:5002/en/nonexistent>
+- **Element:** —
+- **EN text:** `Not Found`
+- **FR text:** `Not Found / The requested URL was not found on the server.`
+- **Suggested fix:** `Localized 404 page, e.g. "Page introuvable"`
+- **Evidence:** [trajectory.jsonl, entry 77](trajectory.jsonl)
+
+### F020 · terminology · low
+
+Label uses "e-mail" while the error message uses "courriel" (the fr-CA term); inconsistent terminology.
 
 - **Appears in:** French version
 - **FR URL:** <http://localhost:5002/fr/apply>
@@ -285,20 +300,7 @@ Label uses "e-mail" while the validation message says "adresse courriel"; Quebec
 - **EN text:** `Email address`
 - **FR text:** `Adresse e-mail`
 - **Suggested fix:** `Adresse courriel`
-- **Evidence:** [trajectory.jsonl, entry 38](trajectory.jsonl)
-
-### F020 · hardcoded_text · low
-
-The 404 page under /fr/ is the default English server error page without site layout.
-
-- **Appears in:** French version
-- **FR URL:** <http://localhost:5002/fr/nonexistent>
-- **EN URL:** <http://localhost:5002/en/nonexistent>
-- **Element:** —
-- **EN text:** —
-- **FR text:** `Not Found — The requested URL was not found on the server. If you entered the URL manually please check your spelling and try again.`
-- **Suggested fix:** `A localized 404 page in French with site header.`
-- **Evidence:** [trajectory.jsonl, entry 77](trajectory.jsonl)
+- **Evidence:** [trajectory.jsonl, entry 41](trajectory.jsonl)
 
 ## Coverage
 
@@ -306,14 +308,14 @@ Taken from the trajectory: the pages and states the agent reached, by the page's
 
 ### French
 
-4 pages · 0 dialogs opened · 4 form submissions
+4 pages · 0 dialogs opened · 3 form submissions
 
 | Page | Dialogs opened | Forms submitted |
 |---|---|---|
 | `/fr/` | — | — |
 | `/fr/apply` | — | `form #1`: empty, partial, filled |
 | `/fr/dashboard` | — | — |
-| `/fr/calculator` | — | `form #1`: partial |
+| `/fr/calculator` | — | — |
 
 ### English
 

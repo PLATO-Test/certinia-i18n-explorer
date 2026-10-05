@@ -10,11 +10,17 @@ Claude Code plugin: an agent explores a bilingual en/fr-CA website through an MC
 - `.mcp.json`: starts the server with `uv run --project ${CLAUDE_PLUGIN_ROOT} --locked --no-dev i18n-explorer-mcp`.
   The venv goes to `${CLAUDE_PLUGIN_DATA}/venv` (`UV_PROJECT_ENVIRONMENT`), the user's project folder
   comes in as `I18N_EXPLORER_PROJECT_DIR`, and `PYTHONDONTWRITEBYTECODE=1` keeps the plugin folder clean.
-- `agents/explorer.md`: the agent prompt. Its `tools:` list and `model:` are checked against the server by `tests/test_plugin_config.py`.
+- `agents/explorer.md`: the agent prompt. Its `tools:` list, `model:` and `effort:` are checked against the server by `tests/test_plugin_config.py`.
+- `agents/explorer-quick.md`: the quick preset, the same agent at effort medium. A test fails unless its body and
+  frontmatter equal `explorer.md` except `name`, `description` and `effort`; edit both files together.
 - `skills/i18n-explore/SKILL.md`: the `/i18n-explore` entry point (`context: fork`, `agent: i18n-explorer:explorer`).
+  `skills/i18n-explore-quick/SKILL.md` forks into `explorer-quick` and passes `--preset quick` to `start_run`.
+  Presets (agent, model, effort) are in `options.py`.
 - `hooks/hooks.json`, `hooks/sync_venv.py`: a `SessionStart` hook that runs `uv sync` on the server's venv,
   so the server is connected before the skill forks the explorer (else: "spawned with zero tools").
   The script is standard library only; a test keeps its uv options in line with `.mcp.json`.
+  A `SubagentStop` hook (type `mcp_tool`) calls the server's `record_agent` when an explorer agent stops:
+  `observe.py` reads the model and effort level actually used from the agent's transcript.
 - `server/i18n_explorer/`: all logic. `session.py` (dispatch, budget accounting, trajectory, outputs),
   `browser.py` (Playwright, origin lock), `findings.py` + `schema/findings.schema.json`, `coverage.py`,
   `report_md.py` (pure renderer), `options.py` (argument parsing), `texts/tools.yaml` (every text the agent reads).

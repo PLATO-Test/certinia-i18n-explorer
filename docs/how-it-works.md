@@ -5,10 +5,12 @@ command stay thin.
 
 ```text
 /i18n-explore <url> [options]        skill: skills/i18n-explore/SKILL.md
+/i18n-explore-quick <url> [options]  skill: skills/i18n-explore-quick/SKILL.md
         │  runs in a separate context (fork)
         ▼
-explorer agent                       agents/explorer.md, model claude-sonnet-5-5,
-        │  tool calls                effort high, tools: this plugin's MCP tools only
+explorer agent                       agents/explorer.md: claude-sonnet-5-5, effort high
+                                     agents/explorer-quick.md: same, effort medium
+        │  tool calls                tools: this plugin's MCP tools only
         ▼
 MCP server "explorer"                server/i18n_explorer/, Python, started by uv
         │                            (budget, origin lock, validation, trajectory, outputs)
@@ -22,6 +24,10 @@ headless Chromium (Playwright)  ──►  the website
 agent, in its own context. Your session does not see the browsing, only the agent's final
 message: the run status, the number of findings by severity, and the path to `report.md`.
 
+`/i18n-explore-quick` is the same skill for the quick preset. It runs the `explorer-quick`
+agent and passes `--preset quick` to `start_run` in front of your arguments, so the run's
+outputs record the preset.
+
 ## 2. The agent
 
 The agent is a QA tester for Canadian French. It has no site map and no list of known
@@ -32,6 +38,9 @@ and with plausible input. It reports each problem once, as soon as it has confir
 
 The agent can use only the plugin's tools. It has no access to files, the shell or the web
 outside the browser.
+
+The two agents, `explorer` and `explorer-quick`, have the same instructions and the same
+tools; only the effort level differs. A test fails if their instructions drift apart.
 
 ## 3. The MCP server
 
@@ -51,6 +60,7 @@ the agent would start without its tools. The tools:
 | `page_info` | The declared language, the `hreflang` alternates and the URL. |
 | `report_finding` | Validates a finding against the [schema](findings-schema.md) and records it. |
 | `finish` | Ends the run with the agent's summary. |
+| `record_agent` | Not for the agents. Called by the plugin's `SubagentStop` hook when the agent stops; records the model and effort level the agent used (see below). |
 
 The server, not the agent, enforces the rules:
 
@@ -69,6 +79,15 @@ America/Toronto timezone, and `Accept-Language: fr-CA`.
 ## Outputs and coverage
 
 After every recorded finding and at `finish`, the server rewrites `findings.json` and
-`report.md`. Coverage in the report comes from the trajectory. It lists, per declared page
+`report.md`. They record the preset and the configured model and effort level from the
+start. When the agent stops, a `SubagentStop` hook (`hooks/hooks.json`, type `mcp_tool`)
+calls `record_agent` with the agent's name, its effort level and the path of its
+transcript. The server counts the API responses per model and per effort level in that
+transcript, checks that the transcript belongs to the current run, and rewrites both
+files. The server cannot see the model it serves, so this is the only source of the
+values actually used. The transcript format is internal to Claude Code; a value that
+cannot be read is recorded as null and shown as "not observed".
+
+Coverage in the report comes from the trajectory. It lists, per declared page
 language, the pages reached, the dialogs opened and the forms submitted (empty, partial or
 filled). There is no site map, so it cannot list what was missed.

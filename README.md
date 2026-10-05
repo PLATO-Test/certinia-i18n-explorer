@@ -62,6 +62,9 @@ explores both versions: pages, menus, dialogs and forms (empty, invalid and vali
 It reports each problem as soon as it confirms it. The run happens in a separate agent
 context; your session receives only the final summary and the path to `report.md`.
 
+`/i18n-explore-quick` takes the same arguments and runs a cheaper, faster check that
+finds fewer problems; see [Presets](#presets).
+
 The first time, Claude Code asks you to approve the plugin's tools. To skip the prompts,
 add this rule to `permissions.allow` in your settings:
 
@@ -79,6 +82,7 @@ claude -p "/i18n-explore https://www.example.ca" --allowedTools mcp__plugin_i18n
 
 ```text
 /i18n-explore <base-url> [--max-tool-calls N] [--max-screenshots N] [--max-minutes N] [--output-dir DIR]
+/i18n-explore-quick <base-url> [same options]
 ```
 
 | Option | Default | Meaning |
@@ -92,11 +96,31 @@ The MCP server parses and enforces these options, not the model. When any limit 
 every tool result tells the agent to wrap up. At 100%, only reporting findings and finishing
 are accepted, so confirmed findings are not lost.
 
-The model and the effort level are fixed in the agent (`agents/explorer.md`):
-`claude-sonnet-5-5` at effort `high`. They are not options. Results depend on the model
-version: the same site explored with another model, or another effort level, gives
-different findings. After changing the model or the effort level, run the plugin again
-on a site whose problems you already know and compare the reports.
+The model and the effort level are fixed per [preset](#presets), in the agents
+(`agents/explorer.md`, `agents/explorer-quick.md`). They are not options. Results depend
+on the model version: the same site explored with another model, or another effort level,
+gives different findings. After changing the model or the effort level, run the plugin
+again on a site whose problems you already know and compare the reports.
+
+## Presets
+
+| | Default | Quick |
+|---|---|---|
+| Command | `/i18n-explore` | `/i18n-explore-quick` |
+| Model | `claude-sonnet-5-5` | `claude-sonnet-5-5` |
+| Effort level | `high` | `medium` |
+| Known problems found on the sample site | 19 of 21, in every run | 16 to 18 of 21 |
+| Cost per run | about $0.35 | about $0.22 |
+| Duration per run | about 2 minutes | about 1.3 minutes |
+
+Use the default preset for a full check, and the quick preset for a fast first look. Both
+presets have the same instructions and take the same arguments; only the effort level
+differs. A quick run's `report.md` says that it used the quick preset.
+
+The numbers come from three runs of each preset on one small sample site (five pages per
+language, 21 known problems), in October 2026. They may change with model updates, and
+another site will give different numbers. Cost is at API list price; on a Claude
+subscription nothing is billed per run, and the figure only shows relative usage.
 
 ## Output
 
@@ -104,14 +128,21 @@ Each run writes a folder `<output-dir>/<YYYYMMDD-HHMMSS>-<host>[-<port>]/`:
 
 | File | Content |
 |---|---|
-| `report.md` | Run metadata (plugin version, model, target, date, budget used, duration), a summary table by category and severity, one section per finding (EN and FR URLs, element, EN and FR text, what is wrong, suggested fix, links to evidence), and coverage per language. |
-| `findings.json` | The same findings as data, in the [findings schema](docs/findings-schema.md) (version 1.0.0). |
+| `report.md` | Run metadata (plugin version, preset, model and effort level as configured and as used, target, date, budget used, duration), a summary table by category and severity, one section per finding (EN and FR URLs, element, EN and FR text, what is wrong, suggested fix, links to evidence), and coverage per language. |
+| `findings.json` | The same findings as data, in the [findings schema](docs/findings-schema.md) (version 1.1.0). |
 | `trajectory.jsonl` | One line per tool call: arguments, result, page URL and language, timestamp and budget. |
 | `screenshots/` | The screenshots the agent took, named by the tool call that took them. |
 
 All paths inside these files are relative to the run folder. `findings.json` and `report.md`
 are rewritten after every finding, so a run that is interrupted keeps what it found, with
 status `incomplete`.
+
+The model and the effort level each run actually used are recorded when the agent stops:
+a `SubagentStop` hook passes the agent's name, its effort level and its transcript to the
+MCP server, which counts the API responses per model and per effort level. These values
+are read from Claude Code's transcript, whose format can change between versions; a value
+that cannot be read is shown as "not observed". The [findings schema](docs/findings-schema.md#runobserved)
+describes the fields.
 
 An example run is in [examples/sample-report](examples/sample-report/report.md).
 [How it works](docs/how-it-works.md) explains the parts.
@@ -144,6 +175,8 @@ An example run is in [examples/sample-report](examples/sample-report/report.md).
 | Every tool call asks for approval | Add `mcp__plugin_i18n-explorer_explorer` to `permissions.allow`, or pass it to `--allowedTools` in headless mode. |
 | `navigate` answers "refused: … is not on …" | The page is on another origin. Start the run from a base URL on the origin you want to test. |
 | The report's status is `incomplete` | The agent stopped before calling `finish`, for example because of a rate limit or an interruption. The findings recorded so far are in the report. |
+| `report.md` shows the model or effort level as "used: not observed" | The plugin's `SubagentStop` hook did not run (hooks turned off with `disableAllHooks`, the run was interrupted, or a Claude Code version without `mcp_tool` hooks), or the agent's transcript could not be read. The configured values are still recorded. |
+| `report.md` shows an agent that "does not match" the preset | The `--preset` option was given to the other command. It is set by `/i18n-explore-quick`; do not pass it yourself. |
 | The agent uses tools other than the plugin's | Your settings add tools to every agent (for example the `advisorModel` setting). Turn them off for the run, for example `claude -p … --settings '{"advisorModel": ""}'`. |
 
 ## Development

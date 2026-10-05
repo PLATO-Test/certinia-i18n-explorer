@@ -27,7 +27,7 @@ Claude Code plugin: an agent explores a bilingual en/fr-CA website through an MC
 
 ## Environment
 
-- Windows; Claude Code runs natively. Python 3.12 via uv. Commands: `uv sync`, `uv run pytest`, `claude plugin validate .`.
+- Windows; Claude Code runs natively. Python 3.14 via uv (0.9.0 or later). Commands: `uv sync`, `uv run pytest`, `claude plugin validate .`.
 - Claude Code uses a subscription login; there is no API key, and nothing may require one.
 - Browser integration tests use `http://localhost:5001` and skip when it is unreachable. No test calls the model.
 - In Git Bash, a bare `/i18n-explore` argument to `claude -p` is rewritten into a Windows path;

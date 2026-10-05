@@ -6,8 +6,8 @@ website in a real browser and writes a report of the localization problems it fi
 ## Requirements
 
 - [Claude Code](https://claude.com/claude-code). A Claude subscription login is enough; no API key is needed.
-- [uv](https://docs.astral.sh/uv/). The plugin's MCP server is a Python 3.12 program that uv runs.
-  uv downloads Python 3.12 if you don't have it.
+- [uv](https://docs.astral.sh/uv/) 0.9.0 or later. The plugin's MCP server is a Python 3.14 program that uv runs.
+  uv downloads Python 3.14 if you don't have it.
 - Chromium for Playwright (see [Setup](#setup)).
 - A target website with English and Canadian French versions, reachable from your machine,
   that links its two languages with a language switcher or `hreflang` alternates.

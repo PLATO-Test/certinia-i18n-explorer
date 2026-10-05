@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- The MCP server runs on Python 3.14 instead of 3.12 (`requires-python = ">=3.14,<3.15"`).
+  The locked package versions are unchanged. uv 0.9.0 or later is required, the first
+  release that installs Python 3.14.0; uv downloads Python 3.14 if it is missing.
+- Existing installs rebuild the server's environment on 3.14 at the next session start,
+  with no manual steps: the `SessionStart` hook's `uv sync` replaces the 3.12 environment.
+  On Windows, close other Claude Code sessions that use the plugin first; while one of
+  them runs the old server, its environment cannot be replaced and the server fails to
+  start until the next session start after they are closed.
+
 ## [0.3.0] - 2026-10-05
 
 ### Added

@@ -101,6 +101,7 @@ def test_session_start_hook_syncs_the_servers_environment(monkeypatch):
     (hook,) = entry["hooks"]
     assert [hook["command"], *hook["args"]] == ["uv", "run", "--quiet", "--no-project",
                                                 "${CLAUDE_PLUGIN_ROOT}/hooks/sync_venv.py"]
+    assert hook["timeout"] > 600  # seconds; a first start downloads Python, packages and Chromium
 
     sync_venv = load_sync_venv(monkeypatch)
     server = json.loads((ROOT / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["explorer"]
@@ -125,17 +126,53 @@ def test_session_start_hook_warms_the_server_once_per_lock_file(monkeypatch, tmp
 
     monkeypatch.setattr(sync_venv.subprocess, "run", run)
     sync = sync_venv.command(str(tmp_path))
-    warm = (sync_venv.warm_up(str(tmp_path)), "1")
+    first = [([*sync, "--compile-bytecode"], None), (sync_venv.install_browser(str(tmp_path)), "1"),
+             (sync_venv.warm_up(str(tmp_path)), "1")]
 
-    assert sync_venv.main() == 0  # new environment: compile and import
-    assert calls == [([*sync, "--compile-bytecode"], None), warm]
+    assert sync_venv.main() == 0  # new environment: compile, install the browser, import
+    assert calls == first
     calls.clear()
     assert sync_venv.main() == 0  # same uv.lock: only the no-op sync
     assert calls == [(sync, None)]
     calls.clear()
     (tmp_path / "uv.lock").write_text("lock 2", encoding="utf-8")
-    assert sync_venv.main() == 0  # an update: warm again
-    assert calls == [([*sync, "--compile-bytecode"], None), warm]
+    assert sync_venv.main() == 0  # an update: all again
+    assert calls == first
+
+
+def test_session_start_hook_raises_uvs_read_timeout_unless_set(monkeypatch, tmp_path):
+    sync_venv = load_sync_venv(monkeypatch)
+    (tmp_path / "uv.lock").write_text("lock", encoding="utf-8")
+    monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", str(tmp_path))
+    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "data"))
+    seen = []
+    monkeypatch.setattr(sync_venv.subprocess, "run",
+                        lambda args, env, **kw: seen.append(env["UV_HTTP_TIMEOUT"]) or subprocess.CompletedProcess(args, 1))
+    monkeypatch.delenv("UV_HTTP_TIMEOUT", raising=False)
+    sync_venv.main()
+    monkeypatch.setenv("UV_HTTP_TIMEOUT", "45")
+    sync_venv.main()
+    assert seen == [sync_venv.UV_HTTP_TIMEOUT, "45"]
+
+
+def test_session_start_hook_retries_after_a_failed_step(monkeypatch, tmp_path):
+    sync_venv = load_sync_venv(monkeypatch)
+    (tmp_path / "uv.lock").write_text("lock", encoding="utf-8")
+    (tmp_path / "data" / "venv").mkdir(parents=True)
+    monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", str(tmp_path))
+    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "data"))
+    calls = []
+
+    def run(args, env, **kwargs):  # the browser download fails, everything else works
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 1 if args == sync_venv.install_browser(str(tmp_path)) else 0)
+
+    monkeypatch.setattr(sync_venv.subprocess, "run", run)
+    assert sync_venv.main() == 1
+    assert sync_venv.warm_up(str(tmp_path)) not in calls
+    assert not (tmp_path / "data" / "venv" / sync_venv.STAMP).exists()
+    # the browser's install command is the Playwright CLI of the locked version
+    assert sync_venv.install_browser("root")[-4:] == ["playwright", "install", "--only-shell", "chromium"]
 
 
 def load_sync_venv(monkeypatch):

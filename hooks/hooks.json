@@ -7,7 +7,8 @@
           {
             "type": "command",
             "command": "uv",
-            "args": ["run", "--quiet", "--no-project", "${CLAUDE_PLUGIN_ROOT}/hooks/sync_venv.py"]
+            "args": ["run", "--quiet", "--no-project", "${CLAUDE_PLUGIN_ROOT}/hooks/sync_venv.py"],
+            "timeout": 1800
           }
         ]
       }

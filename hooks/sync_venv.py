@@ -1,15 +1,22 @@
 """SessionStart hook: bring the MCP server's environment up to date before the first prompt.
 
-The server's own `uv run` (.mcp.json) also syncs the environment, but on a new or stale
-one that takes longer than Claude Code waits before /i18n-explore forks the explorer, and
-the explorer then fails with "zero tools". Claude Code holds the first prompt until the
-SessionStart hooks finish. Standard library only: it runs before the environment exists.
+Claude Code starts the MCP server in parallel with this hook and holds the first prompt
+until the hook finishes. The server's own `uv run` (.mcp.json) waits for the hook's sync
+and starts once the environment is ready; without the hook, a new or stale environment
+could still be installing when /i18n-explore forks the explorer, which then fails with
+"zero tools". Standard library only: it runs before the environment exists.
 
-After an install or an update (a new uv.lock), the hook also compiles the environment's
-bytecode and imports the server once, so the server's first start reads warm, compiled
-files. The server only connects after the hook; a slow first start leaves a window in
-which the explorer still starts without tools. A stamp file in the environment records
-the uv.lock it was warmed for, so other session starts only run the no-op sync.
+After an install or an update (a new uv.lock), the hook also:
+- installs the Chromium headless shell that the locked Playwright version drives, so
+  nobody has to match the browser build to the Playwright version by hand;
+- compiles the environment's bytecode and imports the server once, so later server
+  starts read warm, compiled files.
+A stamp file in the environment records the uv.lock this was done for, so other session
+starts only run the no-op sync. A failed step leaves no stamp, and the next start retries.
+
+Downloads on a slow network: uv's read timeout is raised unless the user set one; the
+hook's own timeout is in hooks.json. Connection timeouts keep their defaults, so a network
+that blocks a download fails fast instead of holding every session start.
 """
 
 from __future__ import annotations
@@ -21,6 +28,7 @@ import sys
 from pathlib import Path
 
 STAMP = ".i18n-explorer-warm"
+UV_HTTP_TIMEOUT = "120"  # seconds without data on a read; uv's default is 30
 
 
 def environment(plugin_data: str) -> str:
@@ -33,10 +41,19 @@ def command(plugin_root: str) -> list[str]:
     return ["uv", "sync", "--quiet", "--project", plugin_root, "--locked", "--no-dev"]
 
 
+def in_environment(plugin_root: str, *args: str) -> list[str]:
+    """Run a command in the server's environment, without syncing it again."""
+    return ["uv", "run", "--quiet", "--project", plugin_root, "--no-sync", *args]
+
+
+def install_browser(plugin_root: str) -> list[str]:
+    """The headless shell is what the server's headless Chromium launches."""
+    return in_environment(plugin_root, "playwright", "install", "--only-shell", "chromium")
+
+
 def warm_up(plugin_root: str) -> list[str]:
-    """Import the server in its environment, without syncing it again."""
-    return ["uv", "run", "--quiet", "--project", plugin_root, "--no-sync",
-            "python", "-c", "import i18n_explorer.server"]
+    """Import the server in its environment."""
+    return in_environment(plugin_root, "python", "-c", "import i18n_explorer.server")
 
 
 def lock_key(plugin_root: str) -> str:
@@ -47,14 +64,17 @@ def main() -> int:
     root = os.environ["CLAUDE_PLUGIN_ROOT"]
     venv = environment(os.environ["CLAUDE_PLUGIN_DATA"])
     env = dict(os.environ, UV_PROJECT_ENVIRONMENT=venv)
+    env.setdefault("UV_HTTP_TIMEOUT", UV_HTTP_TIMEOUT)
     stamp, key = Path(venv) / STAMP, lock_key(root)
     if stamp.is_file() and stamp.read_text(encoding="utf-8") == key:
         return subprocess.run(command(root), env=env).returncode
     code = subprocess.run([*command(root), "--compile-bytecode"], env=env).returncode
-    if code == 0:
-        # PYTHONDONTWRITEBYTECODE, as in .mcp.json: the server's own package is in the plugin folder
-        code = subprocess.run(warm_up(root), env=dict(env, PYTHONDONTWRITEBYTECODE="1"),
-                              stdout=subprocess.DEVNULL).returncode
+    # A SessionStart hook's stdout goes into Claude's context: keep the progress out of it.
+    # PYTHONDONTWRITEBYTECODE, as in .mcp.json: the server's own package is in the plugin folder.
+    for step in (install_browser(root), warm_up(root)):
+        if code == 0:
+            code = subprocess.run(step, env=dict(env, PYTHONDONTWRITEBYTECODE="1"),
+                                  stdout=subprocess.DEVNULL).returncode
     if code == 0:
         stamp.write_text(key, encoding="utf-8")
     return code

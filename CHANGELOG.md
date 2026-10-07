@@ -4,6 +4,36 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.2] - 2026-10-07
+
+### Changed
+
+- The plugin installs its browser itself. After an install or update, the `SessionStart`
+  hook runs `playwright install --only-shell chromium` from the plugin's environment, so
+  the Chromium build always matches the locked Playwright version. The manual
+  `uvx … playwright install chromium` step is gone from the README and the guide; the
+  server's "Chromium is not installed" message stays as a fallback. A failed download
+  leaves no stamp, and the next session start tries again.
+
+### Fixed
+
+- Installs on slow networks no longer fail on timeouts:
+  - The `SessionStart` hook has a `timeout` of 1800 s instead of the default 600 s.
+  - The hook raises uv's read timeout (`UV_HTTP_TIMEOUT`) to 120 s unless it is already
+    set. Connection timeouts keep their defaults, so a blocked network fails fast instead
+    of holding every session start.
+  - Claude Code starts the plugin's server in parallel with the hook, with a 30-second
+    start timeout that a plugin cannot change, and does not reconnect a failed local
+    server. The guide's `settings.local.json` now also sets `MCP_TIMEOUT` to 300000 (5
+    minutes); the README shows the setting, and the troubleshooting says to reconnect from
+    `/mcp`.
+- 0.4.1 said the server connects only after the `SessionStart` hook. A debug log shows
+  that Claude Code starts it in parallel with the hook; the server's `uv run` waits for the
+  hook's sync. The docs and the hook's docstring are corrected. On a cold start with an
+  empty uv cache and browser folder (Python 3.14 was already on the machine), measured:
+  the server connected after 14.6 s, the hook (with the browser download) finished after
+  about 28 s, and the prompt waited for it.
+
 ## [0.4.1] - 2026-10-07
 
 ### Added

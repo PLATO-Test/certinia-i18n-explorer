@@ -4,6 +4,26 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.1] - 2026-10-07
+
+### Added
+
+- [Getting started](docs/getting-started.md): a step-by-step setup guide for Windows, from
+  installing the tools and getting Git access to the private repository to a first report.
+
+### Fixed
+
+- The first `/i18n-explore` after an install or update could still fail with "Agent
+  'i18n-explorer:explorer' would be spawned with zero tools". The `SessionStart` hook
+  installed the environment, but the server started only after the hook and needed a few
+  seconds on fresh files, since no bytecode was compiled. After an install or update the
+  hook now also compiles the environment's bytecode and imports the server once. On a cold
+  install on Windows, measured: the hook takes 13.4 s instead of 11.4 s, and the server's
+  first start 1.2 s instead of 3.1 s. Other session starts are unchanged: a stamp file
+  keyed on `uv.lock` skips the warm-up.
+  The server still connects after the hook, so a command typed at once can still miss
+  it; `/mcp` shows when it is connected.
+
 ## [0.4.0] - 2026-10-05
 
 ### Changed

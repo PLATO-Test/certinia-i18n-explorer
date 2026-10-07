@@ -11,7 +11,6 @@ on Windows step by step, up to a first report.
 - [Claude Code](https://claude.com/claude-code). A Claude subscription login is enough; no API key is needed.
 - [uv](https://docs.astral.sh/uv/) 0.9.0 or later. The plugin's MCP server is a Python 3.14 program that uv runs.
   uv downloads Python 3.14 if you don't have it.
-- Chromium for Playwright (see [Setup](#setup)).
 - A target website with English and Canadian French versions, reachable from your machine,
   that links its two languages with a language switcher or `hreflang` alternates.
 
@@ -40,21 +39,26 @@ Check the install with `/plugin` (the plugin is listed and enabled) and `/mcp`
 
 ## Setup
 
-Install the Chromium build the plugin drives:
+Nothing to install by hand. A `SessionStart` hook creates the plugin's Python environment
+with `uv`, in the plugin's data folder, and keeps it up to date when a session starts or
+resumes. After an install or an update it also installs the Chromium build that the
+plugin's Playwright version drives (about 200 MB on disk). Claude Code holds your first
+prompt until the hook is done, so the first session after an install or an update starts
+more slowly; later sessions spend a fraction of a second on the check. If a step fails,
+for example on a network error, the next session start tries again.
 
-```bash
-uvx --from playwright==1.56.0 playwright install chromium
+Claude Code starts the plugin's server while the hook runs and gives it 30 seconds to
+start by default. On a first start the server waits for the hook's install, which can take
+longer. Give it more time in the settings of the folder you run from
+(`.claude/settings.local.json`) or in your user settings:
+
+```json
+{ "env": { "MCP_TIMEOUT": "300000" } }
 ```
 
-That's all. The plugin's Python environment is created automatically by `uv`, in the
-plugin's data folder; there is no `uv sync` to run. A `SessionStart` hook brings it up to
-date when a session starts or resumes, and Claude Code holds your first prompt until the
-hook is done. So the first session after an install or an update starts more slowly while
-dependencies install; later sessions spend a fraction of a second on the check. The
-plugin's server connects a few seconds after the hook: before the first run after an
-install or update, check with `/mcp` that `plugin:i18n-explorer:explorer` is connected.
-
-If Chromium is missing, the first run stops with the exact command to install it.
+Before the first run after an install or update, check with `/mcp` that
+`plugin:i18n-explorer:explorer` is connected. If Chromium is missing anyway, the run stops
+with the exact command to install it.
 
 ## Quick start
 
@@ -172,11 +176,11 @@ An example run is in [examples/sample-report](examples/sample-report/report.md).
 
 | Symptom | Fix |
 |---|---|
-| The run stops with "Chromium is not installed" | Run the command it prints, for example `uvx --from playwright==1.56.0 playwright install chromium`. |
+| The run stops with "Chromium is not installed" | The `SessionStart` hook could not install it, for example because of the network, or hooks are turned off. Restart Claude Code and the hook tries again, or run the command the message prints, for example `uvx --from playwright==1.56.0 playwright install chromium`. |
 | `/i18n-explore` is not found | Check `/plugin` lists `i18n-explorer` as enabled. If another plugin has the same command, use `/i18n-explorer:i18n-explore`. |
-| The run fails at once with "Agent 'i18n-explorer:explorer' would be spawned with zero tools" | The plugin's MCP server was not connected yet when the agent started: its Python environment was still installing, or the server was still starting, which takes a few seconds after the plugin's `SessionStart` hook. The hook does not run if hooks are turned off (`disableAllHooks`) or if `uv` fails. Wait until `/mcp` shows `plugin:i18n-explorer:explorer` as connected, then run the command again. |
+| The run fails at once with "Agent 'i18n-explorer:explorer' would be spawned with zero tools" | The plugin's MCP server was not connected yet when the agent started: its Python environment was still installing, or the server was still starting. The plugin's `SessionStart` hook prevents most of these cases; it does not run if hooks are turned off (`disableAllHooks`) or if `uv` fails. Wait until `/mcp` shows `plugin:i18n-explorer:explorer` as connected, then run the command again. |
 | On Windows, after a plugin update, a new session starts without the plugin's server | Another Claude Code session that uses the plugin may still be open. Its server keeps the plugin's Python environment in use, so the new session cannot update it. Close the other sessions and start again. This was observed when updating the environment by hand, not fully tested with a new session. |
-| `/mcp` shows the `plugin:i18n-explorer:explorer` server as failed | Check `uv --version` works in the terminal Claude Code was started from. Then restart Claude Code. The first start installs dependencies and can take a minute on a slow connection. |
+| `/mcp` shows the `plugin:i18n-explorer:explorer` server as failed | Select it in `/mcp` and reconnect; Claude Code does not reconnect a failed local server by itself. On a first start, the server may have waited for the install longer than Claude Code's 30-second start timeout: set `MCP_TIMEOUT` as shown in [Setup](#setup). If it still fails, check that `uv --version` works in the terminal Claude Code was started from, then restart Claude Code. |
 | Every tool call asks for approval | Add `mcp__plugin_i18n-explorer_explorer` to `permissions.allow`, or pass it to `--allowedTools` in headless mode. |
 | `navigate` answers "refused: … is not on …" | The page is on another origin. Start the run from a base URL on the origin you want to test. |
 | The report's status is `incomplete` | The agent stopped before calling `finish`, for example because of a rate limit or an interruption. The findings recorded so far are in the report. |

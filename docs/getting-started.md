@@ -23,12 +23,13 @@ irm https://claude.ai/install.ps1 | iex
 winget install --id=astral-sh.uv -e
 ```
 
-Open a new terminal, so it finds the new programs, and finish the setup:
+Open a new terminal, so it finds the new programs, and log in to Claude Code:
 
 ```powershell
-claude      # first start: log in with your Claude account, then type /exit
-uvx --from playwright==1.56.0 playwright install chromium
+claude      # log in with your Claude account, then type /exit
 ```
+
+The browser the plugin drives is installed by the plugin itself, in step 4.
 
 **Check:** `claude --version` and `uv --version` each print a version (uv 0.9.0 or later).
 
@@ -72,17 +73,19 @@ claude plugin install i18n-explorer@i18n-explorer
 
 Start Claude Code from an empty folder of its own. Reports are written into that folder,
 and a `CLAUDE.md` in it would be read by the agent, so don't use a code repository.
-The optional `settings.local.json` line allows the plugin's tools in this folder, so Claude
-Code does not ask you to approve each browser action.
+The `settings.local.json` line does two things in this folder: it allows the plugin's tools,
+so Claude Code does not ask you to approve each browser action, and it gives the plugin's
+server 5 minutes instead of 30 seconds to start while its packages install.
 
 ```powershell
 mkdir $HOME\i18n-runs; cd $HOME\i18n-runs
-mkdir .claude; Set-Content .claude\settings.local.json '{ "permissions": { "allow": ["mcp__plugin_i18n-explorer_explorer"] } }'
+mkdir .claude; Set-Content .claude\settings.local.json '{ "permissions": { "allow": ["mcp__plugin_i18n-explorer_explorer"] }, "env": { "MCP_TIMEOUT": "300000" } }'
 claude
 ```
 
-The first start after an install or update takes a minute or two: the plugin installs its
-Python packages first, and its server starts a few seconds after that.
+The first start after an install or update takes a minute or more before you can type: the
+plugin installs its Python packages and its browser (Chromium, about 200 MB on disk) first.
+Later starts are fast.
 
 **Before the first run, type `/mcp` and wait until `plugin:i18n-explorer:explorer` shows
 as connected.** A run started before that fails with "spawned with zero tools"; if that
@@ -133,6 +136,6 @@ troubleshooting are in the [README](../README.md).
 | No sign-in window in step 2 and `Repository not found` | Git already has a saved sign-in for this username that no longer works. Run `git credential-manager github logout YOUR-GITHUB-USERNAME` and run step 2 again. |
 | `Plugin "i18n-explorer" not found in marketplace` | The first command of step 3 failed. Fix its error and run both commands again. |
 | `claude` or `uv` is not recognized | Open a new terminal. |
-| `/mcp` shows the plugin's server as failed | Check that `uv --version` works in the terminal you start `claude` from, then start Claude Code again. |
+| `/mcp` shows the plugin's server as failed | Select it in `/mcp` and reconnect. If it fails again, check that `uv --version` works in the terminal you start `claude` from, and that you started Claude Code from the folder with the `settings.local.json` of step 4. |
 | The run fails at once with "spawned with zero tools" | The plugin was still installing. Wait until `/mcp` shows it connected, then run again. |
-| The run stops with "Chromium is not installed" | Run the command it shows. |
+| The run stops with "Chromium is not installed" | The browser download failed during the first start, for example because of the network. Restart Claude Code: the plugin tries again. Or run the command the message shows. |

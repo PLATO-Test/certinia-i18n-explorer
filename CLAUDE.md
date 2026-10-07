@@ -18,6 +18,8 @@ Claude Code plugin: an agent explores a bilingual en/fr-CA website through an MC
   Presets (agent, model, effort) are in `options.py`.
 - `hooks/hooks.json`, `hooks/sync_venv.py`: a `SessionStart` hook that runs `uv sync` on the server's venv,
   so the server is connected before the skill forks the explorer (else: "spawned with zero tools").
+  After an install or update (stamp keyed on `uv.lock`) it also compiles bytecode and imports the server once,
+  to shorten the server's first start; the server still connects only after the hook.
   The script is standard library only; a test keeps its uv options in line with `.mcp.json`.
   A `SubagentStop` hook (type `mcp_tool`) calls the server's `record_agent` when an explorer agent stops:
   `observe.py` reads the model and effort level actually used from the agent's transcript.

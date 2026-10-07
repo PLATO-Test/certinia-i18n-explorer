@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import re
+import subprocess
 import sys
 import tomllib
 from importlib.metadata import version
@@ -101,12 +102,45 @@ def test_session_start_hook_syncs_the_servers_environment(monkeypatch):
     assert [hook["command"], *hook["args"]] == ["uv", "run", "--quiet", "--no-project",
                                                 "${CLAUDE_PLUGIN_ROOT}/hooks/sync_venv.py"]
 
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)  # hooks/ ships with the plugin
-    spec = importlib.util.spec_from_file_location("sync_venv", ROOT / "hooks" / "sync_venv.py")
-    sync_venv = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(sync_venv)
+    sync_venv = load_sync_venv(monkeypatch)
     server = json.loads((ROOT / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["explorer"]
     # same project options as the server's `uv run`, and the same environment
     assert server["args"][0] == "run" and server["args"][-1] == "i18n-explorer-mcp"
     assert sync_venv.command("${CLAUDE_PLUGIN_ROOT}") == ["uv", "sync", *server["args"][1:-1]]
     assert sync_venv.environment("${CLAUDE_PLUGIN_DATA}") == str(Path(server["env"]["UV_PROJECT_ENVIRONMENT"]))
+    assert server["env"]["PYTHONDONTWRITEBYTECODE"] == "1"
+
+
+def test_session_start_hook_warms_the_server_once_per_lock_file(monkeypatch, tmp_path):
+    sync_venv = load_sync_venv(monkeypatch)
+    (tmp_path / "uv.lock").write_text("lock 1", encoding="utf-8")
+    (tmp_path / "data" / "venv").mkdir(parents=True)
+    monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", str(tmp_path))
+    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "data"))
+    calls = []
+
+    def run(args, env, **kwargs):
+        calls.append((args, env.get("PYTHONDONTWRITEBYTECODE")))
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(sync_venv.subprocess, "run", run)
+    sync = sync_venv.command(str(tmp_path))
+    warm = (sync_venv.warm_up(str(tmp_path)), "1")
+
+    assert sync_venv.main() == 0  # new environment: compile and import
+    assert calls == [([*sync, "--compile-bytecode"], None), warm]
+    calls.clear()
+    assert sync_venv.main() == 0  # same uv.lock: only the no-op sync
+    assert calls == [(sync, None)]
+    calls.clear()
+    (tmp_path / "uv.lock").write_text("lock 2", encoding="utf-8")
+    assert sync_venv.main() == 0  # an update: warm again
+    assert calls == [([*sync, "--compile-bytecode"], None), warm]
+
+
+def load_sync_venv(monkeypatch):
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)  # hooks/ ships with the plugin
+    spec = importlib.util.spec_from_file_location("sync_venv", ROOT / "hooks" / "sync_venv.py")
+    sync_venv = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sync_venv)
+    return sync_venv

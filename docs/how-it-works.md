@@ -48,7 +48,9 @@ Claude Code starts the server with `uv run`, from the plugin folder, in a Python
 environment in the plugin's data folder. A `SessionStart` hook (`hooks/`) creates or
 updates that environment with `uv sync` before the first prompt. Without it, a new or
 outdated environment could still be installing when `/i18n-explore` starts the agent, and
-the agent would start without its tools. The tools:
+the agent would start without its tools. After an install or update, the hook also
+compiles the environment's bytecode and imports the server once, so the server's first
+start is short. The server still connects only after the hook. The tools:
 
 | Tool | What it does |
 |---|---|

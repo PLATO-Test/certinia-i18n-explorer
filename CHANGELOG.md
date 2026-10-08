@@ -4,6 +4,29 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-10-08
+
+### Added
+
+- The `--headed` option opens the browser in a visible window, so you can watch the agent.
+  Do not click or type in that window during the run: it can disturb the agent.
+- The `--viewport WIDTHxHEIGHT` option sets the viewport, from 320x240 to 3840x2160, for
+  example `--viewport 1366x768`. It changes only the window size, not the device (no touch,
+  no mobile user agent).
+- The browser is recorded in every run's outputs: `run.browser` in `findings.json` (findings
+  schema 1.2.0, an optional field: browser name, version, Playwright version, mode and
+  viewport), a Browser row in `report.md`, and the `start_run` entry of `trajectory.jsonl`.
+
+### Changed
+
+- Headless and headed runs both use Playwright's full Chromium build instead of the
+  headless shell, so their results are comparable. The `SessionStart` hook installs it after
+  an install or update, with `playwright install --no-shell chromium`. The full build takes
+  more disk space than the shell: about 350 MB on disk for the locked Playwright version.
+- The default viewport is 1920×1080 instead of 1280×800, in both modes (see `--viewport`). Findings,
+  screenshots and truncation checks of 0.5.0 runs are not directly comparable with older
+  reports, including `examples/sample-report` (a 0.3.0 run at 1280×800).
+
 ## [0.4.2] - 2026-10-07
 
 ### Changed

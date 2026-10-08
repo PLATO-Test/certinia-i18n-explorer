@@ -39,7 +39,7 @@ or a new required one, is a major version. Changes are listed in the [changelog]
 | `budget_used` | object | `tool_calls`, `screenshots`, `minutes`, and `exhausted`: the first limit that reached 100% (`tool_calls`, `screenshots`, `time`) or null. Calls refused after the limit are counted too. |
 | `finish_summary` | string or null | The agent's own summary of what it covered. |
 | `observed` | object or null | Since 1.1.0. What the agent actually ran on; see [below](#runobserved). Null until the agent stops, and when nothing was recorded. |
-| `browser` | object or null | Since 1.2.0. The browser the run used; see [below](#runbrowser). Null if the browser did not start. |
+| `browser` | object or null | Since 1.2.0. The browser the run used; see [below](#runbrowser). The server writes the run's files only once the browser has started, so it is always set; the schema allows null. |
 
 ### `run.observed`
 

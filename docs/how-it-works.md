@@ -84,8 +84,8 @@ America/Toronto, and the `Accept-Language` is `fr-CA`.
 ## Outputs and coverage
 
 After every recorded finding and at `finish`, the server rewrites `findings.json` and
-`report.md`. They record the preset and the configured model and effort level from the
-start. When the agent stops, a `SubagentStop` hook (`hooks/hooks.json`, type `mcp_tool`)
+`report.md`. They record the preset, the configured model and effort level, and the
+browser (version, headless or headed, viewport) from the start. When the agent stops, a `SubagentStop` hook (`hooks/hooks.json`, type `mcp_tool`)
 calls `record_agent` with the agent's name, its effort level and the path of its
 transcript. The server counts the API responses per model and per effort level in that
 transcript, checks that the transcript belongs to the current run, and rewrites both

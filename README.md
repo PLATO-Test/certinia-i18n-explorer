@@ -9,6 +9,7 @@ on Windows step by step, up to a first report.
 ## Requirements
 
 - [Claude Code](https://claude.com/claude-code). A Claude subscription login is enough; no API key is needed.
+- Git, to install the plugin from its repository.
 - [uv](https://docs.astral.sh/uv/) 0.9.0 or later. The plugin's MCP server is a Python 3.14 program that uv runs.
   uv downloads Python 3.14 if you don't have it.
 - A target website with English and Canadian French versions, reachable from your machine,
@@ -34,7 +35,7 @@ folder; `uninstall` needs the same `--scope`.
 To install from a local copy, pass its folder instead of the URL, for example
 `claude plugin marketplace add ./i18n-explorer` (a path must start with `./`, `../` or be absolute).
 
-Check the install with `/plugin` (the plugin is listed and enabled) and `/mcp`
+Check the install in that folder with `/plugin` (the plugin is listed and enabled) and `/mcp`
 (the `plugin:i18n-explorer:explorer` server is connected).
 
 ## Setup
@@ -120,17 +121,20 @@ again on a site whose problems you already know and compare the reports.
 | Command | `/i18n-explore` | `/i18n-explore-quick` |
 | Model | `claude-sonnet-5-5` | `claude-sonnet-5-5` |
 | Effort level | `high` | `medium` |
-| Known problems found on the sample site | 19 of 21, in every run | 16 to 18 of 21 |
-| Cost per run | about $0.35 | about $0.22 |
-| Duration per run | about 2 minutes | about 1.3 minutes |
+| Known problems found on the sample site | 18 to 19 of 21 | 14 to 16 of 21 |
+| Cost per run | about $0.33 | about $0.16 |
+| Duration per run | about 2.3 minutes | about 1.2 minutes |
 
 Use the default preset for a full check, and the quick preset for a fast first look. Both
 presets have the same instructions and take the same arguments; only the effort level
 differs. A quick run's `report.md` says that it used the quick preset.
 
 The numbers come from three runs of each preset on one small sample site (five pages per
-language, 21 known problems), in October 2026. They may change with model updates, and
-another site will give different numbers. Cost is at API list price; on a Claude
+language, 21 known problems), on 8 October 2026, with plugin 0.5.0 (headless, 1920×1080).
+No run reported a problem that is not on the site. Every run missed the same two problems:
+a button whose French label is cut off, and a wrong `<html lang>` on one page; the
+remaining differences between runs are run-to-run variation. They may change with model
+updates, and another site will give different numbers. Cost is at API list price; on a Claude
 subscription nothing is billed per run, and the figure only shows relative usage.
 
 ## Output
@@ -141,7 +145,7 @@ Each run writes a folder `<output-dir>/<YYYYMMDD-HHMMSS>-<host>[-<port>]/`:
 |---|---|
 | `report.md` | Run metadata (plugin version, preset, model and effort level as configured and as used, browser, target, date, budget used, duration), a summary table by category and severity, one section per finding (EN and FR URLs, element, EN and FR text, what is wrong, suggested fix, links to evidence), and coverage per language. |
 | `findings.json` | The same findings as data, in the [findings schema](docs/findings-schema.md) (version 1.2.0). |
-| `trajectory.jsonl` | One line per tool call: arguments, result, page URL and language, timestamp and budget. |
+| `trajectory.jsonl` | One line per tool call: arguments, result, page URL and language, timestamp and budget. The `start_run` line also records the browser. |
 | `screenshots/` | The screenshots the agent took, named by the tool call that took them. |
 
 All paths inside these files are relative to the run folder. `findings.json` and `report.md`
@@ -179,7 +183,7 @@ An example run is in [examples/sample-report](examples/sample-report/report.md).
 | Symptom | Fix |
 |---|---|
 | The run stops with "Chromium is not installed" | The `SessionStart` hook could not install it, for example because of the network, or hooks are turned off. Restart Claude Code and the hook tries again, or run the command the message prints, for example `uvx --from playwright==1.56.0 playwright install --no-shell chromium`. |
-| `/i18n-explore` is not found | Check `/plugin` lists `i18n-explorer` as enabled. If another plugin has the same command, use `/i18n-explorer:i18n-explore`. |
+| `/i18n-explore` is not found | Start Claude Code in the folder you installed the plugin for: with `--scope local` it is enabled there only. Check `/plugin` lists `i18n-explorer` as enabled. If another plugin has the same command, use `/i18n-explorer:i18n-explore`. |
 | The run fails at once with "Agent 'i18n-explorer:explorer' would be spawned with zero tools" | The plugin's MCP server was not connected yet when the agent started: its Python environment was still installing, or the server was still starting. The plugin's `SessionStart` hook prevents most of these cases; it does not run if hooks are turned off (`disableAllHooks`) or if `uv` fails. Wait until `/mcp` shows `plugin:i18n-explorer:explorer` as connected, then run the command again. |
 | On Windows, after a plugin update, a new session starts without the plugin's server | Another Claude Code session that uses the plugin is still open. Its server keeps the plugin's Python environment in use, so the `SessionStart` hook cannot update it (`failed to remove file …\i18n-explorer-mcp.exe: … being used by another process`). Close the other sessions, then restart Claude Code or reconnect the server in `/mcp`. A plugin installed with `--scope local` is loaded only by sessions in its folder, which makes this less likely. |
 | `/mcp` shows the `plugin:i18n-explorer:explorer` server as failed | Select it in `/mcp` and reconnect; Claude Code does not reconnect a failed local server by itself. On a first start, the server may have waited for the install longer than Claude Code's 30-second start timeout: set `MCP_TIMEOUT` as shown in [Setup](#setup). If it still fails, check that `uv --version` works in the terminal Claude Code was started from, then restart Claude Code. |

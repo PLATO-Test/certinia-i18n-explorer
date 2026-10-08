@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- The README and the getting-started guide install the plugin with `--scope local`, from the
+  folder it is run in: sessions in other folders do not load it, so they do not run its
+  `SessionStart` hook and do not keep its Python environment in use during an update. The
+  guide creates the working folder before the install, and update and uninstall run from it.
+- The preset figures in the README are measured again with 0.5.0 (three runs of each preset
+  on the sample site, headless, 1920×1080): default 18 to 19 of 21 known problems, quick 14
+  to 16, no false positives. `examples/sample-report` is replaced with the first default run
+  of that measurement.
+
 ## [0.5.0] - 2026-10-08
 
 ### Added

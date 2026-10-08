@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:i18n-explorer:findings:1.1.0",
+  "$id": "urn:i18n-explorer:findings:1.2.0",
   "title": "i18n-explorer findings",
   "description": "The findings.json file written by one i18n-explorer run: run metadata and the localization problems the agent reported.",
   "type": "object",
@@ -33,7 +33,7 @@
         "finish_summary"
       ],
       "properties": {
-        "schema_version": { "const": "1.1.0" },
+        "schema_version": { "const": "1.2.0" },
         "run_id": {
           "type": "string",
           "minLength": 1,
@@ -96,6 +96,38 @@
         "observed": {
           "description": "Added in 1.1.0. What the explorer actually ran on, recorded by the plugin's SubagentStop hook when the agent stops. Null when nothing was recorded: the run is in progress, or the hook did not run.",
           "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/observed" }]
+        },
+        "browser": {
+          "description": "Added in 1.2.0. The browser the run used. Null if the browser did not start.",
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/browser" }]
+        }
+      }
+    },
+    "browser": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version", "playwright_version", "mode", "viewport"],
+      "properties": {
+        "name": { "const": "chromium" },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The browser build's version, for example 141.0.7390.37."
+        },
+        "playwright_version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The version of the Playwright package that drove the browser."
+        },
+        "mode": { "enum": ["headed", "headless"] },
+        "viewport": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["width", "height"],
+          "properties": {
+            "width": { "type": "integer", "minimum": 1 },
+            "height": { "type": "integer", "minimum": 1 }
+          }
         }
       }
     },

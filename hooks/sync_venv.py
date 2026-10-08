@@ -7,8 +7,9 @@ could still be installing when /i18n-explore forks the explorer, which then fail
 "zero tools". Standard library only: it runs before the environment exists.
 
 After an install or an update (a new uv.lock), the hook also:
-- installs the Chromium headless shell that the locked Playwright version drives, so
-  nobody has to match the browser build to the Playwright version by hand;
+- installs the full Chromium build that the locked Playwright version drives (the run
+  uses it headless or headed), so nobody has to match the browser build to the Playwright
+  version by hand;
 - compiles the environment's bytecode and imports the server once, so later server
   starts read warm, compiled files.
 A stamp file in the environment records the uv.lock this was done for, so other session
@@ -47,8 +48,8 @@ def in_environment(plugin_root: str, *args: str) -> list[str]:
 
 
 def install_browser(plugin_root: str) -> list[str]:
-    """The headless shell is what the server's headless Chromium launches."""
-    return in_environment(plugin_root, "playwright", "install", "--only-shell", "chromium")
+    """The full build: the server launches it headless and headed, the same way."""
+    return in_environment(plugin_root, "playwright", "install", "--no-shell", "chromium")
 
 
 def warm_up(plugin_root: str) -> list[str]:

@@ -94,6 +94,15 @@ def _model_and_effort(run: dict[str, Any]) -> list[tuple[str, str]]:
     return rows
 
 
+def _browser(run: dict[str, Any]) -> str:
+    browser = run.get("browser")
+    if not browser:
+        return "—"
+    viewport = browser["viewport"]
+    return (f"Chromium {browser['version']} (Playwright {browser['playwright_version']}) · {browser['mode']} · "
+            f"{viewport['width']}×{viewport['height']}")
+
+
 def _metadata(run: dict[str, Any], count: int) -> list[str]:
     used, lim = run["budget_used"], run["limits"]
     exhausted = f" · limit reached: {LIMIT_NAMES.get(used['exhausted'], used['exhausted'])}" if used["exhausted"] else ""
@@ -108,6 +117,7 @@ def _metadata(run: dict[str, Any], count: int) -> list[str]:
                         f"{used['minutes']:g}/{lim['max_minutes']:g} min{exhausted}"),
         ("Preset", run.get("preset") or "—"),
         *_model_and_effort(run),
+        ("Browser", _browser(run)),
         ("Plugin version", run["plugin_version"]),
         ("Findings", str(count)),
         ("Run ID", run["run_id"]),

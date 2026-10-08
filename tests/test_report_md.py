@@ -32,6 +32,7 @@ def test_run_metadata():
                 "| Model | configured: claude-sonnet-5 · used: claude-sonnet-5 (21 responses) |",
                 "| Effort | configured: high · used: high (21 responses) · at the agent's stop: high |",
                 "| Agent | i18n-explorer:explorer |",
+                "| Browser | Chromium 141.0.7390.37 (Playwright 1.56.0) · headless · 1920×1080 |",
                 "| Plugin version | 0.1.0 |",
                 "| Budget used | 97/120 tool calls · 6/20 screenshots · 21.5/25 min |",
                 "| Started | 2026-01-01 12:00:00 -0500 |"):
@@ -106,6 +107,20 @@ def test_an_agent_that_does_not_match_the_preset_is_flagged():
     text = render({"run": run, "findings": []}, coverage.build([]))
     assert ("| Agent | i18n-explorer:explorer (does not match the quick preset, "
             "which runs i18n-explorer:explorer-quick) |") in text
+
+
+def test_browser_row_without_a_browser():
+    text = render({"run": dict(DOCUMENT["run"], browser=None), "findings": []}, coverage.build([]))
+    assert "| Browser | — |" in text
+    text = render({"run": {key: value for key, value in DOCUMENT["run"].items() if key != "browser"},
+                   "findings": []}, coverage.build([]))
+    assert "| Browser | — |" in text
+
+
+def test_browser_row_shows_the_mode():
+    browser = dict(DOCUMENT["run"]["browser"], mode="headed")
+    text = render({"run": dict(DOCUMENT["run"], browser=browser), "findings": []}, coverage.build([]))
+    assert "| Browser | Chromium 141.0.7390.37 (Playwright 1.56.0) · headed · 1920×1080 |" in text
 
 
 def test_values_that_were_not_observed():

@@ -42,7 +42,7 @@ Check the install with `/plugin` (the plugin is listed and enabled) and `/mcp`
 Nothing to install by hand. A `SessionStart` hook creates the plugin's Python environment
 with `uv`, in the plugin's data folder, and keeps it up to date when a session starts or
 resumes. After an install or an update it also installs the Chromium build that the
-plugin's Playwright version drives (about 200 MB on disk). Claude Code holds your first
+plugin's Playwright version drives (about 350 MB on disk). Claude Code holds your first
 prompt until the hook is done, so the first session after an install or an update starts
 more slowly; later sessions spend a fraction of a second on the check. If a step fails,
 for example on a network error, the next session start tries again.
@@ -90,7 +90,7 @@ claude -p "/i18n-explore https://www.example.ca" --allowedTools mcp__plugin_i18n
 ## Configuration
 
 ```text
-/i18n-explore <base-url> [--max-tool-calls N] [--max-screenshots N] [--max-minutes N] [--output-dir DIR]
+/i18n-explore <base-url> [--max-tool-calls N] [--max-screenshots N] [--max-minutes N] [--output-dir DIR] [--headed] [--viewport WIDTHxHEIGHT]
 /i18n-explore-quick <base-url> [same options]
 ```
 
@@ -100,6 +100,8 @@ claude -p "/i18n-explore https://www.example.ca" --allowedTools mcp__plugin_i18n
 | `--max-screenshots` | 20 | Screenshots the agent may take. |
 | `--max-minutes` | 25 | Wall-clock time for the run. |
 | `--output-dir` | `i18n-explorer-runs` | Where run folders are written, relative to your project folder (or absolute). |
+| `--headed` | off | Opens the browser in a visible window so you can watch the run. Do not click or type in that window during the run: it can disturb the agent. Headed and headless runs use the same Chromium build and the same viewport, so their results are comparable. |
+| `--viewport` | `1920x1080` | The size of the page area in CSS pixels, `WIDTHxHEIGHT`, from `320x240` to `3840x2160`, for example `--viewport 1366x768`. It changes only the window size, not the device: a small viewport is a narrow desktop browser, not a phone (no touch, no mobile user agent). Runs with different viewports are not directly comparable: layout, cut-off text and screenshots depend on it. |
 
 The MCP server parses and enforces these options, not the model. When any limit reaches 90%,
 every tool result tells the agent to wrap up. At 100%, only reporting findings and finishing
@@ -137,8 +139,8 @@ Each run writes a folder `<output-dir>/<YYYYMMDD-HHMMSS>-<host>[-<port>]/`:
 
 | File | Content |
 |---|---|
-| `report.md` | Run metadata (plugin version, preset, model and effort level as configured and as used, target, date, budget used, duration), a summary table by category and severity, one section per finding (EN and FR URLs, element, EN and FR text, what is wrong, suggested fix, links to evidence), and coverage per language. |
-| `findings.json` | The same findings as data, in the [findings schema](docs/findings-schema.md) (version 1.1.0). |
+| `report.md` | Run metadata (plugin version, preset, model and effort level as configured and as used, browser, target, date, budget used, duration), a summary table by category and severity, one section per finding (EN and FR URLs, element, EN and FR text, what is wrong, suggested fix, links to evidence), and coverage per language. |
+| `findings.json` | The same findings as data, in the [findings schema](docs/findings-schema.md) (version 1.2.0). |
 | `trajectory.jsonl` | One line per tool call: arguments, result, page URL and language, timestamp and budget. |
 | `screenshots/` | The screenshots the agent took, named by the tool call that took them. |
 
@@ -176,7 +178,7 @@ An example run is in [examples/sample-report](examples/sample-report/report.md).
 
 | Symptom | Fix |
 |---|---|
-| The run stops with "Chromium is not installed" | The `SessionStart` hook could not install it, for example because of the network, or hooks are turned off. Restart Claude Code and the hook tries again, or run the command the message prints, for example `uvx --from playwright==1.56.0 playwright install chromium`. |
+| The run stops with "Chromium is not installed" | The `SessionStart` hook could not install it, for example because of the network, or hooks are turned off. Restart Claude Code and the hook tries again, or run the command the message prints, for example `uvx --from playwright==1.56.0 playwright install --no-shell chromium`. |
 | `/i18n-explore` is not found | Check `/plugin` lists `i18n-explorer` as enabled. If another plugin has the same command, use `/i18n-explorer:i18n-explore`. |
 | The run fails at once with "Agent 'i18n-explorer:explorer' would be spawned with zero tools" | The plugin's MCP server was not connected yet when the agent started: its Python environment was still installing, or the server was still starting. The plugin's `SessionStart` hook prevents most of these cases; it does not run if hooks are turned off (`disableAllHooks`) or if `uv` fails. Wait until `/mcp` shows `plugin:i18n-explorer:explorer` as connected, then run the command again. |
 | On Windows, after a plugin update, a new session starts without the plugin's server | Another Claude Code session that uses the plugin may still be open. Its server keeps the plugin's Python environment in use, so the new session cannot update it. Close the other sessions and start again. This was observed when updating the environment by hand, not fully tested with a new session. |

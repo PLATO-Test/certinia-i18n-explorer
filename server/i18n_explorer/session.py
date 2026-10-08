@@ -126,6 +126,7 @@ class Session:
         self.closed = False
         self.summary: str | None = None
         self.observed: dict[str, Any] | None = None  # set by record_agent, after the agent stops
+        self.browser_info: dict[str, Any] | None = None  # set once the browser has started
         self.finished_at: datetime | None = None
         self.screenshots: list[dict[str, Any]] = []
         self.path_events: list[tuple[int, str]] = []  # (seq, page path) after each browser call
@@ -149,6 +150,8 @@ class Session:
             event: dict[str, Any] = {"seq": 0, "ts": _now().isoformat(), "tool": "start_run",
                                      "args": {"arguments": arguments}}
             await self.browser.start()
+            self.browser_info = self.browser.info()
+            event["browser"] = self.browser_info
             try:
                 final, status, title = await self.browser.navigate(self.info.base_url)
                 opened = self.texts.msg("navigated", url=final, status=status, title=title)
@@ -280,6 +283,7 @@ class Session:
                             "minutes": used["minutes"], "exhausted": used["exhausted"]},
             "finish_summary": self.summary,
             "observed": self.observed,
+            "browser": self.browser_info,
         }
         return {"run": run, "findings": list(self.store.findings)}
 

@@ -15,7 +15,7 @@ explorer agent                       agents/explorer.md: claude-sonnet-5-5, effo
 MCP server "explorer"                server/i18n_explorer/, Python, started by uv
         │                            (budget, origin lock, validation, trajectory, outputs)
         ▼
-headless Chromium (Playwright)  ──►  the website
+Chromium (Playwright), headless or headed  ──►  the website
 ```
 
 ## 1. The command
@@ -77,8 +77,9 @@ The server, not the agent, enforces the rules:
 - **Trajectory.** Every call, with its arguments, result, page URL and page language, is
   appended to `trajectory.jsonl`.
 
-The browser is always the same: headless Chromium, a 1280×800 viewport, the
-America/Toronto timezone, and `Accept-Language: fr-CA`.
+The browser is always the same full Chromium build: headless, or in a visible window with
+`--headed`. The viewport is 1920×1080 unless `--viewport` sets it, the timezone is
+America/Toronto, and the `Accept-Language` is `fr-CA`.
 
 ## Outputs and coverage
 

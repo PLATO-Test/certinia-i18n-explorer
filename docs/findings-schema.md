@@ -2,14 +2,15 @@
 
 `findings.json` in every run folder follows the JSON Schema
 [`server/i18n_explorer/schema/findings.schema.json`](../server/i18n_explorer/schema/findings.schema.json)
-(draft 2020-12, `$id` `urn:i18n-explorer:findings:1.1.0`).
+(draft 2020-12, `$id` `urn:i18n-explorer:findings:1.2.0`).
 
-**Current version: 1.1.0.** The version is in `run.schema_version`. It follows semantic
+**Current version: 1.2.0.** The version is in `run.schema_version`. It follows semantic
 versioning: a new optional field is a minor version; a removed, renamed or retyped field,
 or a new required one, is a major version. Changes are listed in the [changelog](../CHANGELOG.md).
 
 | Version | Plugin | Change |
 |---|---|---|
+| 1.2.0 | 0.5.0 | New optional `run` field: `browser`. Existing fields are unchanged. |
 | 1.1.0 | 0.3.0 | New optional `run` fields: `preset`, `effort_configured`, `observed`. Existing fields are unchanged. |
 | 1.0.0 | 0.1.0 | First version. |
 
@@ -23,7 +24,7 @@ or a new required one, is a major version. Changes are listed in the [changelog]
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schema_version` | `"1.1.0"` | Version of this schema. |
+| `schema_version` | `"1.2.0"` | Version of this schema. |
 | `run_id` | string | Also the run folder's name: `<YYYYMMDD-HHMMSS>-<host>[-<port>]`, local time. |
 | `plugin_version` | string | Version of the plugin that produced the run. |
 | `preset` | `default` or `quick` | Since 1.1.0. The preset the run was started with: `default` (`/i18n-explore`) or `quick` (`/i18n-explore-quick`). |
@@ -38,6 +39,7 @@ or a new required one, is a major version. Changes are listed in the [changelog]
 | `budget_used` | object | `tool_calls`, `screenshots`, `minutes`, and `exhausted`: the first limit that reached 100% (`tool_calls`, `screenshots`, `time`) or null. Calls refused after the limit are counted too. |
 | `finish_summary` | string or null | The agent's own summary of what it covered. |
 | `observed` | object or null | Since 1.1.0. What the agent actually ran on; see [below](#runobserved). Null until the agent stops, and when nothing was recorded. |
+| `browser` | object or null | Since 1.2.0. The browser the run used; see [below](#runbrowser). Null if the browser did not start. |
 
 ### `run.observed`
 
@@ -59,6 +61,22 @@ the agent's last response when the hook runs, so the counts can be one short.
 | `effort_at_stop` | enum or null | The agent's effort level when it stopped, from the hook input. |
 
 A document of version 1.0.0 has none of these fields.
+
+### `run.browser`
+
+Both modes launch the same full Chromium build, so a headed and a headless run of the same
+site can be compared. `version` and `playwright_version` are read from the running browser
+and the installed Playwright package.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | `"chromium"` | The browser. |
+| `version` | string | The browser build's version, for example `141.0.7390.37`. |
+| `playwright_version` | string | The version of Playwright that drove the browser, for example `1.56.0`. |
+| `mode` | enum | `headless`, or `headed` when the run was started with `--headed`. |
+| `viewport` | object | `width` and `height` in CSS pixels: `1920` and `1080`, or the size given with `--viewport`. |
+
+A document of version 1.1.0 or earlier has no `browser` field.
 
 ## `findings[]`
 

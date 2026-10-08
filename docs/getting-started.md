@@ -84,7 +84,7 @@ claude
 ```
 
 The first start after an install or update takes a minute or more before you can type: the
-plugin installs its Python packages and its browser (Chromium, about 200 MB on disk) first.
+plugin installs its Python packages and its browser (Chromium, about 350 MB on disk) first.
 Later starts are fast.
 
 **Before the first run, type `/mcp` and wait until `plugin:i18n-explorer:explorer` shows
@@ -96,6 +96,9 @@ Then start a run with your site's address:
 ```text
 /i18n-explore https://www.example.ca
 ```
+
+Add `--headed` to watch the agent in a browser window, for example
+`/i18n-explore https://www.example.ca --headed`. Do not use that window during the run.
 
 The agent explores the site in both languages, which takes a few minutes (25 at most),
 and then shows a summary with the path to the report:

@@ -1,8 +1,9 @@
-"""The browser the agent drives: Playwright (async), Chromium only, headless.
+"""The browser the agent drives: Playwright (async), Chromium only, headless or headed.
 
-The browser context is fixed: a 1280x800 viewport, the America/Toronto timezone and
-an fr-CA Accept-Language. The main frame can never leave the base URL's origin:
-navigate() refuses other sites, and a route guard answers any main-frame navigation
+Both modes launch the same full Chromium build (not the headless shell), so their results
+are comparable. The viewport is 1920x1080 unless --viewport sets it; the rest of the
+browser context is fixed: the America/Toronto timezone and an fr-CA Accept-Language.
+The main frame can never leave the base URL's origin: navigate() refuses other sites, and a route guard answers any main-frame navigation
 (link, redirect, form post, new tab) to another origin with 204 No Content, so the
 browser stays where it is.
 """
@@ -17,13 +18,13 @@ from urllib.parse import urljoin, urlsplit
 
 from playwright.async_api import Browser, BrowserContext, Locator, Page, Playwright, async_playwright
 
+from .options import DEFAULT_VIEWPORT
 from .page_js import INSPECT_JS, PAGE_INFO_JS, PAGE_STATE_JS, READ_PAGE_JS, SUBMIT_INFO_JS
 
 ACTION_TIMEOUT_MS = 5000
 NAV_TIMEOUT_MS = 30000
 MAX_SCREENSHOT_HEIGHT = 7900  # the model's image input refuses a side above 8000 px
 
-VIEWPORT = {"width": 1280, "height": 800}
 DEVICE_SCALE_FACTOR = 1
 TIMEZONE_ID = "America/Toronto"
 ACCEPT_LANGUAGE = "fr-CA"
@@ -31,7 +32,7 @@ ACCEPT_LANGUAGE = "fr-CA"
 
 def install_command() -> str:
     """The command that installs the Chromium build this Playwright version drives."""
-    return f"uvx --from playwright=={version('playwright')} playwright install chromium"
+    return f"uvx --from playwright=={version('playwright')} playwright install --no-shell chromium"
 
 
 class ToolError(Exception):
@@ -94,6 +95,7 @@ class BrowserSession:
     base_url: str
     messages: Any  # texts.Texts, for the few results worded here
     headless: bool = True
+    viewport: tuple[int, int] = DEFAULT_VIEWPORT
     # recorded for the trajectory
     blocked_navigations: list[str] = field(default_factory=list)
     native_dialogs: list[dict[str, str]] = field(default_factory=list)
@@ -108,18 +110,32 @@ class BrowserSession:
     def origin(self) -> str:
         return origin_of(self.base_url)
 
+    def info(self) -> dict[str, Any]:
+        """The browser this session runs, for the run's outputs. Only valid after start()."""
+        return {
+            "name": "chromium",
+            "version": self._browser.version,
+            "playwright_version": version("playwright"),
+            "mode": "headless" if self.headless else "headed",
+            "viewport": self._viewport(),
+        }
+
+    def _viewport(self) -> dict[str, int]:
+        width, height = self.viewport
+        return {"width": width, "height": height}
+
     # -- lifecycle ---------------------------------------------------------
     async def start(self) -> None:
         self._pw = await async_playwright().start()
         try:
-            self._browser = await self._pw.chromium.launch(headless=self.headless)
+            self._browser = await self._pw.chromium.launch(headless=self.headless, channel="chromium")
         except Exception as exc:
             await self.close()
             if "Executable doesn't exist" in str(exc):
                 raise SetupError(f"Chromium is not installed. Run: {install_command()}") from None
             raise SetupError(f"Chromium could not start: {_short(exc)}") from None
         self._context = await self._browser.new_context(
-            viewport=VIEWPORT,
+            viewport=self._viewport(),
             device_scale_factor=DEVICE_SCALE_FACTOR,
             timezone_id=TIMEZONE_ID,
             locale=ACCEPT_LANGUAGE,

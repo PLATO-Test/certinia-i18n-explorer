@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import jsonschema
 import pytest
 
 from i18n_explorer.findings import AGENT_FIELDS, FindingStore, load_schema, normalize_element, validate_document
@@ -91,3 +92,49 @@ def test_a_recorded_finding_has_the_bare_testid(store):
 def test_the_fixture_document_is_valid():
     document = json.loads((Path(__file__).parent / "fixtures" / "findings.json").read_text(encoding="utf-8"))
     validate_document(document, load_schema())
+
+
+BROWSER = {
+    "name": "chromium",
+    "version": "141.0.7390.37",
+    "playwright_version": "1.56.0",
+    "mode": "headed",
+    "viewport": {"width": 1920, "height": 1080},
+}
+
+
+def _document_with(browser):
+    document = json.loads((Path(__file__).parent / "fixtures" / "findings.json").read_text(encoding="utf-8"))
+    document["run"]["browser"] = browser
+    return document
+
+
+def test_a_document_with_a_browser_is_valid():
+    validate_document(_document_with(BROWSER), load_schema())
+
+
+def test_a_document_without_a_browser_or_with_null_is_valid():
+    document = _document_with(None)
+    validate_document(document, load_schema())
+    del document["run"]["browser"]
+    validate_document(document, load_schema())
+
+
+@pytest.mark.parametrize("change", [
+    {"mode": "window"},
+    {"name": "firefox"},
+    {"version": ""},
+    {"viewport": {"width": 0, "height": 1080}},
+    {"viewport": {"width": 1920}},
+    {"viewport": {"width": 1920, "height": 1080, "scale": 1}},
+    {"extra": True},
+])
+def test_an_invalid_browser_is_rejected(change):
+    with pytest.raises(jsonschema.ValidationError):
+        validate_document(_document_with(dict(BROWSER, **change)), load_schema())
+
+
+def test_the_schema_version_is_1_2_0():
+    document = _document_with(None)
+    assert document["run"]["schema_version"] == "1.2.0"
+    assert load_schema()["$id"] == "urn:i18n-explorer:findings:1.2.0"

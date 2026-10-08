@@ -5,6 +5,7 @@ deterministically, never by the model. /i18n-explore-quick adds `--preset quick`
 front of them; the option is not documented for users.
 """
 
+import re
 import shlex
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -13,8 +14,12 @@ from .budget import Limits
 
 DEFAULT_OUTPUT_DIR = "i18n-explorer-runs"
 USAGE = ("/i18n-explore[-quick] <base-url> [--max-tool-calls N] [--max-screenshots N] "
-         "[--max-minutes N] [--output-dir DIR]")
-FLAGS = ("--max-tool-calls", "--max-screenshots", "--max-minutes", "--output-dir")
+         "[--max-minutes N] [--output-dir DIR] [--headed] [--viewport WIDTHxHEIGHT]")
+FLAGS = ("--max-tool-calls", "--max-screenshots", "--max-minutes", "--output-dir", "--headed", "--viewport")
+BOOLEAN_FLAGS = ("--headed",)
+DEFAULT_VIEWPORT = (1920, 1080)
+VIEWPORT_MIN = (320, 240)
+VIEWPORT_MAX = (3840, 2160)  # screenshots of a larger viewport cost the model too much
 
 
 @dataclass(frozen=True)
@@ -43,6 +48,8 @@ class RunOptions:
     limits: Limits
     output_dir: str = DEFAULT_OUTPUT_DIR
     preset: str = DEFAULT_PRESET
+    headed: bool = False
+    viewport: tuple[int, int] = DEFAULT_VIEWPORT
 
 
 def _positive_int(flag: str, value: str) -> int:
@@ -63,6 +70,17 @@ def _positive_float(flag: str, value: str) -> float:
     if not number > 0 or number == float("inf"):
         raise OptionsError(f"{flag} must be greater than 0, got {value}")
     return number
+
+
+def _viewport(value: str) -> tuple[int, int]:
+    match = re.fullmatch(r"\s*(\d+)\s*[x×]\s*(\d+)\s*", value, re.IGNORECASE)
+    if not match:
+        raise OptionsError(f"--viewport expects WIDTHxHEIGHT, for example 1366x768, got {value!r}")
+    size = (int(match[1]), int(match[2]))
+    if not all(low <= n <= high for n, low, high in zip(size, VIEWPORT_MIN, VIEWPORT_MAX)):
+        raise OptionsError(f"--viewport must be between {VIEWPORT_MIN[0]}x{VIEWPORT_MIN[1]} and "
+                           f"{VIEWPORT_MAX[0]}x{VIEWPORT_MAX[1]}, got {value}")
+    return size
 
 
 def check_base_url(url: str) -> str:
@@ -90,7 +108,11 @@ def parse(arguments: str) -> RunOptions:
                 raise OptionsError(f"unknown option {name}; valid options: {', '.join(FLAGS)}")
             if name in values:
                 raise OptionsError(f"{name} is given more than once")
-            if eq:
+            if name in BOOLEAN_FLAGS:
+                if eq:
+                    raise OptionsError(f"{name} takes no value")
+                values[name] = ""
+            elif eq:
                 values[name] = inline
             else:
                 if i + 1 >= len(tokens):
@@ -119,4 +141,5 @@ def parse(arguments: str) -> RunOptions:
     if preset not in PRESETS:
         raise OptionsError(f"unknown preset {preset!r}; presets: {', '.join(PRESETS)}")
     return RunOptions(base_url=check_base_url(positional[0]), limits=limits, output_dir=output_dir,
-                      preset=preset)
+                      preset=preset, headed="--headed" in values,
+                      viewport=_viewport(values["--viewport"]) if "--viewport" in values else DEFAULT_VIEWPORT)

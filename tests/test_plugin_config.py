@@ -172,7 +172,7 @@ def test_session_start_hook_retries_after_a_failed_step(monkeypatch, tmp_path):
     assert sync_venv.warm_up(str(tmp_path)) not in calls
     assert not (tmp_path / "data" / "venv" / sync_venv.STAMP).exists()
     # the browser's install command is the Playwright CLI of the locked version
-    assert sync_venv.install_browser("root")[-4:] == ["playwright", "install", "--only-shell", "chromium"]
+    assert sync_venv.install_browser("root")[-4:] == ["playwright", "install", "--no-shell", "chromium"]
 
 
 def load_sync_venv(monkeypatch):

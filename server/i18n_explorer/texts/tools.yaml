@@ -5,8 +5,8 @@
 tools:
   start_run: >-
     Start a run. Pass the arguments you were given, verbatim, as one string: the base
-    URL, optionally followed by budget options. Opens the browser at the base URL and
-    returns your budget.
+    URL, optionally followed by budget and browser options. Opens the browser at the base
+    URL and returns your budget.
   navigate: >-
     Open a page of the application. Accepts an absolute URL on the same site as the
     base URL, or a path starting with '/'. Other sites are refused. Returns the final

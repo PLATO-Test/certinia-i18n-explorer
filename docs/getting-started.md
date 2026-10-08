@@ -29,7 +29,7 @@ Open a new terminal, so it finds the new programs, and log in to Claude Code:
 claude      # log in with your Claude account, then type /exit
 ```
 
-The browser the plugin drives is installed by the plugin itself, in step 4.
+The browser the plugin drives is installed by the plugin itself, at its first start (step 5).
 
 **Check:** `claude --version` and `uv --version` each print a version (uv 0.9.0 or later).
 
@@ -50,36 +50,53 @@ access. Git remembers it, so you sign in only once.
 `refs/tags/…`. `Repository not found` means Git used an account without access; see
 [Troubleshooting](#troubleshooting).
 
-Keep your username in the address, here and in step 3. It makes Git use that account for
+Keep your username in the address, here and in step 4. It makes Git use that account for
 this repository even when it also knows another GitHub account, such as a personal one.
 
-## Step 3. Install the plugin
+## Step 3. Create a working folder
 
-Use the same address as in step 2:
+The plugin runs from a folder of its own: it is installed for that folder only (step 4), and
+its reports are written into it. Use a new, empty folder, not a code repository: a
+`CLAUDE.md` in the folder would be read by the agent.
+
+```powershell
+mkdir $HOME\i18n-runs; cd $HOME\i18n-runs
+mkdir .claude; Set-Content .claude\settings.local.json '{ "permissions": { "allow": ["mcp__plugin_i18n-explorer_explorer"] }, "env": { "MCP_TIMEOUT": "300000" } }'
+```
+
+The `settings.local.json` line does two things in this folder: it allows the plugin's tools,
+so Claude Code does not ask you to approve each browser action, and it gives the plugin's
+server 5 minutes instead of 30 seconds to start while its packages install.
+
+## Step 4. Install the plugin in the working folder
+
+In the working folder, with the same address as in step 2:
 
 ```powershell
 claude plugin marketplace add https://YOUR-GITHUB-USERNAME@github.com/PLATO-Test/i18n-explorer.git
-claude plugin install i18n-explorer@i18n-explorer
+claude plugin install i18n-explorer@i18n-explorer --scope local
 ```
+
+`--scope local` enables the plugin in this folder only, for you. Claude Code sessions in other
+folders do not load it: they do not wait for its start-up check, and they do not keep its
+files in use when you update it.
 
 **Check:** the commands print
 
 ```text
 ✔ Successfully added marketplace: i18n-explorer (declared in user settings)
-✔ Successfully installed plugin: i18n-explorer@i18n-explorer (scope: user)
+✔ Successfully installed plugin: i18n-explorer@i18n-explorer (scope: local)
 ```
 
-## Step 4. Run a first check
+and `claude plugin list`, run in the working folder, shows `Status: ✔ enabled` for
+`i18n-explorer@i18n-explorer` (in other folders it shows `disabled`).
 
-Start Claude Code from an empty folder of its own. Reports are written into that folder,
-and a `CLAUDE.md` in it would be read by the agent, so don't use a code repository.
-The `settings.local.json` line does two things in this folder: it allows the plugin's tools,
-so Claude Code does not ask you to approve each browser action, and it gives the plugin's
-server 5 minutes instead of 30 seconds to start while its packages install.
+## Step 5. Run a first check
+
+Start Claude Code in the working folder:
 
 ```powershell
-mkdir $HOME\i18n-runs; cd $HOME\i18n-runs
-mkdir .claude; Set-Content .claude\settings.local.json '{ "permissions": { "allow": ["mcp__plugin_i18n-explorer_explorer"] }, "env": { "MCP_TIMEOUT": "300000" } }'
+cd $HOME\i18n-runs
 claude
 ```
 
@@ -112,20 +129,24 @@ and Canadian French review each one before acting on it. The report is described
 
 ## Update and uninstall
 
-Close all Claude Code sessions before updating; on Windows a running session keeps the
-plugin's files in use.
+Close every Claude Code session in the working folder before updating; on Windows a
+running session keeps the plugin's files in use. Then, in the working folder:
 
 ```powershell
+cd $HOME\i18n-runs
 claude plugin marketplace update i18n-explorer
 claude plugin update i18n-explorer@i18n-explorer
 ```
 
-To uninstall:
+To uninstall, in the working folder:
 
 ```powershell
-claude plugin uninstall i18n-explorer@i18n-explorer
+cd $HOME\i18n-runs
+claude plugin uninstall i18n-explorer@i18n-explorer --scope local
 claude plugin marketplace remove i18n-explorer
 ```
+
+Without `--scope local`, `uninstall` answers that the plugin "is installed in local scope, not user".
 
 Options (budget, output folder), running without the interactive UI, and more
 troubleshooting are in the [README](../README.md).
@@ -134,11 +155,13 @@ troubleshooting are in the [README](../README.md).
 
 | What you see | What to do |
 |---|---|
-| `Repository not found` in step 2 or 3 | Check in the browser that `YOUR-GITHUB-USERNAME` sees the repository, and that the address in the command contains `YOUR-GITHUB-USERNAME@`. Then run the step 2 command again. |
+| `Repository not found` in step 2 or 4 | Check in the browser that `YOUR-GITHUB-USERNAME` sees the repository, and that the address in the command contains `YOUR-GITHUB-USERNAME@`. Then run the step 2 command again. |
 | `Repository not found`, though the browser shows the repository with the same account | Your organization may block the app Git signs in with. Ask an organization owner to approve *Git Credential Manager* in the organization's third-party access settings. |
 | No sign-in window in step 2 and `Repository not found` | Git already has a saved sign-in for this username that no longer works. Run `git credential-manager github logout YOUR-GITHUB-USERNAME` and run step 2 again. |
-| `Plugin "i18n-explorer" not found in marketplace` | The first command of step 3 failed. Fix its error and run both commands again. |
+| `Plugin "i18n-explorer" not found in marketplace` | The first command of step 4 failed. Fix its error and run both commands again. |
 | `claude` or `uv` is not recognized | Open a new terminal. |
-| `/mcp` shows the plugin's server as failed | Select it in `/mcp` and reconnect. If it fails again, check that `uv --version` works in the terminal you start `claude` from, and that you started Claude Code from the folder with the `settings.local.json` of step 4. |
+| `/mcp` shows the plugin's server as failed | Select it in `/mcp` and reconnect. If it fails again, check that `uv --version` works in the terminal you start `claude` from, and that you started Claude Code from the working folder of step 3. |
 | The run fails at once with "spawned with zero tools" | The plugin was still installing. Wait until `/mcp` shows it connected, then run again. |
+| `/i18n-explore` is unknown | Start Claude Code in the working folder: the plugin is enabled there only. |
+| After an update, `/mcp` shows the server as failed | Another Claude Code session in the working folder keeps the plugin's files in use. Close it, then restart Claude Code. |
 | The run stops with "Chromium is not installed" | The browser download failed during the first start, for example because of the network. Restart Claude Code: the plugin tries again. Or run the command the message shows. |

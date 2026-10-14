@@ -53,8 +53,8 @@ def install_browser(plugin_root: str) -> list[str]:
 
 
 def warm_up(plugin_root: str) -> list[str]:
-    """Import the server in its environment."""
-    return in_environment(plugin_root, "python", "-c", "import i18n_explorer.server")
+    """Import the server in its environment; -P as in .mcp.json, so the working directory is not searched."""
+    return in_environment(plugin_root, "python", "-P", "-c", "import i18n_explorer.server")
 
 
 def lock_key(plugin_root: str) -> str:

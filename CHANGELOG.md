@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- On Windows, a new session could not start the server after a plugin update while another
+  session was still running it: the update rewrote the console-script launcher
+  `Scripts\i18n-explorer-mcp.exe`, which Windows does not let anyone replace while it runs.
+  The `SessionStart` hook's sync failed without a stamp, the server's `uv run` failed before
+  it started, and `/i18n-explore` reported "spawned with zero tools". The server now starts
+  with `python -P -m i18n_explorer`, so a version bump rewrites only files that nothing holds
+  open. `-P` keeps the user's project folder off `sys.path`, as the launcher did. An update
+  that changes a dependency still fails this way while another session runs the server.
+
+### Changed
+
+- The `i18n-explorer-mcp` console script is gone. Updating to this version from an earlier
+  one still needs the other sessions closed once: their servers run the old launcher.
+
 ## [0.5.2] - 2026-10-14
 
 ### Fixed

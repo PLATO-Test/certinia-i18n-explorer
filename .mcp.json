@@ -9,7 +9,10 @@
         "${CLAUDE_PLUGIN_ROOT}",
         "--locked",
         "--no-dev",
-        "i18n-explorer-mcp"
+        "python",
+        "-P",
+        "-m",
+        "i18n_explorer"
       ],
       "env": {
         "UV_PROJECT_ENVIRONMENT": "${CLAUDE_PLUGIN_DATA}/venv",

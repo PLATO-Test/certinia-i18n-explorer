@@ -7,7 +7,9 @@ Claude Code plugin: an agent explores a bilingual en/fr-CA website through an MC
 ## Layout
 
 - `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`: the repo is its own marketplace (`source: "./"`).
-- `.mcp.json`: starts the server with `uv run --project ${CLAUDE_PLUGIN_ROOT} --locked --no-dev i18n-explorer-mcp`.
+- `.mcp.json`: starts the server with `uv run --project ${CLAUDE_PLUGIN_ROOT} --locked --no-dev python -P -m i18n_explorer`.
+  Not a console script: on Windows a running `Scripts\*.exe` cannot be replaced, so updating the shared venv
+  would fail while another session runs the server. `-P` keeps the user's project folder off `sys.path`.
   The venv goes to `${CLAUDE_PLUGIN_DATA}/venv` (`UV_PROJECT_ENVIRONMENT`), the user's project folder
   comes in as `I18N_EXPLORER_PROJECT_DIR`, and `PYTHONDONTWRITEBYTECODE=1` keeps the plugin folder clean.
 - `agents/explorer.md`: the agent prompt. Its `tools:` list, `model:` and `effort:` are checked against the server by `tests/test_plugin_config.py`.

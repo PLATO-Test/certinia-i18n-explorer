@@ -13,9 +13,6 @@ dependencies = [
     "pyyaml==6.0.3",
 ]
 
-[project.scripts]
-i18n-explorer-mcp = "i18n_explorer.server:main"
-
 [dependency-groups]
 dev = ["pytest==8.4.2"]
 

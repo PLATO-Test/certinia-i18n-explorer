@@ -44,8 +44,11 @@ tools; only the effort level differs. A test fails if their instructions drift a
 
 ## 3. The MCP server
 
-Claude Code starts the server with `uv run`, from the plugin folder, in a Python
-environment in the plugin's data folder. A `SessionStart` hook (`hooks/`) creates or
+Claude Code starts the server with `uv run … python -P -m i18n_explorer`, from the plugin
+folder, in a Python environment in the plugin's data folder. All sessions share that
+environment. `python -m` instead of a console-script launcher (`Scripts\*.exe`): Windows
+cannot replace a running `.exe`, so a version bump could not be installed while another
+session runs the server. A `SessionStart` hook (`hooks/`) creates or
 updates that environment with `uv sync` before the first prompt. Claude Code starts the
 server while the hook runs; the server's `uv run` waits for the hook's sync, then starts.
 Without the hook, a new or outdated environment could still be installing when

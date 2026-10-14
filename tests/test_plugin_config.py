@@ -105,9 +105,16 @@ def test_session_start_hook_syncs_the_servers_environment(monkeypatch):
 
     sync_venv = load_sync_venv(monkeypatch)
     server = json.loads((ROOT / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["explorer"]
+    # `python -m`, not a console-script launcher: Windows cannot replace a running .exe,
+    # so an update would fail while another session runs the server. -P: the user's
+    # project folder (the working directory) must not shadow the server's imports.
+    start = ["python", "-P", "-m", "i18n_explorer"]
+    assert server["args"][0] == "run" and server["args"][-len(start):] == start
+    assert importlib.util.find_spec("i18n_explorer.__main__") is not None
+    assert "scripts" not in tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     # same project options as the server's `uv run`, and the same environment
-    assert server["args"][0] == "run" and server["args"][-1] == "i18n-explorer-mcp"
-    assert sync_venv.command("${CLAUDE_PLUGIN_ROOT}") == ["uv", "sync", *server["args"][1:-1]]
+    assert sync_venv.command("${CLAUDE_PLUGIN_ROOT}") == ["uv", "sync", *server["args"][1:-len(start)]]
+    assert sync_venv.warm_up("${CLAUDE_PLUGIN_ROOT}")[-3:] == ["-P", "-c", "import i18n_explorer.server"]
     assert sync_venv.environment("${CLAUDE_PLUGIN_DATA}") == str(Path(server["env"]["UV_PROJECT_ENVIRONMENT"]))
     assert server["env"]["PYTHONDONTWRITEBYTECODE"] == "1"
 

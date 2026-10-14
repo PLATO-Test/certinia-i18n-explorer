@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.2] - 2026-10-14
+
+### Fixed
+
+- The origin lock is set from the URL the start page lands on after redirects, not from the
+  base URL as typed. A run started at `https://canada.ca` now works on `https://www.canada.ca`,
+  where the site redirects; before, every click to a `www.canada.ca` page was refused.
+- A host and its `www.` form count as the same site (`example.ca` and `www.example.ca`), for
+  the same scheme and port. Other subdomains are still refused. Default ports are normalized,
+  so `https://example.ca:443/` is on `https://example.ca`.
+- An HTTP redirect from an allowed URL to another site no longer gets past the lock. After a
+  `navigate`, click, key press or new tab lands outside the lock, the browser goes back to the
+  page it was on, the URL is recorded as a blocked navigation, and the agent is told the page
+  redirected off the site. The request to the other site is still sent.
+
+### Changed
+
+- `findings.json` records the base URL's origin as typed (`run.typed_origin`) and the origin
+  the lock uses (`run.effective_origin`): findings schema 1.3.0, two optional fields that every
+  0.5.2 run writes. `report.md`
+  shows the effective origin, and the typed one when it differs.
+
 ## [0.5.1] - 2026-10-09
 
 ### Changed

@@ -9,7 +9,7 @@ packages' `.pyd` files (for example `greenlet`, `pydantic_core`), and Windows wi
 file in use. So when `uv.lock` changes a dependency, the `SessionStart` hook's `uv sync` and the
 server's `uv run --locked` both fail in a new session until the other sessions close; the agent then
 starts with zero tools. A version bump of the plugin itself no longer fails since the server starts
-with `python -m` instead of the `i18n-explorer-mcp.exe` launcher (Unreleased, after 0.5.2).
+with `python -m` instead of the `i18n-explorer-mcp.exe` launcher (0.5.3).
 
 A full fix: one environment per lock hash (`${CLAUDE_PLUGIN_DATA}/venv-<lock hash prefix>`), chosen
 by the hook and by `.mcp.json` alike, with old ones pruned when no process uses them. `.mcp.json`

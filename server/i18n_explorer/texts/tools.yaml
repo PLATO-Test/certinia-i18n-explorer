@@ -46,7 +46,7 @@ tools:
     explorer ran on. Not for agents.
 
 messages:
-  run_started: "run started · base URL {base_url} · output folder {output}\nBudget: {calls} tool calls, {shots} screenshots, {minutes} minutes.\n{opened}\nStart exploring."
+  run_started: "run started · base URL {base_url} · site {origin} · output folder {output}\nBudget: {calls} tool calls, {shots} screenshots, {minutes} minutes.\n{opened}\nStart exploring."
   run_not_started: "error: {message}. Usage: {usage}"
   no_run: "error: no run in progress. Call start_run first."
   budget_line: "[budget] tool calls {calls}/{max_calls} · screenshots {shots}/{max_shots} · time {minutes}/{max_minutes} min"
@@ -59,6 +59,7 @@ messages:
     time: time
   navigated: "navigated: {url} · status {status} · title \"{title}\""
   refused: "refused: {url} is not on {origin}"
+  redirected_off_site: "refused: redirected off the site to {target}, which is not on {origin}. The browser is back on {url}."
   clicked: "clicked · now {url} ({nav}) · dialog open: {dialog}"
   pressed: "pressed {key} · now {url} ({nav}) · dialog open: {dialog}"
   nav_navigated: navigated

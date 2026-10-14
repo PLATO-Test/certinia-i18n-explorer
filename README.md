@@ -143,8 +143,8 @@ Each run writes a folder `<output-dir>/<YYYYMMDD-HHMMSS>-<host>[-<port>]/`:
 
 | File | Content |
 |---|---|
-| `report.md` | Run metadata (plugin version, preset, model and effort level as configured and as used, browser, target, date, budget used, duration), a summary table by category and severity, one section per finding (EN and FR URLs, element, EN and FR text, what is wrong, suggested fix, links to evidence), and coverage per language. |
-| `findings.json` | The same findings as data, in the [findings schema](docs/findings-schema.md) (version 1.2.0). |
+| `report.md` | Run metadata (plugin version, preset, model and effort level as configured and as used, browser, target and the origin the run was locked to, date, budget used, duration), a summary table by category and severity, one section per finding (EN and FR URLs, element, EN and FR text, what is wrong, suggested fix, links to evidence), and coverage per language. |
+| `findings.json` | The same findings as data, in the [findings schema](docs/findings-schema.md) (version 1.3.0). |
 | `trajectory.jsonl` | One line per tool call: arguments, result, page URL and language, timestamp and budget. The `start_run` line also records the browser. |
 | `screenshots/` | The screenshots the agent took, named by the tool call that took them. |
 
@@ -169,8 +169,12 @@ An example run is in [examples/sample-report](examples/sample-report/report.md).
   The agent finds the other-language version of a page that way.
 - **Language by URL only.** The browser always sends `Accept-Language: fr-CA`. Sites that
   choose the language from that header instead of the URL are not supported.
-- **Origin-locked.** The agent can only open pages on the base URL's scheme, host and port.
-  Links to other sites, subdomains included, are refused.
+- **Origin-locked.** The agent can only open pages on the site where the start page lands,
+  after redirects: `https://canada.ca` that redirects to `https://www.canada.ca` locks the
+  run to `https://www.canada.ca`. A host and its `www.` form count as the same site, with the
+  same scheme and port. Other subdomains (`shop.example.ca`) and other sites are refused. A
+  link that redirects off the site is not followed: the browser goes back to the page it was
+  on. The request to the other site is still sent; the agent does not work on that page.
 - **No login.** Authenticated areas and flows that need an account are not explored.
 - **The budget bounds coverage.** A large site is not covered in one run. The coverage
   section lists what the agent reached, not what it missed.
@@ -188,7 +192,7 @@ An example run is in [examples/sample-report](examples/sample-report/report.md).
 | On Windows, after a plugin update, a new session starts without the plugin's server | Another Claude Code session that uses the plugin is still open. Its server keeps the plugin's Python environment in use, so the `SessionStart` hook cannot update it (`failed to remove file …\i18n-explorer-mcp.exe: … being used by another process`). Close the other sessions, then restart Claude Code or reconnect the server in `/mcp`. A plugin installed with `--scope local` is loaded only by sessions in its folder, which makes this less likely. |
 | `/mcp` shows the `plugin:i18n-explorer:explorer` server as failed | Select it in `/mcp` and reconnect; Claude Code does not reconnect a failed local server by itself. On a first start, the server may have waited for the install longer than Claude Code's 30-second start timeout: set `MCP_TIMEOUT` as shown in [Setup](#setup). If it still fails, check that `uv --version` works in the terminal Claude Code was started from, then restart Claude Code. |
 | Every tool call asks for approval | Add `mcp__plugin_i18n-explorer_explorer` to `permissions.allow`, or pass it to `--allowedTools` in headless mode. |
-| `navigate` answers "refused: … is not on …" | The page is on another origin. Start the run from a base URL on the origin you want to test. |
+| `navigate` answers "refused: … is not on …" | The page is on another origin than the one the start page landed on (shown in `report.md`). Start the run from a base URL on the site you want to test. |
 | The report's status is `incomplete` | The agent stopped before calling `finish`, for example because of a rate limit or an interruption. The findings recorded so far are in the report. |
 | `report.md` shows the model or effort level as "used: not observed" | The plugin's `SubagentStop` hook did not run (hooks turned off with `disableAllHooks`, the run was interrupted, or a Claude Code version without `mcp_tool` hooks), or the agent's transcript could not be read. The configured values are still recorded. |
 | `report.md` shows an agent that "does not match" the preset | The `--preset` option was given to the other command. It is set by `/i18n-explore-quick`; do not pass it yourself. |

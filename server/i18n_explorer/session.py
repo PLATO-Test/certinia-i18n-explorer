@@ -22,7 +22,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from . import coverage, report_md
-from .browser import BrowserSession, Refused, Target, ToolError
+from .browser import BrowserSession, Refused, Target, ToolError, origin_of
 from .budget import Budget, Limits
 from .findings import SCHEMA_VERSION, FindingStore, report_schema, validate_document, write_json
 from .texts import Texts
@@ -153,14 +153,14 @@ class Session:
             self.browser_info = self.browser.info()
             event["browser"] = self.browser_info
             try:
-                final, status, title = await self.browser.navigate(self.info.base_url)
+                final, status, title = await self.browser.open_base()
                 opened = self.texts.msg("navigated", url=final, status=status, title=title)
             except ToolError as exc:
                 opened = str(exc)
             state = await self._record_state(0)
             lim = self.limits
-            text = self.texts.msg("run_started", base_url=self.info.base_url, output=self.info.display_dir,
-                                  calls=lim.max_tool_calls, shots=lim.max_screenshots,
+            text = self.texts.msg("run_started", base_url=self.info.base_url, origin=self.browser.origin,
+                                  output=self.info.display_dir, calls=lim.max_tool_calls, shots=lim.max_screenshots,
                                   minutes=f"{lim.max_minutes:g}", opened=opened)
             event.update({"result": text, "budget": self.budget.snapshot()})
             self._add_state(event, state)
@@ -266,6 +266,7 @@ class Session:
     def document(self) -> dict[str, Any]:
         end = self.finished_at or _now()
         used = self.budget.snapshot()
+        typed_origin = origin_of(self.info.base_url)
         run = {
             "schema_version": SCHEMA_VERSION,
             "run_id": self.info.run_id,
@@ -274,6 +275,8 @@ class Session:
             "model_configured": self.info.model_configured,
             "effort_configured": self.info.effort_configured,
             "base_url": self.info.base_url,
+            "typed_origin": typed_origin,
+            "effective_origin": self.browser.origin if self.browser is not None else typed_origin,
             "started_at": self.started_at.isoformat(),
             "finished_at": self.finished_at.isoformat() if self.finished_at else None,
             "duration_s": round((end - self.started_at).total_seconds(), 1),
@@ -351,8 +354,11 @@ class Session:
     # -- tools -----------------------------------------------------------------
     def _action_text(self, template: str, result, **kw: Any) -> str:
         m = self.texts.messages
-        return self.texts.msg(template, url=result.url, nav=m["nav_navigated"] if result.navigated else m["nav_same"],
+        text = self.texts.msg(template, url=result.url, nav=m["nav_navigated"] if result.navigated else m["nav_same"],
                               dialog=m["yes"] if result.dialog_open else m["no"], **kw)
+        if result.redirected:
+            text += "\n" + self.browser.redirected_text(result.redirected)
+        return text
 
     @staticmethod
     def _action_extra(result) -> dict[str, Any]:
@@ -361,6 +367,8 @@ class Session:
             extra["submit"] = result.submit
         if result.popup:
             extra["popup"] = result.popup
+        if result.redirected:
+            extra["redirected"] = result.redirected
         return extra
 
     async def _navigate(self, args, seq):

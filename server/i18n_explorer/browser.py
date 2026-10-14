@@ -3,12 +3,17 @@
 Both modes launch the same full Chromium build (not the headless shell), so their results
 are comparable. The viewport is 1920x1080 unless --viewport sets it; the rest of the
 browser context is fixed: the America/Toronto timezone and an fr-CA Accept-Language.
-The main frame can never leave the base URL's origin: navigate() refuses other sites, and a route guard answers any main-frame navigation
-(link, redirect, form post, new tab) to another origin with 204 No Content, so the
-browser stays where it is.
+The main frame stays on one site: the scheme, host and port the base URL lands on after
+redirects (the effective origin), with or without a leading "www." on the host.
+navigate() refuses other sites, and a route guard answers any main-frame request (link,
+form post, script, new tab) to another site with 204 No Content, so the browser stays
+where it is. The guard sees only the first request of an HTTP redirect chain, so the
+page's URL is also checked after every navigation: a redirect that ended on another
+site is recorded as blocked, and the browser goes back to the page it was on.
 """
 
 import asyncio
+import ipaddress
 import json
 from dataclasses import dataclass, field
 from importlib.metadata import version
@@ -71,14 +76,59 @@ class Target:
         return text if self.index is None else f"{text} index {self.index}"
 
 
+DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def origin_parts(url: str) -> tuple[str, str, int] | None:
+    """(scheme, host, port) of an http(s) URL: host lowercased, userinfo dropped, the
+    scheme's default port filled in. None for any other or malformed URL."""
+    try:
+        parts = urlsplit(url)
+        scheme = parts.scheme.lower()
+        if scheme not in DEFAULT_PORTS or not parts.hostname:
+            return None
+        return scheme, parts.hostname, parts.port or DEFAULT_PORTS[scheme]
+    except ValueError:  # a port that is not a number
+        return None
+
+
 def origin_of(url: str) -> str:
-    parts = urlsplit(url)
-    return f"{parts.scheme}://{parts.netloc}".lower()
+    """scheme://host[:port], normalised; the default port is left out."""
+    parts = origin_parts(url)
+    if parts is None:
+        split = urlsplit(url)
+        return f"{split.scheme}://{split.netloc}".lower()
+    scheme, host, port = parts
+    host = f"[{host}]" if ":" in host else host
+    return f"{scheme}://{host}" if port == DEFAULT_PORTS[scheme] else f"{scheme}://{host}:{port}"
+
+
+def www_twin(host: str) -> str | None:
+    """www.example.ca <-> example.ca; None for an IP address."""
+    try:
+        ipaddress.ip_address(host)
+        return None
+    except ValueError:
+        pass
+    return host.removeprefix("www.") if host.startswith("www.") else f"www.{host}"
 
 
 def allowed_url(url: str, origin: str) -> bool:
-    """The origin lock: only http(s) URLs on the base URL's origin may be opened."""
-    return url.startswith(("http://", "https://")) and origin_of(url) == origin
+    """The origin lock: an http(s) URL with the origin's scheme and port, on the origin's
+    host or its www twin."""
+    target, lock = origin_parts(url), origin_parts(origin)
+    if target is None or lock is None:
+        return False
+    (scheme, host, port), (lock_scheme, lock_host, lock_port) = target, lock
+    return scheme == lock_scheme and port == lock_port and host in (lock_host, www_twin(lock_host))
+
+
+def effective_origin(base_url: str, landed_url: str | None) -> str:
+    """The origin the lock uses: that of the URL the base URL landed on after redirects,
+    or the base URL's own when the start page landed on no http(s) URL."""
+    if landed_url and origin_parts(landed_url) is not None:
+        return origin_of(landed_url)
+    return origin_of(base_url)
 
 
 @dataclass
@@ -88,6 +138,7 @@ class ActionResult:
     dialog_open: bool
     submit: dict[str, Any] | None = None
     popup: str | None = None
+    redirected: str | None = None  # the other site a redirect ended on; the browser went back
 
 
 @dataclass
@@ -105,10 +156,11 @@ class BrowserSession:
     page: Page | None = None
     _nav_count: int = 0
     _popups: list[Page] = field(default_factory=list)
+    # the lock: the base URL's own origin until open_base() has seen where it lands
+    origin: str = field(init=False)
 
-    @property
-    def origin(self) -> str:
-        return origin_of(self.base_url)
+    def __post_init__(self) -> None:
+        self.origin = origin_of(self.base_url)
 
     def info(self) -> dict[str, Any]:
         """The browser this session runs, for the run's outputs. Only valid after start()."""
@@ -166,8 +218,8 @@ class BrowserSession:
         request = route.request
         try:
             main_frame_nav = request.is_navigation_request() and request.frame.parent_frame is None
-        except Exception:
-            main_frame_nav = False
+        except Exception:  # a new tab's first request comes before its frame exists
+            main_frame_nav = request.is_navigation_request()
         if main_frame_nav and not allowed_url(request.url, self.origin):
             self.blocked_navigations.append(request.url)
             # 204 No Content: the browser stays on the current page (an abort would
@@ -203,6 +255,29 @@ class BrowserSession:
             raise Refused(self.messages.msg("refused", url=url, origin=self.origin))
         return absolute
 
+    async def _return_if_off_site(self, url_before: str) -> str | None:
+        """After a redirect that ended on another site: record it as blocked and go back to
+        the page the browser was on. Returns the other site's URL, or None."""
+        page = self.page
+        off_site = page.url
+        if not off_site.startswith(("http://", "https://")) or self.same_origin(off_site):
+            return None
+        self.blocked_navigations.append(off_site)
+        try:
+            await page.go_back(wait_until="load", timeout=NAV_TIMEOUT_MS)
+        except Exception:
+            pass
+        if not self.same_origin(page.url) and self.same_origin(url_before):
+            try:
+                await page.goto(url_before, wait_until="load", timeout=NAV_TIMEOUT_MS)
+            except Exception:
+                pass
+        await self._settle()
+        return off_site
+
+    def redirected_text(self, off_site: str) -> str:
+        return self.messages.msg("redirected_off_site", target=off_site, origin=self.origin, url=self.page.url)
+
     async def _settle(self) -> None:
         page = self.page
         await page.wait_for_timeout(150)
@@ -213,10 +288,11 @@ class BrowserSession:
                 pass
         await page.wait_for_timeout(150)
 
-    async def _follow_popups(self) -> str | None:
-        """A link that opens a new tab: close the tab, open its URL in the main page."""
+    async def _follow_popups(self) -> tuple[str | None, str | None]:
+        """A link that opens a new tab: close the tab, open its URL in the main page.
+        Returns the tab's URL, and the other site it ended on (or None)."""
         if not self._popups:
-            return None
+            return None, None
         popups, self._popups = self._popups, []
         url = None
         for popup in popups:
@@ -227,11 +303,14 @@ class BrowserSession:
             url = url or popup.url
             await popup.close()
         if url and self.same_origin(url):
+            url_before = self.page.url
             await self.page.goto(url, wait_until="load", timeout=NAV_TIMEOUT_MS)
             await self._settle()
-        elif url:
-            self.blocked_navigations.append(url)
-        return url
+            return url, await self._return_if_off_site(url_before)
+        if not url or url in self.blocked_navigations:  # a link to another site: the guard kept it
+            return url, None
+        self.blocked_navigations.append(url)
+        return url, url if url.startswith(("http://", "https://")) else None
 
     async def locate(self, target: Target) -> Locator:
         page = self.page
@@ -277,13 +356,30 @@ class BrowserSession:
         return bool((await self.state()).get("dialog_open"))
 
     # -- actions -----------------------------------------------------------
-    async def navigate(self, url: str) -> tuple[str, int | None, str]:
-        absolute = self.check_navigation(url)
+    async def open_base(self) -> tuple[str, int | None, str]:
+        """Open the base URL, then lock the browser to the origin it landed on. If it does
+        not open, the lock stays on the base URL's own origin."""
         try:
-            response = await self.page.goto(absolute, wait_until="load", timeout=NAV_TIMEOUT_MS)
+            response = await self.page.goto(self.base_url, wait_until="load", timeout=NAV_TIMEOUT_MS)
         except Exception as exc:
             raise ToolError(self.messages.msg("error", message=_short(exc))) from None
         await self._settle()
+        self.origin = effective_origin(self.base_url, self.page.url)
+        return self.page.url, (response.status if response else None), await self.page.title()
+
+    async def navigate(self, url: str) -> tuple[str, int | None, str]:
+        absolute = self.check_navigation(url)
+        url_before = self.page.url
+        try:
+            response = await self.page.goto(absolute, wait_until="load", timeout=NAV_TIMEOUT_MS)
+        except Exception as exc:
+            # a timeout can come after a redirect to another site has committed
+            if off_site := await self._return_if_off_site(url_before):
+                raise Refused(self.redirected_text(off_site)) from None
+            raise ToolError(self.messages.msg("error", message=_short(exc))) from None
+        await self._settle()
+        if off_site := await self._return_if_off_site(url_before):
+            raise Refused(self.redirected_text(off_site))
         return self.page.url, (response.status if response else None), await self.page.title()
 
     async def _act(self, loc_or_none: Locator | None, action, *, key: str | None = None) -> ActionResult:
@@ -302,10 +398,15 @@ class BrowserSession:
         except Exception as exc:
             raise ToolError(self.messages.msg("error", message=_short(exc))) from None
         await self._settle()
-        popup = await self._follow_popups()
-        navigated = self._nav_count != navs_before or page.url != url_before
+        redirected = await self._return_if_off_site(url_before)
+        popup, popup_off_site = await self._follow_popups()
+        redirected = redirected or popup_off_site
+        if redirected:
+            navigated = page.url != url_before
+        else:
+            navigated = self._nav_count != navs_before or page.url != url_before
         return ActionResult(url=page.url, navigated=navigated, dialog_open=await self.dialog_open(),
-                            submit=submit, popup=popup)
+                            submit=submit, popup=popup, redirected=redirected)
 
     async def click(self, target: Target) -> ActionResult:
         loc = await self.locate(target)
@@ -327,15 +428,19 @@ class BrowserSession:
 
     async def select(self, target: Target, value: str) -> str:
         loc = await self.locate(target)
+        url_before = self.page.url
         try:
             try:
                 await loc.select_option(label=value, timeout=ACTION_TIMEOUT_MS)
             except Exception:
                 await loc.select_option(value=value, timeout=ACTION_TIMEOUT_MS)
             await self._settle()
-            return await loc.evaluate("(el) => el.selectedOptions[0] ? el.selectedOptions[0].text.trim() : ''")
+            off_site = await self._return_if_off_site(url_before)
+            if off_site is None:
+                return await loc.evaluate("(el) => el.selectedOptions[0] ? el.selectedOptions[0].text.trim() : ''")
         except Exception as exc:
             raise ToolError(self.messages.msg("error", message=_short(exc))) from None
+        raise Refused(self.redirected_text(off_site))
 
     # -- reading -----------------------------------------------------------
     async def read_page(self, cap: int) -> str:

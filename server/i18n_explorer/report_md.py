@@ -103,11 +103,23 @@ def _browser(run: dict[str, Any]) -> str:
             f"{viewport['width']}×{viewport['height']}")
 
 
+def _site(run: dict[str, Any]) -> list[tuple[str, str]]:
+    """The origin the browser was locked to, and the base URL's own when they differ."""
+    effective, typed = run.get("effective_origin"), run.get("typed_origin")
+    if not effective:
+        return []
+    text = link(effective)
+    if typed and typed != effective:
+        text += f" (the base URL redirected there from {link(typed)})"
+    return [("Site", text)]
+
+
 def _metadata(run: dict[str, Any], count: int) -> list[str]:
     used, lim = run["budget_used"], run["limits"]
     exhausted = f" · limit reached: {LIMIT_NAMES.get(used['exhausted'], used['exhausted'])}" if used["exhausted"] else ""
     rows = [
         ("Target", link(run["base_url"])),
+        *_site(run),
         ("Status", STATUS_TEXT.get(run["status"], run["status"])),
         ("Started", _when(run["started_at"])),
         ("Finished", _when(run["finished_at"])),

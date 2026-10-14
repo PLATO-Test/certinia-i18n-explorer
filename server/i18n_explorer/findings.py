@@ -18,7 +18,7 @@ from typing import Any, Callable
 import jsonschema
 
 SCHEMA_FILE = Path(__file__).parent / "schema" / "findings.schema.json"
-SCHEMA_VERSION = "1.2.0"
+SCHEMA_VERSION = "1.3.0"
 SERVER_FIELDS = ("id", "evidence")
 AGENT_FIELDS = ("category", "severity", "locale", "fr_url", "en_url", "element", "fr_text", "en_text",
                 "suggested_fix", "description")

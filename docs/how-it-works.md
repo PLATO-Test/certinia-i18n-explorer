@@ -56,7 +56,7 @@ starts are short. The tools:
 
 | Tool | What it does |
 |---|---|
-| `start_run` | Parses the command's arguments, opens the browser at the base URL, and returns the budget. |
+| `start_run` | Parses the command's arguments, opens the browser at the base URL, sets the origin lock from the page it lands on, and returns the budget. |
 | `navigate`, `click`, `fill`, `select`, `press` | Drive the page. Elements are addressed by `data-testid`, or by ARIA role and accessible name. |
 | `read_page` | The visible page as an accessibility-style tree, including open dialogs. |
 | `screenshot` | The viewport or the full page, as evidence. |
@@ -71,8 +71,20 @@ The server, not the agent, enforces the rules:
 - **Budget.** It counts tool calls, screenshots and minutes. Every result ends with the
   budget used. From 90% of any limit the result also says to wrap up. At 100%, only
   `report_finding` and `finish` are accepted.
-- **Origin lock.** Only the base URL's origin can be opened. A link, redirect, form or new
-  tab that leads elsewhere is blocked, and the browser stays where it was.
+- **Origin lock.** `start_run` sets the lock from the URL the start page lands on after
+  redirects, not from the URL as typed: `https://canada.ca` that lands on
+  `https://www.canada.ca` locks the run to `https://www.canada.ca`. If the start page
+  redirects to another site entirely, the lock follows the landing page; if it fails to
+  load, the lock is the typed origin. `report.md` and `findings.json` record both origins.
+  A host and its `www.` form are the same site, with the same scheme and port; other
+  subdomains are not, and `localhost` and `127.0.0.1` are different hosts. Default ports
+  are ignored (`https://example.ca:443` is `https://example.ca`).
+  A `navigate` to another site is refused. A navigation started by script to another site
+  is answered with 204 No Content, and the browser stays where it was. When a navigation
+  that was allowed (`navigate`, `click`, `press`, or a new tab) redirects off the site, the
+  browser goes back to the page it was on, the URL is recorded as a blocked navigation, and
+  the agent is told that the page redirected off the site. The request to the other site
+  is still sent; the agent never works on that page.
 - **Validation.** A finding with invalid or missing fields is refused, with every error listed.
 - **Trajectory.** Every call, with its arguments, result, page URL and page language, is
   appended to `trajectory.jsonl`.

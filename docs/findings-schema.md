@@ -2,14 +2,15 @@
 
 `findings.json` in every run folder follows the JSON Schema
 [`server/i18n_explorer/schema/findings.schema.json`](../server/i18n_explorer/schema/findings.schema.json)
-(draft 2020-12, `$id` `urn:i18n-explorer:findings:1.2.0`).
+(draft 2020-12, `$id` `urn:i18n-explorer:findings:1.3.0`).
 
-**Current version: 1.2.0.** The version is in `run.schema_version`. It follows semantic
+**Current version: 1.3.0.** The version is in `run.schema_version`. It follows semantic
 versioning: a new optional field is a minor version; a removed, renamed or retyped field,
 or a new required one, is a major version. Changes are listed in the [changelog](../CHANGELOG.md).
 
 | Version | Plugin | Change |
 |---|---|---|
+| 1.3.0 | 0.5.2 | New optional `run` fields: `typed_origin`, `effective_origin`. Existing fields are unchanged. |
 | 1.2.0 | 0.5.0 | New optional `run` field: `browser`. Existing fields are unchanged. |
 | 1.1.0 | 0.3.0 | New optional `run` fields: `preset`, `effort_configured`, `observed`. Existing fields are unchanged. |
 | 1.0.0 | 0.1.0 | First version. |
@@ -24,13 +25,15 @@ or a new required one, is a major version. Changes are listed in the [changelog]
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schema_version` | `"1.2.0"` | Version of this schema. |
+| `schema_version` | `"1.3.0"` | Version of this schema. |
 | `run_id` | string | Also the run folder's name: `<YYYYMMDD-HHMMSS>-<host>[-<port>]`, local time. |
 | `plugin_version` | string | Version of the plugin that produced the run. |
 | `preset` | `default` or `quick` | Since 1.1.0. The preset the run was started with: `default` (`/i18n-explore`) or `quick` (`/i18n-explore-quick`). |
 | `model_configured` | string | The model set in the explorer agent's configuration. |
 | `effort_configured` | enum | Since 1.1.0. The effort level set in the explorer agent's configuration: `low`, `medium`, `high`, `xhigh` or `max`. |
 | `base_url` | string | The URL the run started from. |
+| `typed_origin` | string | Since 1.3.0. Optional in the schema; the server always writes it. The base URL's origin as typed: `scheme://host[:port]`, for example `https://canada.ca`. |
+| `effective_origin` | string | Since 1.3.0. Optional in the schema; the server always writes it. The origin the run was locked to: that of the page the start page landed on after redirects, for example `https://www.canada.ca`. The typed origin if the start page failed to load. `report.md` shows it, and the typed origin when they differ. |
 | `started_at` | date-time | When `start_run` was called, with the UTC offset. |
 | `finished_at` | date-time or null | When `finish` was called; null if it was not called (yet). |
 | `duration_s` | number | Seconds from start to finish, or to the last write. |

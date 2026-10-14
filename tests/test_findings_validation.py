@@ -134,7 +134,7 @@ def test_an_invalid_browser_is_rejected(change):
         validate_document(_document_with(dict(BROWSER, **change)), load_schema())
 
 
-def test_the_schema_version_is_1_2_0():
+def test_the_schema_version_is_1_3_0():
     document = _document_with(None)
-    assert document["run"]["schema_version"] == "1.2.0"
-    assert load_schema()["$id"] == "urn:i18n-explorer:findings:1.2.0"
+    assert document["run"]["schema_version"] == "1.3.0"
+    assert load_schema()["$id"] == "urn:i18n-explorer:findings:1.3.0"

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:i18n-explorer:findings:1.2.0",
+  "$id": "urn:i18n-explorer:findings:1.3.0",
   "title": "i18n-explorer findings",
   "description": "The findings.json file written by one i18n-explorer run: run metadata and the localization problems the agent reported.",
   "type": "object",
@@ -33,7 +33,7 @@
         "finish_summary"
       ],
       "properties": {
-        "schema_version": { "const": "1.2.0" },
+        "schema_version": { "const": "1.3.0" },
         "run_id": {
           "type": "string",
           "minLength": 1,
@@ -54,6 +54,16 @@
           "description": "Added in 1.1.0. The effort level set in the explorer agent's configuration."
         },
         "base_url": { "type": "string", "pattern": "^https?://" },
+        "typed_origin": {
+          "type": "string",
+          "pattern": "^https?://",
+          "description": "Added in 1.3.0. The base URL's own origin: scheme, host and port (the default port left out)."
+        },
+        "effective_origin": {
+          "type": "string",
+          "pattern": "^https?://",
+          "description": "Added in 1.3.0. The origin the browser was locked to: that of the page the base URL landed on after redirects, or typed_origin if it did not open. The host's www twin (www.example.ca for example.ca, and the reverse) is allowed too."
+        },
         "started_at": { "type": "string", "format": "date-time" },
         "finished_at": {
           "type": ["string", "null"],

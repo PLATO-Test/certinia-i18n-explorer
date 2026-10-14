@@ -132,3 +132,11 @@ def test_values_that_were_not_observed():
     text = render({"run": dict(DOCUMENT["run"], observed=observed), "findings": []}, coverage.build([]))
     assert "| Effort | configured: high · used: not observed |" in text
     assert "| Agent | i18n-explorer:explorer |" in text
+
+
+def test_the_site_row_shows_the_effective_origin_and_the_typed_one_when_it_differs():
+    assert "| Site | <https://www.site.example> (the base URL redirected there from <https://site.example>) |" in report()
+    same = {**DOCUMENT, "run": {**DOCUMENT["run"], "effective_origin": "https://site.example"}}
+    assert "| Site | <https://site.example> |" in render(same, coverage.build(EVENTS))
+    older = {**DOCUMENT, "run": {k: v for k, v in DOCUMENT["run"].items() if not k.endswith("_origin")}}
+    assert "| Site |" not in render(older, coverage.build(EVENTS))

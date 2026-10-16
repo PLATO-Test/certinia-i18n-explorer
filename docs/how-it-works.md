@@ -4,16 +4,20 @@ The plugin has three parts. The logic lives in the MCP server; the agent and the
 command stay thin.
 
 ```text
-/i18n-explore <url> [options]        skill: skills/i18n-explore/SKILL.md
-/i18n-explore-quick <url> [options]  skill: skills/i18n-explore-quick/SKILL.md
+/i18n-explore <url> [options]              skill: skills/i18n-explore/SKILL.md
+/i18n-explore-quick <url> [options]        skill: skills/i18n-explore-quick/SKILL.md
+/i18n-explore-opus-low <url> [options]     skill: skills/i18n-explore-opus-low/SKILL.md
+/i18n-explore-opus-medium <url> [options]  skill: skills/i18n-explore-opus-medium/SKILL.md
         │  runs in a separate context (fork)
         ▼
-explorer agent                       agents/explorer.md: claude-sonnet-5-5, effort high
-                                     agents/explorer-quick.md: same, effort medium
-        │  tool calls                tools: this plugin's MCP tools only
+explorer agent                             agents/explorer.md: claude-sonnet-5-5, effort high
+                                           agents/explorer-quick.md: same, effort medium
+                                           agents/explorer-opus-low.md: claude-opus-5-5, effort low
+                                           agents/explorer-opus-medium.md: claude-opus-5-5, effort medium
+        │  tool calls                      tools: this plugin's MCP tools only
         ▼
-MCP server "explorer"                server/i18n_explorer/, Python, started by uv
-        │                            (budget, origin lock, validation, trajectory, outputs)
+MCP server "explorer"                      server/i18n_explorer/, Python, started by uv
+        │                                  (budget, origin lock, validation, trajectory, outputs)
         ▼
 Chromium (Playwright), headless or headed  ──►  the website
 ```
@@ -26,7 +30,10 @@ message: the run status, the number of findings by severity, and the path to `re
 
 `/i18n-explore-quick` is the same skill for the quick preset. It runs the `explorer-quick`
 agent and passes `--preset quick` to `start_run` in front of your arguments, so the run's
-outputs record the preset.
+outputs record the preset. `/i18n-explore-opus-low` and `/i18n-explore-opus-medium` do the
+same for the two Opus presets, with the `explorer-opus-low` and `explorer-opus-medium`
+agents. The server's preset table (`server/i18n_explorer/options.py`) lists each preset's
+agent, model and effort level.
 
 ## 2. The agent
 
@@ -39,8 +46,9 @@ and with plausible input. It reports each problem once, as soon as it has confir
 The agent can use only the plugin's tools. It has no access to files, the shell or the web
 outside the browser.
 
-The two agents, `explorer` and `explorer-quick`, have the same instructions and the same
-tools; only the effort level differs. A test fails if their instructions drift apart.
+The four agents, `explorer`, `explorer-quick`, `explorer-opus-low` and
+`explorer-opus-medium`, have the same instructions, the same tools and the same turn limit;
+only the model and the effort level differ. A test fails if they drift apart.
 
 ## 3. The MCP server
 

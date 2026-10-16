@@ -2,14 +2,15 @@
 
 `findings.json` in every run folder follows the JSON Schema
 [`server/i18n_explorer/schema/findings.schema.json`](../server/i18n_explorer/schema/findings.schema.json)
-(draft 2020-12, `$id` `urn:i18n-explorer:findings:1.3.0`).
+(draft 2020-12, `$id` `urn:i18n-explorer:findings:1.4.0`).
 
-**Current version: 1.3.0.** The version is in `run.schema_version`. It follows semantic
+**Current version: 1.4.0.** The version is in `run.schema_version`. It follows semantic
 versioning: a new optional field is a minor version; a removed, renamed or retyped field,
 or a new required one, is a major version. Changes are listed in the [changelog](../CHANGELOG.md).
 
 | Version | Plugin | Change |
 |---|---|---|
+| 1.4.0 | 0.6.0 | `run.preset` accepts two more values: `opus-low`, `opus-medium`. Existing documents stay valid. |
 | 1.3.0 | 0.5.2 | New optional `run` fields: `typed_origin`, `effective_origin`. Existing fields are unchanged. |
 | 1.2.0 | 0.5.0 | New optional `run` field: `browser`. Existing fields are unchanged. |
 | 1.1.0 | 0.3.0 | New optional `run` fields: `preset`, `effort_configured`, `observed`. Existing fields are unchanged. |
@@ -25,10 +26,10 @@ or a new required one, is a major version. Changes are listed in the [changelog]
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schema_version` | `"1.3.0"` | Version of this schema. |
+| `schema_version` | `"1.4.0"` | Version of this schema. |
 | `run_id` | string | Also the run folder's name: `<YYYYMMDD-HHMMSS>-<host>[-<port>]`, local time. |
 | `plugin_version` | string | Version of the plugin that produced the run. |
-| `preset` | `default` or `quick` | Since 1.1.0. The preset the run was started with: `default` (`/i18n-explore`) or `quick` (`/i18n-explore-quick`). |
+| `preset` | `default`, `quick`, `opus-low` or `opus-medium` | Since 1.1.0; `opus-low` and `opus-medium` since 1.4.0. The preset the run was started with: `default` (`/i18n-explore`), `quick` (`/i18n-explore-quick`), `opus-low` (`/i18n-explore-opus-low`) or `opus-medium` (`/i18n-explore-opus-medium`). |
 | `model_configured` | string | The model set in the explorer agent's configuration. |
 | `effort_configured` | enum | Since 1.1.0. The effort level set in the explorer agent's configuration: `low`, `medium`, `high`, `xhigh` or `max`. |
 | `base_url` | string | The URL the run started from. |
@@ -58,7 +59,7 @@ the agent's last response when the hook runs, so the counts can be one short.
 |---|---|---|
 | `source` | `"subagent_stop_hook"` | How the values were recorded. |
 | `recorded_at` | date-time | When they were recorded. |
-| `agent_type` | string or null | The agent that ran: `i18n-explorer:explorer` (default) or `i18n-explorer:explorer-quick` (quick). |
+| `agent_type` | string or null | The agent that ran: `i18n-explorer:explorer` (default), `i18n-explorer:explorer-quick` (quick), `i18n-explorer:explorer-opus-low` (opus-low) or `i18n-explorer:explorer-opus-medium` (opus-medium). |
 | `models` | object or null | API responses per model, from the transcript, for example `{"claude-sonnet-5-5": 22}`. More than one model means Claude Code switched models during the run, for example after a safety fallback. |
 | `effort_levels` | object or null | API responses per effort level, from the transcript, for example `{"high": 22}`. |
 | `effort_at_stop` | enum or null | The agent's effort level when it stopped, from the hook input. |

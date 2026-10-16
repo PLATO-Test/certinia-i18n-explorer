@@ -12,3 +12,6 @@ i18n-explorer-runs/
 
 # Local Claude Code settings (per developer)
 .claude/settings.local.json
+
+# IDE
+.idea/

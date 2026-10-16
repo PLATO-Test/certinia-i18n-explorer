@@ -73,7 +73,8 @@ It reports each problem as soon as it confirms it. The run happens in a separate
 context; your session receives only the final summary and the path to `report.md`.
 
 `/i18n-explore-quick` takes the same arguments and runs a cheaper, faster check that
-finds fewer problems; see [Presets](#presets).
+finds fewer problems. `/i18n-explore-opus-low` and `/i18n-explore-opus-medium` run on
+Claude Opus; see [Presets](#presets).
 
 The first time, Claude Code asks you to approve the plugin's tools. To skip the prompts,
 add this rule to `permissions.allow` in your settings:
@@ -93,6 +94,8 @@ claude -p "/i18n-explore https://www.example.ca" --allowedTools mcp__plugin_i18n
 ```text
 /i18n-explore <base-url> [--max-tool-calls N] [--max-screenshots N] [--max-minutes N] [--output-dir DIR] [--headed] [--viewport WIDTHxHEIGHT]
 /i18n-explore-quick <base-url> [same options]
+/i18n-explore-opus-low <base-url> [same options]
+/i18n-explore-opus-medium <base-url> [same options]
 ```
 
 | Option | Default | Meaning |
@@ -109,33 +112,42 @@ every tool result tells the agent to wrap up. At 100%, only reporting findings a
 are accepted, so confirmed findings are not lost.
 
 The model and the effort level are fixed per [preset](#presets), in the agents
-(`agents/explorer.md`, `agents/explorer-quick.md`). They are not options. Results depend
+(`agents/explorer.md`, `agents/explorer-quick.md`, `agents/explorer-opus-low.md`,
+`agents/explorer-opus-medium.md`). They are not options. Results depend
 on the model version: the same site explored with another model, or another effort level,
 gives different findings. After changing the model or the effort level, run the plugin
 again on a site whose problems you already know and compare the reports.
 
 ## Presets
 
-| | Default | Quick |
-|---|---|---|
-| Command | `/i18n-explore` | `/i18n-explore-quick` |
-| Model | `claude-sonnet-5-5` | `claude-sonnet-5-5` |
-| Effort level | `high` | `medium` |
-| Known problems found on the sample site | 18 to 19 of 21 | 14 to 16 of 21 |
-| Cost per run | about $0.33 | about $0.16 |
-| Duration per run | about 2.3 minutes | about 1.2 minutes |
+| | Default | Quick | Opus low | Opus medium |
+|---|---|---|---|---|
+| Command | `/i18n-explore` | `/i18n-explore-quick` | `/i18n-explore-opus-low` | `/i18n-explore-opus-medium` |
+| Model | `claude-sonnet-5-5` | `claude-sonnet-5-5` | `claude-opus-5-5` | `claude-opus-5-5` |
+| Effort level | `high` | `medium` | `low` | `medium` |
+| Known problems found on the sample site | 18 to 19 of 21 | 14 to 16 of 21 | 21 of 21 | 21 of 21 |
+| Cost per run | about $0.33 | about $0.16 | about $0.62 | about $0.75 |
+| Duration per run | about 2.3 minutes | about 1.2 minutes | about 3 to 4 minutes | about 3 to 4 minutes |
 
-Use the default preset for a full check, and the quick preset for a fast first look. Both
-presets have the same instructions and take the same arguments; only the effort level
-differs. A quick run's `report.md` says that it used the quick preset.
+Use the default preset for a full check, and the quick preset for a fast first look. The
+Opus presets found more of the known problems, but Opus uses a subscription's usage
+limits faster and takes longer. All presets have the same instructions and take the same
+arguments; only the model and the effort level differ. The `report.md` of a quick or an
+Opus run says which preset it used.
 
 The numbers come from three runs of each preset on one small sample site (five pages per
-language, 21 known problems), on 8 October 2026, with plugin 0.5.0 (headless, 1920×1080).
-No run reported a problem that is not on the site. Every run missed the same two problems:
-a button whose French label is cut off, and a wrong `<html lang>` on one page; the
-remaining differences between runs are run-to-run variation. They may change with model
-updates, and another site will give different numbers. Cost is at API list price; on a Claude
-subscription nothing is billed per run, and the figure only shows relative usage.
+language, 21 known problems), headless, 1920×1080: default and quick on 8 October 2026
+with plugin 0.5.0, Opus low on 15 October 2026 with plugin 0.5.3 and the same
+instructions, and Opus medium on 16 October 2026 with plugin 0.6.0. The Opus durations are
+given as one range: the two presets were measured on different days, with different plugin
+and Claude Code versions, so their times are not comparable. No run on the sample site
+reported a problem that is not on it, and an Opus low and an Opus medium run on a build of
+the site without the known problems reported no problem that is not on that build. Every
+default and quick run missed the same two problems: a button whose French label is cut
+off, and a wrong `<html lang>` on one page; the Opus runs found both. The remaining
+differences between runs are run-to-run variation. The numbers may change with model
+updates, and another site will give different numbers. Cost is at API list price; on a
+Claude subscription nothing is billed per run, and the figure only shows relative usage.
 
 ## Output
 
@@ -195,7 +207,7 @@ An example run is in [examples/sample-report](examples/sample-report/report.md).
 | `navigate` answers "refused: … is not on …" | The page is on another origin than the one the start page landed on (shown in `report.md`). Start the run from a base URL on the site you want to test. |
 | The report's status is `incomplete` | The agent stopped before calling `finish`, for example because of a rate limit or an interruption. The findings recorded so far are in the report. |
 | `report.md` shows the model or effort level as "used: not observed" | The plugin's `SubagentStop` hook did not run (hooks turned off with `disableAllHooks`, the run was interrupted, or a Claude Code version without `mcp_tool` hooks), or the agent's transcript could not be read. The configured values are still recorded. |
-| `report.md` shows an agent that "does not match" the preset | The `--preset` option was given to the other command. It is set by `/i18n-explore-quick`; do not pass it yourself. |
+| `report.md` shows an agent that "does not match" the preset | The `--preset` option was given to another command. It is set by `/i18n-explore-quick`, `/i18n-explore-opus-low` and `/i18n-explore-opus-medium`; do not pass it yourself. |
 | The agent uses tools other than the plugin's | Your settings add tools to every agent (for example the `advisorModel` setting). Turn them off for the run, for example `claude -p … --settings '{"advisorModel": ""}'`. |
 
 ## Development

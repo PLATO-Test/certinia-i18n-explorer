@@ -120,7 +120,9 @@ Add `--headed` to watch the agent in a browser window, for example
 The agent explores the site in both languages, which takes a few minutes (25 at most),
 and then shows a summary with the path to the report:
 `i18n-explorer-runs\<date>-<time>-<host>\report.md`.
-`/i18n-explore-quick` is faster and finds fewer problems; see [Presets](../README.md#presets).
+`/i18n-explore-quick` is faster and finds fewer problems. `/i18n-explore-opus-low` and
+`/i18n-explore-opus-medium` run on Claude Opus, which uses a subscription's usage limits
+faster and takes longer; see [Presets](../README.md#presets).
 
 The findings come from an AI model and can be wrong. Have someone who reads both English
 and Canadian French review each one before acting on it. The report is described in

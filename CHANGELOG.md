@@ -4,6 +4,31 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-10-16
+
+### Added
+
+- Two Opus presets: `/i18n-explore-opus-low` and `/i18n-explore-opus-medium` take the same
+  arguments as `/i18n-explore` and run the `explorer-opus-low` and `explorer-opus-medium`
+  agents, the same agent on `claude-opus-5-5` at effort `low` and `medium`. The default and
+  quick presets are unchanged. A test fails unless all four agents have the same
+  instructions, tools and turn limit; only the name, description, model and effort level
+  may differ.
+- The `report.md` of an Opus run says that it used an Opus preset, which uses a
+  subscription's usage limits faster and takes longer. The quick notice is unchanged, and an
+  agent that does not match the preset is flagged for every preset.
+- The README's preset table has all four presets. The Opus low figures come from three runs
+  on the sample site with plugin 0.5.3 and the same instructions, the Opus medium figures
+  from three runs with 0.6.0: both found 21 of 21 known problems in every run, at about
+  $0.62 and $0.75 per run, with no false positives on the clean build.
+
+### Changed
+
+- Findings schema 1.4.0: `run.preset` also accepts `opus-low` and `opus-medium`. Existing
+  documents stay valid.
+- The `SubagentStop` hook also records the Opus agents.
+- `examples/sample-report` is replaced with a default-preset run of 0.6.0 on the sample site.
+
 ## [0.5.3] - 2026-10-14
 
 ### Fixed

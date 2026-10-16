@@ -15,7 +15,11 @@ from i18n_explorer.server import RECORD_AGENT, RECORD_SCHEMA, Explorer
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "mcp__plugin_i18n-explorer_explorer__"
 SKILLS = {"default": ROOT / "skills" / "i18n-explore" / "SKILL.md",
-          "quick": ROOT / "skills" / "i18n-explore-quick" / "SKILL.md"}
+          "quick": ROOT / "skills" / "i18n-explore-quick" / "SKILL.md",
+          "opus-low": ROOT / "skills" / "i18n-explore-opus-low" / "SKILL.md",
+          "opus-medium": ROOT / "skills" / "i18n-explore-opus-medium" / "SKILL.md"}
+# the only frontmatter keys in which the agents of the presets may differ
+PER_PRESET = ("name", "description", "model", "effort")
 
 
 def frontmatter(path: Path) -> dict[str, str]:
@@ -39,7 +43,9 @@ def test_agent_tools_are_exactly_the_server_tools():
 
 def test_presets_are_fixed():
     assert PRESETS == {"default": Preset("explorer", "claude-sonnet-5-5", "high"),
-                       "quick": Preset("explorer-quick", "claude-sonnet-5-5", "medium")}
+                       "quick": Preset("explorer-quick", "claude-sonnet-5-5", "medium"),
+                       "opus-low": Preset("explorer-opus-low", "claude-opus-5-5", "low"),
+                       "opus-medium": Preset("explorer-opus-medium", "claude-opus-5-5", "medium")}
 
 
 def test_agents_match_their_presets():
@@ -48,12 +54,16 @@ def test_agents_match_their_presets():
         assert (agent["name"], agent["model"], agent["effort"]) == (preset.agent, preset.model, preset.effort)
 
 
-def test_the_quick_agent_is_the_default_agent_with_another_effort():
-    default, quick = agent_file(PRESETS["default"]), agent_file(PRESETS["quick"])
-    assert body(quick) == body(default)
-    same = lambda fm: {k: v for k, v in fm.items() if k not in ("name", "description", "effort")}  # noqa: E731
-    assert set(frontmatter(quick)) == set(frontmatter(default))
-    assert same(frontmatter(quick)) == same(frontmatter(default))
+def test_every_preset_agent_is_the_default_agent_with_another_model_or_effort():
+    default = agent_file(PRESETS["default"])
+    same = lambda fm: {k: v for k, v in fm.items() if k not in PER_PRESET}  # noqa: E731
+    assert {"tools", "maxTurns"} <= set(same(frontmatter(default)))
+    for name, preset in PRESETS.items():
+        agent = agent_file(preset)
+        assert body(agent) == body(default), name
+        assert set(frontmatter(agent)) == set(frontmatter(default)), name
+        assert same(frontmatter(agent)) == same(frontmatter(default)), name
+    assert len({agent_file(p) for p in PRESETS.values()}) == len(PRESETS)
 
 
 def test_skills_fork_into_their_preset_agents():
@@ -63,8 +73,10 @@ def test_skills_fork_into_their_preset_agents():
         assert skill["agent"] == f"i18n-explorer:{PRESETS[name].agent}"
         assert skill["disable-model-invocation"] == "true"
         assert skill["argument-hint"] == frontmatter(SKILLS["default"])["argument-hint"]
+    assert set(SKILLS) == set(PRESETS)
     assert body(SKILLS["default"]) == "Arguments for start_run: $ARGUMENTS\n"
-    assert body(SKILLS["quick"]) == "Arguments for start_run: --preset quick $ARGUMENTS\n"
+    for name in set(PRESETS) - {"default"}:
+        assert body(SKILLS[name]) == f"Arguments for start_run: --preset {name} $ARGUMENTS\n"
 
 
 def test_versions_agree():
@@ -85,7 +97,8 @@ def test_subagent_stop_hook_records_the_agent():
     (entry,) = hooks["SubagentStop"]
     for preset in PRESETS.values():
         assert re.search(entry["matcher"], f"i18n-explorer:{preset.agent}")
-    for other in ("", "Explore", "i18n-explorer:other", "i18n-explorer:explorer-quick-2"):
+    for other in ("", "Explore", "i18n-explorer:other", "i18n-explorer:explorer-quick-2",
+                  "i18n-explorer:explorer-opus", "i18n-explorer:explorer-opus-high", "i18n-explorer:explorer-opus-low-2"):
         assert not re.search(entry["matcher"], other)
     (hook,) = entry["hooks"]
     (server,) = json.loads((ROOT / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]

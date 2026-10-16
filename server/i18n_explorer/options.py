@@ -1,8 +1,9 @@
 """Parse the /i18n-explore argument string, and the presets the skills select.
 
 The agent passes the user's arguments to start_run verbatim; they are parsed here,
-deterministically, never by the model. /i18n-explore-quick adds `--preset quick` in
-front of them; the option is not documented for users.
+deterministically, never by the model. /i18n-explore-quick, /i18n-explore-opus-low and
+/i18n-explore-opus-medium add `--preset <name>` in front of them; the option is not
+documented for users.
 """
 
 import re
@@ -13,7 +14,7 @@ from urllib.parse import urlsplit
 from .budget import Limits
 
 DEFAULT_OUTPUT_DIR = "i18n-explorer-runs"
-USAGE = ("/i18n-explore[-quick] <base-url> [--max-tool-calls N] [--max-screenshots N] "
+USAGE = ("/i18n-explore[-quick|-opus-low|-opus-medium] <base-url> [--max-tool-calls N] [--max-screenshots N] "
          "[--max-minutes N] [--output-dir DIR] [--headed] [--viewport WIDTHxHEIGHT]")
 FLAGS = ("--max-tool-calls", "--max-screenshots", "--max-minutes", "--output-dir", "--headed", "--viewport")
 BOOLEAN_FLAGS = ("--headed",)
@@ -34,6 +35,8 @@ class Preset:
 PRESETS = {
     "default": Preset(agent="explorer", model="claude-sonnet-5-5", effort="high"),
     "quick": Preset(agent="explorer-quick", model="claude-sonnet-5-5", effort="medium"),
+    "opus-low": Preset(agent="explorer-opus-low", model="claude-opus-5-5", effort="low"),
+    "opus-medium": Preset(agent="explorer-opus-medium", model="claude-opus-5-5", effort="medium"),
 }
 DEFAULT_PRESET = "default"
 

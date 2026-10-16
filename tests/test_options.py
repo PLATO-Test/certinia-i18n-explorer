@@ -17,6 +17,11 @@ def test_the_quick_skill_selects_its_preset():
     assert parse("https://site.example --preset=default").preset == "default"
 
 
+@pytest.mark.parametrize("preset", ["quick", "opus-low", "opus-medium"])
+def test_each_preset_skill_selects_its_preset(preset):
+    assert parse(f"--preset {preset} https://site.example").preset == preset
+
+
 def test_all_options_in_both_spellings():
     opts = parse("http://localhost:8000/fr/ --max-tool-calls 50 --max-screenshots=5 "
                  "--max-minutes 2.5 --output-dir 'my runs'")
@@ -88,7 +93,7 @@ def test_headed_does_not_consume_the_url():
     ("https://site.example --viewport 1366x2161", "between 320x240 and 3840x2160"),
     ("https://site.example --viewport", "--viewport needs a value"),
     ("https://site.example 'unclosed", "cannot parse"),
-    ("https://site.example --preset fast", "unknown preset 'fast'; presets: default, quick"),
+    ("https://site.example --preset fast", "unknown preset 'fast'; presets: default, quick, opus-low, opus-medium"),
     ("--preset quick https://site.example --preset quick", "--preset is given more than once"),
 ])
 def test_invalid_arguments(arguments, message):

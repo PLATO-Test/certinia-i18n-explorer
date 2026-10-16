@@ -15,7 +15,7 @@
     ],
     "SubagentStop": [
       {
-        "matcher": "^i18n-explorer:explorer(-quick)?$",
+        "matcher": "^i18n-explorer:explorer(-quick|-opus-low|-opus-medium)?$",
         "hooks": [
           {
             "type": "mcp_tool",

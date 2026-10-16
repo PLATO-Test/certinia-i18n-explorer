@@ -24,6 +24,9 @@ REVIEW_NOTE = ("> **Review required.** These findings were produced by an AI age
                "Canadian French must review each one before acting on it.")
 QUICK_NOTE = ("> **Quick preset.** This run used the quick preset: cheaper and faster, but it finds "
               "fewer problems. For a full check, use `/i18n-explore` (the default preset).")
+OPUS_NOTE = ("> **Opus preset.** This run used the {preset} preset, on Claude Opus: it uses a "
+             "subscription's usage limits faster and takes longer.")
+PRESET_NOTES = {"quick": QUICK_NOTE, "opus-low": OPUS_NOTE, "opus-medium": OPUS_NOTE}
 NOT_OBSERVED = "not observed"
 
 
@@ -198,8 +201,8 @@ def _coverage(coverage: dict[str, Any]) -> list[str]:
 def render(document: dict[str, Any], coverage: dict[str, Any]) -> str:
     run, findings = document["run"], document["findings"]
     lines = [f"# i18n-explorer report: {run['base_url']}", "", REVIEW_NOTE, ""]
-    if run.get("preset") == "quick":
-        lines += [QUICK_NOTE, ""]
+    if run.get("preset") in PRESET_NOTES:
+        lines += [PRESET_NOTES[run["preset"]].format(preset=run["preset"]), ""]
     lines += ["## Run", "", *_metadata(run, len(findings))]
     if run.get("finish_summary"):
         lines += ["", "**Agent's summary:** " + run["finish_summary"].strip()]

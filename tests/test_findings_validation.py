@@ -5,6 +5,7 @@ import jsonschema
 import pytest
 
 from i18n_explorer.findings import AGENT_FIELDS, FindingStore, load_schema, normalize_element, validate_document
+from i18n_explorer.options import PRESETS
 from i18n_explorer.texts import load_texts
 
 VALID = {
@@ -94,6 +95,16 @@ def test_the_fixture_document_is_valid():
     validate_document(document, load_schema())
 
 
+def test_every_preset_is_a_valid_preset():
+    document = json.loads((Path(__file__).parent / "fixtures" / "findings.json").read_text(encoding="utf-8"))
+    for preset in PRESETS:
+        document["run"]["preset"] = preset
+        validate_document(document, load_schema())
+    document["run"]["preset"] = "opus-high"
+    with pytest.raises(jsonschema.ValidationError):
+        validate_document(document, load_schema())
+
+
 BROWSER = {
     "name": "chromium",
     "version": "141.0.7390.37",
@@ -134,7 +145,7 @@ def test_an_invalid_browser_is_rejected(change):
         validate_document(_document_with(dict(BROWSER, **change)), load_schema())
 
 
-def test_the_schema_version_is_1_3_0():
+def test_the_schema_version_is_1_4_0():
     document = _document_with(None)
-    assert document["run"]["schema_version"] == "1.3.0"
-    assert load_schema()["$id"] == "urn:i18n-explorer:findings:1.3.0"
+    assert document["run"]["schema_version"] == "1.4.0"
+    assert load_schema()["$id"] == "urn:i18n-explorer:findings:1.4.0"

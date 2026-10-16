@@ -1,7 +1,10 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from i18n_explorer import coverage
+from i18n_explorer.options import PRESETS
 from i18n_explorer.report_md import code, render
 
 DOCUMENT = json.loads((Path(__file__).parent / "fixtures" / "findings.json").read_text(encoding="utf-8"))
@@ -100,13 +103,35 @@ def test_quick_preset_notice():
     assert "| Agent | i18n-explorer:explorer-quick |" in text
     assert "$" not in text
     assert "Quick preset" not in report()
+    assert "Opus preset" not in text
 
 
-def test_an_agent_that_does_not_match_the_preset_is_flagged():
-    run = dict(DOCUMENT["run"], preset="quick")
+@pytest.mark.parametrize("preset", ["opus-low", "opus-medium"])
+def test_opus_preset_notice(preset):
+    run = dict(DOCUMENT["run"], preset=preset, model_configured="claude-opus-5-5",
+               effort_configured=PRESETS[preset].effort,
+               observed=dict(DOCUMENT["run"]["observed"], agent_type=f"i18n-explorer:{PRESETS[preset].agent}"))
     text = render({"run": run, "findings": []}, coverage.build([]))
-    assert ("| Agent | i18n-explorer:explorer (does not match the quick preset, "
-            "which runs i18n-explorer:explorer-quick) |") in text
+    assert (f"> **Opus preset.** This run used the {preset} preset, on Claude Opus: it uses a "
+            "subscription's usage limits faster and takes longer.") in text
+    assert text.index("Opus preset.") < text.index("## Run")
+    assert f"| Agent | i18n-explorer:explorer-{preset} |" in text
+    assert "Quick preset" not in text
+    assert "$" not in text
+    assert "Opus preset" not in report()
+
+
+@pytest.mark.parametrize("preset", list(PRESETS))
+def test_an_agent_that_does_not_match_the_preset_is_flagged(preset):
+    expected = f"i18n-explorer:{PRESETS[preset].agent}"
+    for name, other in PRESETS.items():
+        agent = f"i18n-explorer:{other.agent}"
+        run = dict(DOCUMENT["run"], preset=preset, observed=dict(DOCUMENT["run"]["observed"], agent_type=agent))
+        text = render({"run": run, "findings": []}, coverage.build([]))
+        if name == preset:
+            assert f"| Agent | {agent} |" in text
+        else:
+            assert f"| Agent | {agent} (does not match the {preset} preset, which runs {expected}) |" in text
 
 
 def test_browser_row_without_a_browser():

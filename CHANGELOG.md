@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.1] - 2026-10-16
+
+Documentation only; no change to the plugin's behaviour.
+
+### Changed
+
+- The README's preset figures are measured again, all four presets on the same day with
+  plugin 0.6.0: three runs of each on the sample site plus one on its bug-free version.
+  Known problems found: default 18 to 19 of 21, quick 15 to 17, Opus low 20 in every run,
+  Opus medium 21 in every run. Cost per run about $0.29, $0.17, $0.55 and $0.76; duration
+  about 2, 1.5, 2.5 and 3.5 minutes. The Opus presets reported no false positives; the
+  Sonnet presets occasionally flag an ISO date on a French page, which is valid in Canadian
+  French.
+
+### Fixed
+
+- The README's Output section now gives the findings schema version as 1.4.0, the version
+  0.6.0 writes; it still said 1.3.0.
+
 ## [0.6.0] - 2026-10-16
 
 ### Added
@@ -17,10 +36,7 @@ All notable changes to this project are documented here. The format follows
 - The `report.md` of an Opus run says that it used an Opus preset, which uses a
   subscription's usage limits faster and takes longer. The quick notice is unchanged, and an
   agent that does not match the preset is flagged for every preset.
-- The README's preset table has all four presets. The Opus low figures come from three runs
-  on the sample site with plugin 0.5.3 and the same instructions, the Opus medium figures
-  from three runs with 0.6.0: both found 21 of 21 known problems in every run, at about
-  $0.62 and $0.75 per run, with no false positives on the clean build.
+- The README's preset table has all four presets. Its figures were measured again in 0.6.1.
 
 ### Changed
 

@@ -125,9 +125,9 @@ again on a site whose problems you already know and compare the reports.
 | Command | `/i18n-explore` | `/i18n-explore-quick` | `/i18n-explore-opus-low` | `/i18n-explore-opus-medium` |
 | Model | `claude-sonnet-5-5` | `claude-sonnet-5-5` | `claude-opus-5-5` | `claude-opus-5-5` |
 | Effort level | `high` | `medium` | `low` | `medium` |
-| Known problems found on the sample site | 18 to 19 of 21 | 14 to 16 of 21 | 21 of 21 | 21 of 21 |
-| Cost per run | about $0.33 | about $0.16 | about $0.62 | about $0.75 |
-| Duration per run | about 2.3 minutes | about 1.2 minutes | about 3 to 4 minutes | about 3 to 4 minutes |
+| Known problems found on the sample site | 18 to 19 of 21 | 15 to 17 of 21 | 20 of 21 in every run | 21 of 21 in every run |
+| Cost per run | about $0.29 | about $0.17 | about $0.55 | about $0.76 |
+| Duration per run | about 2 minutes | about 1.5 minutes | about 2.5 minutes | about 3.5 minutes |
 
 Use the default preset for a full check, and the quick preset for a fast first look. The
 Opus presets found more of the known problems, but Opus uses a subscription's usage
@@ -135,19 +135,16 @@ limits faster and takes longer. All presets have the same instructions and take 
 arguments; only the model and the effort level differ. The `report.md` of a quick or an
 Opus run says which preset it used.
 
-The numbers come from three runs of each preset on one small sample site (five pages per
-language, 21 known problems), headless, 1920×1080: default and quick on 8 October 2026
-with plugin 0.5.0, Opus low on 15 October 2026 with plugin 0.5.3 and the same
-instructions, and Opus medium on 16 October 2026 with plugin 0.6.0. The Opus durations are
-given as one range: the two presets were measured on different days, with different plugin
-and Claude Code versions, so their times are not comparable. No run on the sample site
-reported a problem that is not on it, and an Opus low and an Opus medium run on a build of
-the site without the known problems reported no problem that is not on that build. Every
-default and quick run missed the same two problems: a button whose French label is cut
-off, and a wrong `<html lang>` on one page; the Opus runs found both. The remaining
-differences between runs are run-to-run variation. The numbers may change with model
-updates, and another site will give different numbers. Cost is at API list price; on a
-Claude subscription nothing is billed per run, and the figure only shows relative usage.
+All four presets were measured on the same day, 16 October 2026, with plugin 0.6.0: three
+runs of each preset on one small sample site (five pages per language, 21 known problems)
+plus one run on its bug-free version, headless, 1920×1080. The Opus low and Opus medium
+runs reported no false positives. The Sonnet presets (default and quick) occasionally flag
+an ISO date (YYYY-MM-DD) on a French page, which is valid in Canadian French. Every default
+and quick run missed the same two problems: a button whose French label is cut off, and a
+wrong `<html lang>` on one page. Every Opus medium run found both; Opus low found the button
+in two of its three runs and the `<html lang>` in one. The numbers may change with model
+updates, and another site will give different numbers. Cost is at API list price; nothing
+is billed per run on a Claude subscription, and the figure only shows relative usage.
 
 ## Output
 
@@ -156,7 +153,7 @@ Each run writes a folder `<output-dir>/<YYYYMMDD-HHMMSS>-<host>[-<port>]/`:
 | File | Content |
 |---|---|
 | `report.md` | Run metadata (plugin version, preset, model and effort level as configured and as used, browser, target and the origin the run was locked to, date, budget used, duration), a summary table by category and severity, one section per finding (EN and FR URLs, element, EN and FR text, what is wrong, suggested fix, links to evidence), and coverage per language. |
-| `findings.json` | The same findings as data, in the [findings schema](docs/findings-schema.md) (version 1.3.0). |
+| `findings.json` | The same findings as data, in the [findings schema](docs/findings-schema.md) (version 1.4.0). |
 | `trajectory.jsonl` | One line per tool call: arguments, result, page URL and language, timestamp and budget. The `start_run` line also records the browser. |
 | `screenshots/` | The screenshots the agent took, named by the tool call that took them. |
 

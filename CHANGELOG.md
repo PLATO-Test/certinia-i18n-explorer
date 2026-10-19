@@ -4,6 +4,39 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.2] - 2026-10-19
+
+### Fixed
+
+- `/i18n-explore` could still fail at once with "Agent 'i18n-explorer:explorer' would be
+  spawned with zero tools" on a ready environment, in about 1 headless run in 12. The
+  agent gets only the tools of the MCP servers connected when the prompt goes through.
+  Claude Code holds the prompt until the `SessionStart` hooks finish, but waits only 5 s
+  for the plugin's server, and that window can start before the server process does.
+  When the server competed for the CPU at session start, it missed the window.
+  The `SessionStart` hook now waits, after its sync, until the session's server has
+  answered its first `tools/list`:
+  - The server writes marker files in the plugin's data folder, `ready/<session ID>.starting`
+    and `.ready`, and removes them when it exits.
+  - The hook waits at most 30 s. It stops after 5 s when no server process of the session
+    has started (a disabled server, an in-session `/resume`), so a server process that
+    starts more than 5 s after the hook's sync is not waited for. The server normally
+    starts within 0.1 s of the hook.
+  - Once the session's own server has started, only its own `.ready` counts, so sessions
+    started together do not release each other's hooks.
+  - It never fails the session start.
+  - With a server whose imports were held back on purpose by 7 to 20 s, the agent got its
+    tools in each test run, headless and interactive; before the change it was refused
+    from 7 s on.
+- The server loads Playwright and jsonschema only when a run starts, so it answers Claude
+  Code's handshake about 0.1 to 0.3 s sooner. The hook's warm-up after an install also
+  imports both.
+
+### Changed
+
+- README troubleshooting: for "zero tools", the hook's wait is described, and users who
+  still see the error can raise Claude Code's own wait with `MCP_CONNECT_TIMEOUT_MS`.
+
 ## [0.6.1] - 2026-10-16
 
 Documentation only; no change to the plugin's behaviour.

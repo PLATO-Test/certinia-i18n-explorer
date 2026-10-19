@@ -23,7 +23,7 @@ import mcp_types as types
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
-from . import observe, options
+from . import observe, options, startup
 from .browser import BrowserSession, SetupError
 from .findings import load_schema
 from .session import TOOL_NAMES, RunInfo, Session, input_schemas
@@ -155,7 +155,9 @@ class Explorer:
 
 def build_server(explorer: Explorer) -> Server:
     async def list_tools(ctx: Any, params: Any) -> types.ListToolsResult:
-        return types.ListToolsResult(tools=explorer.tools())
+        result = types.ListToolsResult(tools=explorer.tools())
+        startup.mark(startup.READY)  # releases the SessionStart hook, and with it the first prompt
+        return result
 
     async def call_tool(ctx: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
         return await explorer.call(params.name, params.arguments)

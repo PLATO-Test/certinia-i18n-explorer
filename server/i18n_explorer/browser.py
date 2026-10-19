@@ -12,16 +12,19 @@ page's URL is also checked after every navigation: a redirect that ended on anot
 site is recorded as blocked, and the browser goes back to the page it was on.
 """
 
+from __future__ import annotations  # Playwright reads handler signatures; its types load in start()
+
 import asyncio
 import ipaddress
 import json
 from dataclasses import dataclass, field
 from importlib.metadata import version
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urljoin, urlsplit
 
-from playwright.async_api import Browser, BrowserContext, Locator, Page, Playwright, async_playwright
+if TYPE_CHECKING:  # imported in start(): the server answers Claude Code before it loads Playwright
+    from playwright.async_api import Browser, BrowserContext, Locator, Page, Playwright
 
 from .options import DEFAULT_VIEWPORT
 from .page_js import INSPECT_JS, PAGE_INFO_JS, PAGE_STATE_JS, READ_PAGE_JS, SUBMIT_INFO_JS
@@ -178,6 +181,8 @@ class BrowserSession:
 
     # -- lifecycle ---------------------------------------------------------
     async def start(self) -> None:
+        from playwright.async_api import async_playwright
+
         self._pw = await async_playwright().start()
         try:
             self._browser = await self._pw.chromium.launch(headless=self.headless, channel="chromium")

@@ -45,8 +45,10 @@ with `uv`, in the plugin's data folder, and keeps it up to date when a session s
 resumes. After an install or an update it also installs the Chromium build that the
 plugin's Playwright version drives (about 350 MB on disk). Claude Code holds your first
 prompt until the hook is done, so the first session after an install or an update starts
-more slowly; later sessions spend a fraction of a second on the check. If a step fails,
-for example on a network error, the next session start tries again.
+more slowly; later sessions spend a fraction of a second on the check. The hook then waits
+until the plugin's server is ready (usually within 2 seconds, at most 30), so a command
+typed at once finds the server's tools. If a step fails, for example on a network error,
+the next session start tries again.
 
 Claude Code starts the plugin's server while the hook runs and gives it 30 seconds to
 start by default. On a first start the server waits for the hook's install, which can take
@@ -197,7 +199,7 @@ An example run is in [examples/sample-report](examples/sample-report/report.md).
 |---|---|
 | The run stops with "Chromium is not installed" | The `SessionStart` hook could not install it, for example because of the network, or hooks are turned off. Restart Claude Code and the hook tries again, or run the command the message prints, for example `uvx --from playwright==1.56.0 playwright install --no-shell chromium`. |
 | `/i18n-explore` is not found | Start Claude Code in the folder you installed the plugin for: with `--scope local` it is enabled there only. Check `/plugin` lists `i18n-explorer` as enabled. If another plugin has the same command, use `/i18n-explorer:i18n-explore`. |
-| The run fails at once with "Agent 'i18n-explorer:explorer' would be spawned with zero tools" | The plugin's MCP server was not connected yet when the agent started: its Python environment was still installing, or the server was still starting. The plugin's `SessionStart` hook prevents most of these cases; it does not run if hooks are turned off (`disableAllHooks`) or if `uv` fails. Wait until `/mcp` shows `plugin:i18n-explorer:explorer` as connected, then run the command again. |
+| The run fails at once with "Agent 'i18n-explorer:explorer' would be spawned with zero tools" | The plugin's MCP server was not connected yet when the agent started: its Python environment was still installing, or the server was still starting. The plugin's `SessionStart` hook waits up to 30 seconds for the server; it does not help if hooks are turned off (`disableAllHooks`), if `uv` fails, or if the server takes longer. Wait until `/mcp` shows `plugin:i18n-explorer:explorer` as connected, then run the command again. If it keeps happening, let Claude Code wait longer for the server at startup: add `"MCP_CONNECT_TIMEOUT_MS": "30000"` to `env` in `~/.claude/settings.json`. |
 | On Windows, after a plugin update that changes a dependency, a new session starts without the plugin's server | Another Claude Code session that uses the plugin is still open. Its server keeps the plugin's Python environment in use, so the `SessionStart` hook cannot update it (`failed to remove file …\….pyd: … being used by another process`). Close the other sessions, then restart Claude Code or reconnect the server in `/mcp`. An update from 0.5.2 or earlier can fail the same way once, on `…\i18n-explorer-mcp.exe`. A plugin installed with `--scope local` is loaded only by sessions in its folder, which makes this less likely. |
 | `/mcp` shows the `plugin:i18n-explorer:explorer` server as failed | Select it in `/mcp` and reconnect; Claude Code does not reconnect a failed local server by itself. On a first start, the server may have waited for the install longer than Claude Code's 30-second start timeout: set `MCP_TIMEOUT` as shown in [Setup](#setup). If it still fails, check that `uv --version` works in the terminal Claude Code was started from, then restart Claude Code. |
 | Every tool call asks for approval | Add `mcp__plugin_i18n-explorer_explorer` to `permissions.allow`, or pass it to `--allowedTools` in headless mode. |

@@ -13,9 +13,10 @@ import re
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
-import jsonschema
+if TYPE_CHECKING:  # imported when a run starts: the server answers Claude Code before it loads jsonschema
+    import jsonschema
 
 SCHEMA_FILE = Path(__file__).parent / "schema" / "findings.schema.json"
 SCHEMA_VERSION = "1.4.0"
@@ -35,6 +36,8 @@ def load_schema() -> dict[str, Any]:
 
 
 def _validator(schema: dict[str, Any]) -> jsonschema.Draft202012Validator:
+    import jsonschema
+
     return jsonschema.Draft202012Validator(schema, format_checker=jsonschema.FormatChecker())
 
 

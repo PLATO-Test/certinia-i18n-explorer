@@ -4,7 +4,11 @@ Not a console-script launcher: on Windows a running `.exe` in the environment ca
 so an update of the shared environment would fail while another session runs the server.
 """
 
-from .server import main
+from . import startup
+
+startup.mark(startup.STARTING)  # before the server's imports, which take most of its start
+
+from .server import main  # noqa: E402
 
 if __name__ == "__main__":
     main()

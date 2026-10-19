@@ -6,12 +6,19 @@ and starts once the environment is ready; without the hook, a new or stale envir
 could still be installing when /i18n-explore forks the explorer, which then fails with
 "zero tools". Standard library only: it runs before the environment exists.
 
+Then the hook waits until this session's server has answered tools/list (the markers are
+described in server/i18n_explorer/startup.py). A forked skill gets only the tools of the
+servers connected when its prompt is dequeued, and Claude Code's own wait for the server
+ends after 5 s, which a server competing for the CPU at session start can miss. The wait
+ends early when no server process of this session has started (a disabled or failed
+server), and after WAIT_FOR_READY in any case; the hook never fails because of it.
+
 After an install or an update (a new uv.lock), the hook also:
 - installs the full Chromium build that the locked Playwright version drives (the run
   uses it headless or headed), so nobody has to match the browser build to the Playwright
   version by hand;
-- compiles the environment's bytecode and imports the server once, so later server
-  starts read warm, compiled files.
+- compiles the environment's bytecode and imports the server and the packages it loads
+  later (Playwright, jsonschema) once, so later starts read warm, compiled files.
 A stamp file in the environment records the uv.lock this was done for, so other session
 starts only run the no-op sync. A failed step leaves no stamp, and the next start retries.
 
@@ -24,12 +31,29 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 STAMP = ".i18n-explorer-warm"
 UV_HTTP_TIMEOUT = "120"  # seconds without data on a read; uv's default is 30
+
+# The server's startup markers, as in server/i18n_explorer/startup.py.
+READY_DIR = "ready"
+STARTING = ".starting"
+READY = ".ready"
+SESSION_ID = re.compile(r"[A-Za-z0-9-]{1,100}")
+WAIT_FOR_START = 5.0  # seconds after the sync without a started server: none is coming
+WAIT_FOR_READY = 30.0  # seconds after the sync; Claude Code's default server start timeout
+# With --continue, the server may carry another session ID than the hook. Until a marker
+# of this session appears, one of any session written since the hook started (less this
+# margin) counts as this session's.
+SAME_START = 5.0
+GRACE = 0.3  # seconds for Claude Code to read the tools/list answer after the marker
+POLL = 0.1
+STALE = 24 * 3600  # markers left by a server that did not exit cleanly
 
 
 def environment(plugin_data: str) -> str:
@@ -54,7 +78,8 @@ def install_browser(plugin_root: str) -> list[str]:
 
 def warm_up(plugin_root: str) -> list[str]:
     """Import the server in its environment; -P as in .mcp.json, so the working directory is not searched."""
-    return in_environment(plugin_root, "python", "-P", "-c", "import i18n_explorer.server")
+    return in_environment(plugin_root, "python", "-P", "-c",
+                          "import i18n_explorer.server, playwright.async_api, jsonschema")
 
 
 def lock_key(plugin_root: str) -> str:
@@ -81,5 +106,53 @@ def main() -> int:
     return code
 
 
+def own_marker(ready_dir: Path, suffix: str, session: str) -> bool:
+    return bool(SESSION_ID.fullmatch(session)) and (ready_dir / f"{session}{suffix}").is_file()
+
+
+def recent_marker(ready_dir: Path, suffix: str, since: float) -> bool:
+    """A marker of any session written since the hook started."""
+    try:
+        return any(p.stat().st_mtime >= since - SAME_START for p in ready_dir.glob(f"*{suffix}"))
+    except OSError:
+        return False
+
+
+def remove_stale(ready_dir: Path, now: float) -> None:
+    for path in ready_dir.glob("*"):
+        try:
+            if now - path.stat().st_mtime > STALE:
+                path.unlink()
+        except OSError:
+            pass
+
+
+def wait_for_server(ready_dir: Path, session: str, since: float) -> bool:
+    """Wait until the server has answered tools/list; False if it did not in time."""
+    remove_stale(ready_dir, time.time())
+    start = time.monotonic()
+    while True:
+        # Once this session's server has started, only its own answer counts: sessions
+        # started together would otherwise release each other's hooks.
+        own_start = own_marker(ready_dir, STARTING, session)
+        if own_marker(ready_dir, READY, session) or (not own_start and recent_marker(ready_dir, READY, since)):
+            time.sleep(GRACE)
+            return True
+        waited = time.monotonic() - start
+        started = own_start or recent_marker(ready_dir, STARTING, since)
+        if waited >= WAIT_FOR_READY or (waited >= WAIT_FOR_START and not started):
+            return False
+        time.sleep(POLL)
+
+
+def run() -> int:
+    since = time.time()
+    code = main()
+    if code == 0:
+        wait_for_server(Path(os.environ["CLAUDE_PLUGIN_DATA"]) / READY_DIR,
+                        os.environ.get("CLAUDE_CODE_SESSION_ID", ""), since)
+    return code
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run())

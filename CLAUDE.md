@@ -23,6 +23,10 @@ Claude Code plugin: an agent explores a bilingual en/fr-CA website through an MC
   After an install or update (stamp keyed on `uv.lock`) it also installs Playwright's full Chromium build
   (used headless and headed), compiles bytecode and imports the server once. Claude Code starts the server
   in parallel with the hook (30 s startup timeout, `MCP_TIMEOUT`; a plugin cannot raise it); the hook's own timeout is in `hooks.json`.
+  Then the hook waits (up to 30 s) for the session's server: a forked skill gets only the tools connected when its
+  prompt is dequeued, and Claude Code's `alwaysLoad` wait ends after 5 s. The server writes
+  `${CLAUDE_PLUGIN_DATA}/ready/<CLAUDE_CODE_SESSION_ID>.starting|.ready` (`startup.py`); keep Playwright and
+  jsonschema out of the server's import path, so it answers before loading them.
   The script is standard library only; a test keeps its uv options in line with `.mcp.json`.
   A `SubagentStop` hook (type `mcp_tool`) calls the server's `record_agent` when an explorer agent stops:
   `observe.py` reads the model and effort level actually used from the agent's transcript.

@@ -63,7 +63,11 @@ Without the hook, a new or outdated environment could still be installing when
 `/i18n-explore` starts the agent, and the agent would start without its tools. After an
 install or update, the hook also installs the Chromium build of the locked Playwright
 version, compiles the environment's bytecode and imports the server once, so later server
-starts are short. The tools:
+starts are short. Then the hook waits, up to 30 seconds, until the session's server has
+answered its first `tools/list` (the server writes a marker file in the plugin's data
+folder): the agent gets only the tools of the servers connected when the prompt goes
+through, and Claude Code's own wait for the server ends after 5 seconds. The server loads
+Playwright and jsonschema only when a run starts, so it answers sooner. The tools:
 
 | Tool | What it does |
 |---|---|

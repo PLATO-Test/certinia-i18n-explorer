@@ -127,7 +127,8 @@ def test_session_start_hook_syncs_the_servers_environment(monkeypatch):
     assert "scripts" not in tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     # same project options as the server's `uv run`, and the same environment
     assert sync_venv.command("${CLAUDE_PLUGIN_ROOT}") == ["uv", "sync", *server["args"][1:-len(start)]]
-    assert sync_venv.warm_up("${CLAUDE_PLUGIN_ROOT}")[-3:] == ["-P", "-c", "import i18n_explorer.server"]
+    assert sync_venv.warm_up("${CLAUDE_PLUGIN_ROOT}")[-3:] == [
+        "-P", "-c", "import i18n_explorer.server, playwright.async_api, jsonschema"]
     assert sync_venv.environment("${CLAUDE_PLUGIN_DATA}") == str(Path(server["env"]["UV_PROJECT_ENVIRONMENT"]))
     assert server["env"]["PYTHONDONTWRITEBYTECODE"] == "1"
 

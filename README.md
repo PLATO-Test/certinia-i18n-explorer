@@ -213,7 +213,7 @@ An example run is in [examples/sample-report](examples/sample-report/report.md).
 
 ```bash
 uv sync                  # creates .venv with the test dependencies
-uv run pytest            # unit tests, and browser tests if http://localhost:5001 is reachable
+uv run pytest            # unit tests
 claude plugin validate .
 ```
 

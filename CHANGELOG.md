@@ -26,6 +26,12 @@ All notable changes to this project are documented here. The format follows
   supported set): `en_US` as `full`, the others as `partial` (Salesforce platform strings only).
   `fr` defaults to the `fr_CA` locale.
 
+### Removed
+
+- `tests/test_browser_integration.py`: it needed i18n-explorer's demo site on `localhost:5001` and was
+  always skipped in the fork. An end-to-end test against a self-served page comes back with the
+  Salesforce browser layer (`docs/backlog/no-end-to-end-browser-test.md`).
+
 ## [0.6.2] - 2026-10-19
 
 ### Fixed

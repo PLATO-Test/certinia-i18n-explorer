@@ -43,6 +43,8 @@ Claude Code plugin: an agent explores a bilingual en/fr-CA website through an MC
   `sf_auth.py`: auth preflight of the sf CLI roles. It reads `config/run.yaml` and `.tools/sf.ps1` from the
   working folder (`I18N_EXPLORER_PROJECT_DIR`, else the current directory). From the working folder:
   `uv run --project certinia-i18n-explorer python -m certinia_i18n_explorer.sf_auth check`.
+  `sf_lang.py` (`LanguageSwitcher`): switches a role's own User language/locale for the passes and restores it;
+  `languages.yaml` (default locale, `expect` per language) ships with the package.
 
 ## Environment
 

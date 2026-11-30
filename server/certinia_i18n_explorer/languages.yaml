@@ -1,0 +1,110 @@
+# Language config (design §3): per Salesforce language key (User.LanguageLocaleKey)
+#   locale  default LocaleSidKey when --langs gives a language without a locale
+#   expect  full | partial | none: how much of the UI should be in this language
+#           (with none, English text is not a bug; partial: Salesforce platform strings only)
+#   notes   free text
+#   source  where the expect value comes from
+#
+# Certinia language list (checked 2026-11-30): Certinia publishes none. The current help says
+# "PSA does not include any translations as part of the managed package"; customers translate
+# the packaged custom labels with the Salesforce Translation Workbench:
+#   https://help.certinia.com/main/2026.3/Content/PSA/Features/Translations/Setup_Translations.htm
+# The older "Available Language Packs" pages (Translation Reporter, help 2023.x-2024.x) return 404
+# in every version and have no archived copy, so their content could not be verified.
+#
+# The languages below are the 18 active User.LanguageLocaleKey values of the sandbox (describe,
+# 2026-11-30, tests/fixtures/user_locale_describe.json): the Salesforce "fully supported" set.
+# A language outside this list must be enabled by an admin before a run can switch to it.
+# expect: partial = Salesforce translates its platform strings; PSA strings stay English unless
+# the org adds Translation Workbench overrides. Not yet verified per language.
+
+en_US:
+  locale: en_US
+  expect: full
+  notes: the baseline language; Certinia ships its UI in English
+  source: &certinia https://help.certinia.com/main/2026.3/Content/PSA/Features/Translations/Setup_Translations.htm
+de:
+  locale: de_DE
+  expect: partial
+  notes: &platform Salesforce platform strings only; PSA strings need Translation Workbench overrides in the org
+  source: *certinia
+es:
+  locale: es_ES
+  expect: partial
+  notes: *platform
+  source: *certinia
+es_MX:
+  locale: es_MX
+  expect: partial
+  notes: *platform
+  source: *certinia
+fr:
+  locale: fr_CA
+  expect: partial
+  notes: the project's target (fr-CA); Salesforce has no fr_CA language, only the fr_CA locale. Salesforce platform strings only; PSA strings need Translation Workbench overrides in the org
+  source: *certinia
+it:
+  locale: it_IT
+  expect: partial
+  notes: *platform
+  source: *certinia
+ja:
+  locale: ja_JP
+  expect: partial
+  notes: *platform
+  source: *certinia
+ko:
+  locale: ko_KR
+  expect: partial
+  notes: *platform
+  source: *certinia
+zh_CN:
+  locale: zh_CN
+  expect: partial
+  notes: *platform
+  source: *certinia
+zh_TW:
+  locale: zh_TW
+  expect: partial
+  notes: *platform
+  source: *certinia
+pt_BR:
+  locale: pt_BR
+  expect: partial
+  notes: *platform
+  source: *certinia
+nl_NL:
+  locale: nl_NL
+  expect: partial
+  notes: *platform
+  source: *certinia
+da:
+  locale: da_DK
+  expect: partial
+  notes: *platform
+  source: *certinia
+fi:
+  locale: fi_FI
+  expect: partial
+  notes: *platform
+  source: *certinia
+"no":            # quoted: PyYAML reads a bare no as false
+  locale: no_NO
+  expect: partial
+  notes: *platform
+  source: *certinia
+sv:
+  locale: sv_SE
+  expect: partial
+  notes: *platform
+  source: *certinia
+ru:
+  locale: ru_RU
+  expect: partial
+  notes: *platform
+  source: *certinia
+th:
+  locale: th_TH
+  expect: partial
+  notes: *platform
+  source: *certinia

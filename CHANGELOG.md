@@ -12,6 +12,19 @@ All notable changes to this project are documented here. The format follows
   Python package `certinia_i18n_explorer` renamed, so it installs next to i18n-explorer).
 - `python -m certinia_i18n_explorer.sf_auth check`: auth preflight of the sf CLI roles in
   `config/run.yaml` of the working folder (alias exists, live API call, right and active user).
+- `sf_lang.LanguageSwitcher`: switches the `LanguageLocaleKey` and `LocaleSidKey` of a role's
+  own User record through the API for the language passes of a run, reads the pair back and
+  restores the original pair on exit, also after an error (restoring twice is safe). Before any
+  write it checks the pair against the active values of the org's User picklists (describe) and
+  that the alias's user is the username of the run config.
+- `languages.yaml`: per language a default locale, `expect: full | partial | none`, notes and
+  source. Certinia publishes no list of languages it is translated into: its current help says
+  PSA ships no translations in the managed package, and customers translate the packaged custom
+  labels with the Translation Workbench
+  ([source](https://help.certinia.com/main/2026.3/Content/PSA/Features/Translations/Setup_Translations.htm)).
+  The config therefore lists the 18 languages active in the sandbox (the Salesforce fully
+  supported set): `en_US` as `full`, the others as `partial` (Salesforce platform strings only).
+  `fr` defaults to the `fr_CA` locale.
 
 ## [0.6.2] - 2026-10-19
 

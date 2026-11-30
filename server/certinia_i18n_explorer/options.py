@@ -25,7 +25,7 @@ VIEWPORT_MAX = (3840, 2160)  # screenshots of a larger viewport cost the model t
 
 @dataclass(frozen=True)
 class Preset:
-    agent: str  # the agent's name in agents/; Claude Code calls it i18n-explorer:<agent>
+    agent: str  # the agent's name in agents/; Claude Code calls it certinia-i18n-explorer:<agent>
     model: str
     effort: str
 

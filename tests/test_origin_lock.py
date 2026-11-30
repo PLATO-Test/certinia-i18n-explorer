@@ -1,7 +1,7 @@
 import pytest
 
-from i18n_explorer.browser import BrowserSession, Refused, allowed_url, effective_origin, origin_of, www_twin
-from i18n_explorer.texts import load_texts
+from certinia_i18n_explorer.browser import BrowserSession, Refused, allowed_url, effective_origin, origin_of, www_twin
+from certinia_i18n_explorer.texts import load_texts
 
 BASE = "http://site.example:8080/en/"
 

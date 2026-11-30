@@ -9,8 +9,8 @@ import tomllib
 from importlib.metadata import version
 from pathlib import Path
 
-from i18n_explorer.options import PRESETS, Preset
-from i18n_explorer.server import RECORD_AGENT, RECORD_SCHEMA, Explorer
+from certinia_i18n_explorer.options import PRESETS, Preset
+from certinia_i18n_explorer.server import RECORD_AGENT, RECORD_SCHEMA, Explorer
 
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "mcp__plugin_i18n-explorer_explorer__"
@@ -70,7 +70,7 @@ def test_skills_fork_into_their_preset_agents():
     for name, path in SKILLS.items():
         skill = frontmatter(path)
         assert skill["context"] == "fork"
-        assert skill["agent"] == f"i18n-explorer:{PRESETS[name].agent}"
+        assert skill["agent"] == f"certinia-i18n-explorer:{PRESETS[name].agent}"
         assert skill["disable-model-invocation"] == "true"
         assert skill["argument-hint"] == frontmatter(SKILLS["default"])["argument-hint"]
     assert set(SKILLS) == set(PRESETS)
@@ -82,7 +82,7 @@ def test_skills_fork_into_their_preset_agents():
 def test_versions_agree():
     plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    assert plugin["version"] == project["version"] == version("i18n-explorer")
+    assert plugin["version"] == project["version"] == version("certinia-i18n-explorer")
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     assert re.search(rf"^## \[{re.escape(plugin['version'])}\]", changelog, re.MULTILINE)
 
@@ -96,13 +96,13 @@ def test_subagent_stop_hook_records_the_agent():
     hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
     (entry,) = hooks["SubagentStop"]
     for preset in PRESETS.values():
-        assert re.search(entry["matcher"], f"i18n-explorer:{preset.agent}")
-    for other in ("", "Explore", "i18n-explorer:other", "i18n-explorer:explorer-quick-2",
-                  "i18n-explorer:explorer-opus", "i18n-explorer:explorer-opus-high", "i18n-explorer:explorer-opus-low-2"):
+        assert re.search(entry["matcher"], f"certinia-i18n-explorer:{preset.agent}")
+    for other in ("", "Explore", "certinia-i18n-explorer:other", "certinia-i18n-explorer:explorer-quick-2",
+                  "certinia-i18n-explorer:explorer-opus", "certinia-i18n-explorer:explorer-opus-high", "certinia-i18n-explorer:explorer-opus-low-2"):
         assert not re.search(entry["matcher"], other)
     (hook,) = entry["hooks"]
     (server,) = json.loads((ROOT / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
-    assert (hook["type"], hook["server"], hook["tool"]) == ("mcp_tool", f"plugin:i18n-explorer:{server}", RECORD_AGENT)
+    assert (hook["type"], hook["server"], hook["tool"]) == ("mcp_tool", f"plugin:certinia-i18n-explorer:{server}", RECORD_AGENT)
     assert RECORD_AGENT in [t.name for t in Explorer().tools()]
     assert set(hook["input"]) == set(RECORD_SCHEMA["properties"])
 
@@ -121,14 +121,14 @@ def test_session_start_hook_syncs_the_servers_environment(monkeypatch):
     # `python -m`, not a console-script launcher: Windows cannot replace a running .exe,
     # so an update would fail while another session runs the server. -P: the user's
     # project folder (the working directory) must not shadow the server's imports.
-    start = ["python", "-P", "-m", "i18n_explorer"]
+    start = ["python", "-P", "-m", "certinia_i18n_explorer"]
     assert server["args"][0] == "run" and server["args"][-len(start):] == start
-    assert importlib.util.find_spec("i18n_explorer.__main__") is not None
+    assert importlib.util.find_spec("certinia_i18n_explorer.__main__") is not None
     assert "scripts" not in tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     # same project options as the server's `uv run`, and the same environment
     assert sync_venv.command("${CLAUDE_PLUGIN_ROOT}") == ["uv", "sync", *server["args"][1:-len(start)]]
     assert sync_venv.warm_up("${CLAUDE_PLUGIN_ROOT}")[-3:] == [
-        "-P", "-c", "import i18n_explorer.server, playwright.async_api, jsonschema"]
+        "-P", "-c", "import certinia_i18n_explorer.server, playwright.async_api, jsonschema"]
     assert sync_venv.environment("${CLAUDE_PLUGIN_DATA}") == str(Path(server["env"]["UV_PROJECT_ENVIRONMENT"]))
     assert server["env"]["PYTHONDONTWRITEBYTECODE"] == "1"
 

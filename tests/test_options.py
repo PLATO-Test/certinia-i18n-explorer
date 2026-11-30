@@ -1,7 +1,7 @@
 import pytest
 
-from i18n_explorer.budget import Limits
-from i18n_explorer.options import DEFAULT_OUTPUT_DIR, DEFAULT_VIEWPORT, OptionsError, parse
+from certinia_i18n_explorer.budget import Limits
+from certinia_i18n_explorer.options import DEFAULT_OUTPUT_DIR, DEFAULT_VIEWPORT, OptionsError, parse
 
 
 def test_base_url_only_uses_defaults():

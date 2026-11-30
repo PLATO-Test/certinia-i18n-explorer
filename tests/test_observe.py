@@ -5,12 +5,12 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from i18n_explorer.budget import Limits
-from i18n_explorer.findings import load_schema
-from i18n_explorer.observe import long_path, observe, usage
-from i18n_explorer.server import Explorer
-from i18n_explorer.session import RunInfo, Session
-from i18n_explorer.texts import load_texts
+from certinia_i18n_explorer.budget import Limits
+from certinia_i18n_explorer.findings import load_schema
+from certinia_i18n_explorer.observe import long_path, observe, usage
+from certinia_i18n_explorer.server import Explorer
+from certinia_i18n_explorer.session import RunInfo, Session
+from certinia_i18n_explorer.texts import load_texts
 
 RUN_ID = "20261005-120000-localhost-5002"
 NOW = datetime(2026, 10, 5, 12, 3, tzinfo=timezone.utc)
@@ -37,7 +37,7 @@ def write(tmp_path: Path, lines: list[str]) -> str:
 
 
 def hook_input(path: str, **changes) -> dict:
-    return {"agent_type": "i18n-explorer:explorer", "agent_transcript_path": path, "effort_level": "high", **changes}
+    return {"agent_type": "certinia-i18n-explorer:explorer", "agent_transcript_path": path, "effort_level": "high", **changes}
 
 
 def test_responses_are_counted_per_model_and_effort_level():
@@ -58,7 +58,7 @@ def test_unexpected_entries_are_skipped():
 def test_observed_block(tmp_path):
     observed = observe(hook_input(write(tmp_path, TRANSCRIPT)), RUN_ID, NOW)
     assert observed == {"source": "subagent_stop_hook", "recorded_at": "2026-10-05T12:03:00+00:00",
-                        "agent_type": "i18n-explorer:explorer",
+                        "agent_type": "certinia-i18n-explorer:explorer",
                         "models": {"claude-sonnet-5-5": 2, "claude-sonnet-5": 1},
                         "effort_levels": {"high": 3, "medium": 1}, "effort_at_stop": "high"}
 
@@ -71,7 +71,7 @@ def test_an_unreadable_transcript_leaves_only_the_hook_values(tmp_path):
     for path in (str(tmp_path / "missing.jsonl"), "", None, 42):
         observed = observe(hook_input(path), RUN_ID, NOW)
         assert observed["models"] is None and observed["effort_levels"] is None
-        assert observed["agent_type"] == "i18n-explorer:explorer" and observed["effort_at_stop"] == "high"
+        assert observed["agent_type"] == "certinia-i18n-explorer:explorer" and observed["effort_at_stop"] == "high"
 
 
 def test_unexpected_hook_values_become_null(tmp_path):
@@ -99,11 +99,11 @@ def test_record_agent_rewrites_the_run_outputs(tmp_path):
 
     explorer.session = session
     transcript = write(tmp_path, TRANSCRIPT)
-    result = asyncio.run(explorer.call("record_agent", hook_input(transcript, agent_type="i18n-explorer:explorer-quick")))
+    result = asyncio.run(explorer.call("record_agent", hook_input(transcript, agent_type="certinia-i18n-explorer:explorer-quick")))
     assert not result.is_error
     assert result.content[0].text == f"recorded the agent's model and effort level in run {RUN_ID}"
     observed = json.loads((info.run_dir / "findings.json").read_text(encoding="utf-8"))["run"]["observed"]
-    assert observed["agent_type"] == "i18n-explorer:explorer-quick"
+    assert observed["agent_type"] == "certinia-i18n-explorer:explorer-quick"
     assert observed["models"] == {"claude-sonnet-5-5": 2, "claude-sonnet-5": 1}
     report = (info.run_dir / "report.md").read_text(encoding="utf-8")
     assert "| Model | configured: claude-sonnet-5-5 · used: claude-sonnet-5-5 (2 responses), claude-sonnet-5 (1 response) |" in report

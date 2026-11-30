@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from i18n_explorer.server import Explorer
+from certinia_i18n_explorer.server import Explorer
 
 
 class Site(BaseHTTPRequestHandler):

@@ -1,7 +1,7 @@
 # Findings schema
 
 `findings.json` in every run folder follows the JSON Schema
-[`server/i18n_explorer/schema/findings.schema.json`](../server/i18n_explorer/schema/findings.schema.json)
+[`server/certinia_i18n_explorer/schema/findings.schema.json`](../server/certinia_i18n_explorer/schema/findings.schema.json)
 (draft 2020-12, `$id` `urn:i18n-explorer:findings:1.4.0`).
 
 **Current version: 1.4.0.** The version is in `run.schema_version`. It follows semantic
@@ -59,7 +59,7 @@ the agent's last response when the hook runs, so the counts can be one short.
 |---|---|---|
 | `source` | `"subagent_stop_hook"` | How the values were recorded. |
 | `recorded_at` | date-time | When they were recorded. |
-| `agent_type` | string or null | The agent that ran: `i18n-explorer:explorer` (default), `i18n-explorer:explorer-quick` (quick), `i18n-explorer:explorer-opus-low` (opus-low) or `i18n-explorer:explorer-opus-medium` (opus-medium). |
+| `agent_type` | string or null | The agent that ran: `certinia-i18n-explorer:explorer` (default), `certinia-i18n-explorer:explorer-quick` (quick), `certinia-i18n-explorer:explorer-opus-low` (opus-low) or `certinia-i18n-explorer:explorer-opus-medium` (opus-medium). |
 | `models` | object or null | API responses per model, from the transcript, for example `{"claude-sonnet-5-5": 22}`. More than one model means Claude Code switched models during the run, for example after a safety fallback. |
 | `effort_levels` | object or null | API responses per effort level, from the transcript, for example `{"high": 22}`. |
 | `effort_at_stop` | enum or null | The agent's effort level when it stopped, from the hook input. |

@@ -74,7 +74,7 @@ In the working folder, with the same address as in step 2:
 
 ```powershell
 claude plugin marketplace add https://YOUR-GITHUB-USERNAME@github.com/PLATO-Test/i18n-explorer.git
-claude plugin install i18n-explorer@i18n-explorer --scope local
+claude plugin install certinia-i18n-explorer@certinia-i18n-explorer --scope local
 ```
 
 `--scope local` enables the plugin in this folder only, for you. Claude Code sessions in other
@@ -85,11 +85,11 @@ files in use when you update it.
 
 ```text
 ✔ Successfully added marketplace: i18n-explorer (declared in user settings)
-✔ Successfully installed plugin: i18n-explorer@i18n-explorer (scope: local)
+✔ Successfully installed plugin: certinia-i18n-explorer@certinia-i18n-explorer (scope: local)
 ```
 
 and `claude plugin list`, run in the working folder, shows `Status: ✔ enabled` for
-`i18n-explorer@i18n-explorer` (in other folders it shows `disabled`).
+`certinia-i18n-explorer@certinia-i18n-explorer` (in other folders it shows `disabled`).
 
 ## Step 5. Run a first check
 
@@ -104,7 +104,7 @@ The first start after an install or update takes a minute or more before you can
 plugin installs its Python packages and its browser (Chromium, about 350 MB on disk) first.
 Later starts are fast.
 
-**Before the first run, type `/mcp` and wait until `plugin:i18n-explorer:explorer` shows
+**Before the first run, type `/mcp` and wait until `plugin:certinia-i18n-explorer:explorer` shows
 as connected.** A run started before that fails with "spawned with zero tools"; if that
 happens, wait for `/mcp` and run the command again.
 
@@ -137,14 +137,14 @@ running session keeps the plugin's files in use. Then, in the working folder:
 ```powershell
 cd $HOME\i18n-runs
 claude plugin marketplace update i18n-explorer
-claude plugin update i18n-explorer@i18n-explorer
+claude plugin update certinia-i18n-explorer@certinia-i18n-explorer
 ```
 
 To uninstall, in the working folder:
 
 ```powershell
 cd $HOME\i18n-runs
-claude plugin uninstall i18n-explorer@i18n-explorer --scope local
+claude plugin uninstall certinia-i18n-explorer@certinia-i18n-explorer --scope local
 claude plugin marketplace remove i18n-explorer
 ```
 
@@ -160,7 +160,7 @@ troubleshooting are in the [README](../README.md).
 | `Repository not found` in step 2 or 4 | Check in the browser that `YOUR-GITHUB-USERNAME` sees the repository, and that the address in the command contains `YOUR-GITHUB-USERNAME@`. Then run the step 2 command again. |
 | `Repository not found`, though the browser shows the repository with the same account | Your organization may block the app Git signs in with. Ask an organization owner to approve *Git Credential Manager* in the organization's third-party access settings. |
 | No sign-in window in step 2 and `Repository not found` | Git already has a saved sign-in for this username that no longer works. Run `git credential-manager github logout YOUR-GITHUB-USERNAME` and run step 2 again. |
-| `Plugin "i18n-explorer" not found in marketplace` | The first command of step 4 failed. Fix its error and run both commands again. |
+| `Plugin "certinia-i18n-explorer" not found in marketplace` | The first command of step 4 failed. Fix its error and run both commands again. |
 | `claude` or `uv` is not recognized | Open a new terminal. |
 | `/mcp` shows the plugin's server as failed | Select it in `/mcp` and reconnect. If it fails again, check that `uv --version` works in the terminal you start `claude` from, and that you started Claude Code from the working folder of step 3. |
 | The run fails at once with "spawned with zero tools" | The plugin was still installing. Wait until `/mcp` shows it connected, then run again. |

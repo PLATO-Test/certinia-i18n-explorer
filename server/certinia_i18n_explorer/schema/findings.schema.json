@@ -156,7 +156,7 @@
         "recorded_at": { "type": "string", "format": "date-time" },
         "agent_type": {
           "type": ["string", "null"],
-          "description": "The agent that ran, from the hook input: i18n-explorer:explorer, i18n-explorer:explorer-quick, i18n-explorer:explorer-opus-low or i18n-explorer:explorer-opus-medium."
+          "description": "The agent that ran, from the hook input: certinia-i18n-explorer:explorer, certinia-i18n-explorer:explorer-quick, certinia-i18n-explorer:explorer-opus-low or certinia-i18n-explorer:explorer-opus-medium."
         },
         "models": {
           "$ref": "#/$defs/counts",

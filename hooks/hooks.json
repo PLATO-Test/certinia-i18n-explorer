@@ -15,11 +15,11 @@
     ],
     "SubagentStop": [
       {
-        "matcher": "^i18n-explorer:explorer(-quick|-opus-low|-opus-medium)?$",
+        "matcher": "^certinia-i18n-explorer:explorer(-quick|-opus-low|-opus-medium)?$",
         "hooks": [
           {
             "type": "mcp_tool",
-            "server": "plugin:i18n-explorer:explorer",
+            "server": "plugin:certinia-i18n-explorer:explorer",
             "tool": "record_agent",
             "input": {
               "agent_type": "${agent_type}",

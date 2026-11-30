@@ -19,7 +19,7 @@
     "observed": {
       "source": "subagent_stop_hook",
       "recorded_at": "2026-01-01T12:21:33-05:00",
-      "agent_type": "i18n-explorer:explorer",
+      "agent_type": "certinia-i18n-explorer:explorer",
       "models": { "claude-sonnet-5": 21 },
       "effort_levels": { "high": 21 },
       "effort_at_stop": "high"

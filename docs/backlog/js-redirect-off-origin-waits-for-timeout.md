@@ -1,6 +1,6 @@
 ---
 worth: yes
-where: server/i18n_explorer/browser.py
+where: server/certinia_i18n_explorer/browser.py
 added: 2026-10-14
 ---
 # a JS redirect off the origin makes navigate() wait for its 30 s timeout

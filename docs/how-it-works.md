@@ -16,7 +16,7 @@ explorer agent                             agents/explorer.md: claude-sonnet-5-5
                                            agents/explorer-opus-medium.md: claude-opus-5-5, effort medium
         │  tool calls                      tools: this plugin's MCP tools only
         ▼
-MCP server "explorer"                      server/i18n_explorer/, Python, started by uv
+MCP server "explorer"                      server/certinia_i18n_explorer/, Python, started by uv
         │                                  (budget, origin lock, validation, trajectory, outputs)
         ▼
 Chromium (Playwright), headless or headed  ──►  the website
@@ -32,7 +32,7 @@ message: the run status, the number of findings by severity, and the path to `re
 agent and passes `--preset quick` to `start_run` in front of your arguments, so the run's
 outputs record the preset. `/i18n-explore-opus-low` and `/i18n-explore-opus-medium` do the
 same for the two Opus presets, with the `explorer-opus-low` and `explorer-opus-medium`
-agents. The server's preset table (`server/i18n_explorer/options.py`) lists each preset's
+agents. The server's preset table (`server/certinia_i18n_explorer/options.py`) lists each preset's
 agent, model and effort level.
 
 ## 2. The agent
@@ -52,7 +52,7 @@ only the model and the effort level differ. A test fails if they drift apart.
 
 ## 3. The MCP server
 
-Claude Code starts the server with `uv run … python -P -m i18n_explorer`, from the plugin
+Claude Code starts the server with `uv run … python -P -m certinia_i18n_explorer`, from the plugin
 folder, in a Python environment in the plugin's data folder. All sessions share that
 environment. `python -m` instead of a console-script launcher (`Scripts\*.exe`): Windows
 cannot replace a running `.exe`, so a version bump could not be installed while another

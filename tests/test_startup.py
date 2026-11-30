@@ -9,7 +9,7 @@ import threading
 import time
 from pathlib import Path
 
-from i18n_explorer import startup
+from certinia_i18n_explorer import startup
 
 ROOT = Path(__file__).resolve().parents[1]
 SESSION = "0b6f4c1e-7d2a-4c55-9e1a-2f3b4c5d6e7f"
@@ -127,7 +127,7 @@ def test_server_marks_its_start_and_its_first_tool_list(tmp_path):
     env = dict(os.environ, CLAUDE_PLUGIN_DATA=str(tmp_path), CLAUDE_CODE_SESSION_ID=SESSION,
                I18N_EXPLORER_PROJECT_DIR=str(tmp_path), PYTHONDONTWRITEBYTECODE="1")
     ready_dir = tmp_path / "ready"
-    proc = subprocess.Popen([sys.executable, "-P", "-m", "i18n_explorer"], env=env, cwd=tmp_path,
+    proc = subprocess.Popen([sys.executable, "-P", "-m", "certinia_i18n_explorer"], env=env, cwd=tmp_path,
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
 
     def request(id_: int, method: str, params: dict) -> dict:
@@ -152,6 +152,6 @@ def test_server_marks_its_start_and_its_first_tool_list(tmp_path):
 
 
 def test_server_answers_before_it_loads_playwright_or_jsonschema():
-    code = "import sys, i18n_explorer.server; print(sorted({'playwright', 'jsonschema'} & set(sys.modules)))"
+    code = "import sys, certinia_i18n_explorer.server; print(sorted({'playwright', 'jsonschema'} & set(sys.modules)))"
     out = subprocess.run([sys.executable, "-P", "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "[]"

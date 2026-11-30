@@ -4,6 +4,6 @@ description: Quick preset of /i18n-explore. Explore a bilingual English/French (
 argument-hint: <base-url> [--max-tool-calls N] [--max-screenshots N] [--max-minutes N] [--output-dir DIR] [--headed] [--viewport WIDTHxHEIGHT]
 disable-model-invocation: true
 context: fork
-agent: i18n-explorer:explorer-quick
+agent: certinia-i18n-explorer:explorer-quick
 ---
 Arguments for start_run: --preset quick $ARGUMENTS

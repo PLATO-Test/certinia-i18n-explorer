@@ -30,7 +30,7 @@ from .session import TOOL_NAMES, RunInfo, Session, input_schemas
 from .texts import Texts, load_texts
 
 SERVER_NAME = "explorer"
-DISTRIBUTION = "i18n-explorer"
+DISTRIBUTION = "certinia-i18n-explorer"
 START_SCHEMA = {"type": "object", "properties": {"arguments": {"type": "string"}}, "required": ["arguments"]}
 # Called by the SubagentStop hook in hooks/hooks.json, not by the agents (see observe.py).
 RECORD_AGENT = "record_agent"

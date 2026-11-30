@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.0] - 2026-11-30
+
+### Added
+
+- Forked from i18n-explorer 0.6.2 as `certinia-i18n-explorer` (plugin, marketplace and
+  Python package `certinia_i18n_explorer` renamed, so it installs next to i18n-explorer).
+- `python -m certinia_i18n_explorer.sf_auth check`: auth preflight of the sf CLI roles in
+  `config/run.yaml` of the working folder (alias exists, live API call, right and active user).
+
 ## [0.6.2] - 2026-10-19
 
 ### Fixed

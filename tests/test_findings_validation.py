@@ -4,9 +4,9 @@ from pathlib import Path
 import jsonschema
 import pytest
 
-from i18n_explorer.findings import AGENT_FIELDS, FindingStore, load_schema, normalize_element, validate_document
-from i18n_explorer.options import PRESETS
-from i18n_explorer.texts import load_texts
+from certinia_i18n_explorer.findings import AGENT_FIELDS, FindingStore, load_schema, normalize_element, validate_document
+from certinia_i18n_explorer.options import PRESETS
+from certinia_i18n_explorer.texts import load_texts
 
 VALID = {
     "category": "missing_translation",

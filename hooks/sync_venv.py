@@ -7,7 +7,7 @@ could still be installing when /i18n-explore forks the explorer, which then fail
 "zero tools". Standard library only: it runs before the environment exists.
 
 Then the hook waits until this session's server has answered tools/list (the markers are
-described in server/i18n_explorer/startup.py). A forked skill gets only the tools of the
+described in server/certinia_i18n_explorer/startup.py). A forked skill gets only the tools of the
 servers connected when its prompt is dequeued, and Claude Code's own wait for the server
 ends after 5 s, which a server competing for the CPU at session start can miss. The wait
 ends early when no server process of this session has started (a disabled or failed
@@ -40,7 +40,7 @@ from pathlib import Path
 STAMP = ".i18n-explorer-warm"
 UV_HTTP_TIMEOUT = "120"  # seconds without data on a read; uv's default is 30
 
-# The server's startup markers, as in server/i18n_explorer/startup.py.
+# The server's startup markers, as in server/certinia_i18n_explorer/startup.py.
 READY_DIR = "ready"
 STARTING = ".starting"
 READY = ".ready"
@@ -79,7 +79,7 @@ def install_browser(plugin_root: str) -> list[str]:
 def warm_up(plugin_root: str) -> list[str]:
     """Import the server in its environment; -P as in .mcp.json, so the working directory is not searched."""
     return in_environment(plugin_root, "python", "-P", "-c",
-                          "import i18n_explorer.server, playwright.async_api, jsonschema")
+                          "import certinia_i18n_explorer.server, playwright.async_api, jsonschema")
 
 
 def lock_key(plugin_root: str) -> str:

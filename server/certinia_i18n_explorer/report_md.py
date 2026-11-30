@@ -90,7 +90,7 @@ def _model_and_effort(run: dict[str, Any]) -> list[tuple[str, str]]:
     agent = observed.get("agent_type")
     preset = PRESETS.get(run.get("preset") or "")
     if agent:
-        expected = f"i18n-explorer:{preset.agent}" if preset else agent
+        expected = f"certinia-i18n-explorer:{preset.agent}" if preset else agent
         if agent != expected:
             agent += f" (does not match the {run['preset']} preset, which runs {expected})"
         rows.append(("Agent", agent))

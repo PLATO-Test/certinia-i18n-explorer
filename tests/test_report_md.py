@@ -3,9 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from i18n_explorer import coverage
-from i18n_explorer.options import PRESETS
-from i18n_explorer.report_md import code, render
+from certinia_i18n_explorer import coverage
+from certinia_i18n_explorer.options import PRESETS
+from certinia_i18n_explorer.report_md import code, render
 
 DOCUMENT = json.loads((Path(__file__).parent / "fixtures" / "findings.json").read_text(encoding="utf-8"))
 EVENTS = [
@@ -34,7 +34,7 @@ def test_run_metadata():
                 "| Duration | 21 min 30 s |", "| Preset | default |",
                 "| Model | configured: claude-sonnet-5 · used: claude-sonnet-5 (21 responses) |",
                 "| Effort | configured: high · used: high (21 responses) · at the agent's stop: high |",
-                "| Agent | i18n-explorer:explorer |",
+                "| Agent | certinia-i18n-explorer:explorer |",
                 "| Browser | Chromium 141.0.7390.37 (Playwright 1.56.0) · headless · 1920×1080 |",
                 "| Plugin version | 0.1.0 |",
                 "| Budget used | 97/120 tool calls · 6/20 screenshots · 21.5/25 min |",
@@ -94,13 +94,13 @@ def test_no_findings_and_incomplete_run():
 
 def test_quick_preset_notice():
     run = dict(DOCUMENT["run"], preset="quick", effort_configured="medium",
-               observed=dict(DOCUMENT["run"]["observed"], agent_type="i18n-explorer:explorer-quick",
+               observed=dict(DOCUMENT["run"]["observed"], agent_type="certinia-i18n-explorer:explorer-quick",
                              effort_levels={"medium": 20, "high": 1}, effort_at_stop="medium"))
     text = render({"run": run, "findings": []}, coverage.build([]))
     assert "> **Quick preset.** This run used the quick preset: cheaper and faster, but it finds fewer problems." in text
     assert text.index("Quick preset.") < text.index("## Run")
     assert "| Effort | configured: medium · used: medium (20 responses), high (1 response) · at the agent's stop: medium |" in text
-    assert "| Agent | i18n-explorer:explorer-quick |" in text
+    assert "| Agent | certinia-i18n-explorer:explorer-quick |" in text
     assert "$" not in text
     assert "Quick preset" not in report()
     assert "Opus preset" not in text
@@ -110,12 +110,12 @@ def test_quick_preset_notice():
 def test_opus_preset_notice(preset):
     run = dict(DOCUMENT["run"], preset=preset, model_configured="claude-opus-5-5",
                effort_configured=PRESETS[preset].effort,
-               observed=dict(DOCUMENT["run"]["observed"], agent_type=f"i18n-explorer:{PRESETS[preset].agent}"))
+               observed=dict(DOCUMENT["run"]["observed"], agent_type=f"certinia-i18n-explorer:{PRESETS[preset].agent}"))
     text = render({"run": run, "findings": []}, coverage.build([]))
     assert (f"> **Opus preset.** This run used the {preset} preset, on Claude Opus: it uses a "
             "subscription's usage limits faster and takes longer.") in text
     assert text.index("Opus preset.") < text.index("## Run")
-    assert f"| Agent | i18n-explorer:explorer-{preset} |" in text
+    assert f"| Agent | certinia-i18n-explorer:explorer-{preset} |" in text
     assert "Quick preset" not in text
     assert "$" not in text
     assert "Opus preset" not in report()
@@ -123,9 +123,9 @@ def test_opus_preset_notice(preset):
 
 @pytest.mark.parametrize("preset", list(PRESETS))
 def test_an_agent_that_does_not_match_the_preset_is_flagged(preset):
-    expected = f"i18n-explorer:{PRESETS[preset].agent}"
+    expected = f"certinia-i18n-explorer:{PRESETS[preset].agent}"
     for name, other in PRESETS.items():
-        agent = f"i18n-explorer:{other.agent}"
+        agent = f"certinia-i18n-explorer:{other.agent}"
         run = dict(DOCUMENT["run"], preset=preset, observed=dict(DOCUMENT["run"]["observed"], agent_type=agent))
         text = render({"run": run, "findings": []}, coverage.build([]))
         if name == preset:
@@ -156,7 +156,7 @@ def test_values_that_were_not_observed():
     observed = dict(DOCUMENT["run"]["observed"], models=None, effort_levels=None, effort_at_stop=None)
     text = render({"run": dict(DOCUMENT["run"], observed=observed), "findings": []}, coverage.build([]))
     assert "| Effort | configured: high · used: not observed |" in text
-    assert "| Agent | i18n-explorer:explorer |" in text
+    assert "| Agent | certinia-i18n-explorer:explorer |" in text
 
 
 def test_the_site_row_shows_the_effective_origin_and_the_typed_one_when_it_differs():

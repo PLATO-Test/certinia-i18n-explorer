@@ -11,7 +11,7 @@ import urllib.request
 
 import pytest
 
-from i18n_explorer.server import Explorer
+from certinia_i18n_explorer.server import Explorer
 
 BASE_URL = "http://localhost:5001"
 

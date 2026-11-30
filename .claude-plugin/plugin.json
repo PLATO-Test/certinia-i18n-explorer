@@ -1,6 +1,6 @@
 {
-  "name": "i18n-explorer",
-  "version": "0.6.2",
+  "name": "certinia-i18n-explorer",
+  "version": "0.1.0",
   "description": "An AI agent that explores a bilingual English/French (fr-CA) website in a browser and reports localization problems.",
   "author": { "name": "Alex Hotvianskyi" },
   "keywords": ["i18n", "l10n", "localization", "french", "qa", "playwright"]

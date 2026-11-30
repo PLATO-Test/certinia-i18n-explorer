@@ -1,4 +1,4 @@
-from i18n_explorer.budget import Budget, Limits
+from certinia_i18n_explorer.budget import Budget, Limits
 
 
 class FakeClock:

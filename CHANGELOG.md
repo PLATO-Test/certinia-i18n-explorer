@@ -25,6 +25,18 @@ All notable changes to this project are documented here. The format follows
   The config therefore lists the 18 languages active in the sandbox (the Salesforce fully
   supported set): `en_US` as `full`, the others as `partial` (Salesforce platform strings only).
   `fr` defaults to the `fr_CA` locale.
+- `sf_auth.frontdoor_url(role, instance_url, run, path)`: the entry point that opens Salesforce
+  for a role. It checks the role (network errors and timeouts are retried 3 times) and returns a
+  one-time frontdoor URL from `sf org open --url-only`, never printed or logged. It never logs in
+  by itself: on `not-logged-in`, `re-login` or `wrong-user` it raises `AuthError`, whose message
+  names `sf_auth check --fix` and the manual `login web` command.
+- `sf_auth check --fix [--browser chrome|edge|firefox]`: for each role that needs a login, says
+  what is wrong, warns to log out of Salesforce in the browser first (else the alias can get
+  another user), waits for Enter, runs `sf org login web` and checks the role again. Without a
+  console on stdin (CI, a tool shell, `< NUL`) it does not wait: it prints the fix commands and
+  exits 1. `check` without `--fix` is unchanged.
+- `examples/run.yaml`: an example run config with both roles, `resource` (staff) and `approver`
+  (manager), and the alias names `certinia-staff` / `certinia-manager`.
 
 ### Removed
 

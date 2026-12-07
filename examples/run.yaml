@@ -1,0 +1,12 @@
+# Example run config. Copy it to <working folder>/config/run.yaml, or pass it with --config PATH.
+# One entry per role: the sf CLI alias the role is logged in as, and the username it must be.
+# Log a role in once: `sf_auth check --fix` (or `sf org login web --instance-url <url> --alias <alias>`).
+instance_url: https://<org>.sandbox.my.salesforce.com
+# sf_command: [sf]    # default: pwsh -NoProfile -File <working folder>/.tools/sf.ps1
+roles:
+  resource:             # staff: enters and submits the timesheet
+    alias: certinia-staff
+    username: staff.user@example.com.test
+  approver:             # manager: approves the staff's timesheet
+    alias: certinia-manager
+    username: manager.user@example.com.test

@@ -7,12 +7,21 @@ Per role, with no LLM and no browser:
 
 Usage, from the working folder (the one with config/ and .tools/):
     uv run --project certinia-i18n-explorer python -m certinia_i18n_explorer.sf_auth check [--config PATH]
+    ... sf_auth check --fix [--browser chrome|edge|firefox]
+
+`--fix` (design §1 "Locally: --fix") runs `sf org login web` for each role that is not logged in,
+has a dead token or the wrong user, then checks it again. It needs a person at a terminal: when
+stdin is not a terminal (CI, a tool shell) it does not wait and reports as `check` does.
+
+`frontdoor_url()` is the entry point of a run: it checks the role (retrying network errors) and
+returns a one-time frontdoor URL. It never logs in by itself; on a login problem it raises
+AuthError, whose message names the `check --fix` command.
 
 The working folder is I18N_EXPLORER_PROJECT_DIR (set by .mcp.json for the server), else the
 current directory. Defaults: <working folder>/config/run.yaml and <working folder>/.tools/sf.ps1.
 
-Exit code: 0 all roles OK, 1 a role failed, 2 bad config.
-The access token from `sf org display` is never printed.
+Exit code: 0 all roles OK (after --fix: after the logins), 1 a role failed, 2 bad config.
+Access tokens and frontdoor URLs are never printed.
 """
 
 from __future__ import annotations
@@ -22,6 +31,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,6 +39,15 @@ from pathlib import Path
 import yaml
 
 SF_TIMEOUT_S = 120
+RETRY_ATTEMPTS = 3
+RETRY_WAIT_S = 5
+LOGIN_STATUSES = ("not-logged-in", "re-login", "wrong-user")
+DEFAULT_PATH = "/lightning/page/home"
+FIX_CMD = ("uv run --project certinia-i18n-explorer python -m certinia_i18n_explorer.sf_auth check --fix"
+           "  (from the working folder, in a PowerShell or Windows Terminal window)")
+LOGIN_WARNING = ("Before you log in: log out of Salesforce in the browser that opens, or pass --browser with "
+                 "another browser. The login takes the user that browser already has a session for, so the "
+                 "alias can silently get the wrong user.")
 
 
 def project_dir() -> Path:
@@ -52,6 +71,19 @@ Runner = Callable[[list[str]], tuple[int, dict]]
 
 class ConfigError(Exception):
     pass
+
+
+class AuthError(Exception):
+    """A role cannot be used. The message says why and how to fix it; it holds no token and no URL."""
+
+    def __init__(self, result: Result):
+        self.result = result
+        text = f"role {result.role} ({result.alias}): {result.status}: {result.detail}"
+        if result.status in LOGIN_STATUSES:
+            text += f"\nTo fix, run: {FIX_CMD}\nor log in by hand: {result.fix}"
+        elif result.fix:
+            text += f"\nTo fix: {result.fix}"
+        super().__init__(text)
 
 
 @dataclass
@@ -95,15 +127,19 @@ def load_config(path: Path) -> tuple[str, list[str], list[Role]]:
     return url, list(sf), roles
 
 
-def make_runner(sf_command: list[str]) -> Runner:
+def make_runner(sf_command: list[str], timeout: float | None = SF_TIMEOUT_S) -> Runner:
+    """timeout=None is for `login web`: it waits for a person, and Ctrl+C ends it.
+
+    A timeout would kill only pwsh on Windows and leave sf's node holding the OAuth callback port.
+    """
     def run(args: list[str]) -> tuple[int, dict]:
         try:
             proc = subprocess.run(
                 [*sf_command, *args], capture_output=True, encoding="utf-8",
-                errors="replace", timeout=SF_TIMEOUT_S,
+                errors="replace", timeout=timeout,
             )
         except subprocess.TimeoutExpired:
-            return -1, {"name": "Timeout", "message": f"sf did not answer in {SF_TIMEOUT_S} s (ETIMEDOUT)"}
+            return -1, {"name": "Timeout", "message": f"sf did not answer in {timeout} s (ETIMEDOUT)"}
         except FileNotFoundError as exc:
             return -1, {"name": "SfNotFound", "message": f"cannot start the sf CLI: {exc}"}
         for stream in (proc.stdout, proc.stderr):
@@ -173,6 +209,97 @@ def check_role(role: Role, instance_url: str, run: Runner) -> Result:
     return Result(role.name, role.alias, "ok", role.username)
 
 
+def has_terminal() -> bool:
+    """A person can answer on stdin. On Windows isatty() is also true for NUL, so ask the console."""
+    try:
+        if sys.stdin is None or not sys.stdin.isatty():
+            return False
+        if os.name != "nt":
+            return True
+        import ctypes
+        import msvcrt
+
+        mode = ctypes.c_uint32()
+        handle = msvcrt.get_osfhandle(sys.stdin.fileno())
+        return bool(ctypes.windll.kernel32.GetConsoleMode(handle, ctypes.byref(mode)))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+# Logs a role in with a person there: (role, failed check result, instance URL).
+Login = Callable[[Role, Result, str], None]
+Sleep = Callable[[float], None]
+
+
+def check_with_retry(role: Role, instance_url: str, run: Runner, sleep: Sleep = time.sleep) -> Result:
+    """check_role, repeated on `retry` (network or timeout), RETRY_ATTEMPTS times at most."""
+    result = check_role(role, instance_url, run)
+    for _ in range(RETRY_ATTEMPTS - 1):
+        if result.status != "retry":
+            break
+        sleep(RETRY_WAIT_S)
+        result = check_role(role, instance_url, run)
+    return result
+
+
+def ensure_login(role: Role, instance_url: str, run: Runner, login: Login | None = None,
+                 sleep: Sleep = time.sleep, result: Result | None = None) -> Result:
+    """Check the role (or take `result`, a check already made). On a login problem, with a person
+    there (`login`), log in once and check again."""
+    result = result or check_with_retry(role, instance_url, run, sleep)
+    if result.status in LOGIN_STATUSES and login is not None:
+        login(role, result, instance_url)
+        result = check_with_retry(role, instance_url, run, sleep)
+    return result
+
+
+def frontdoor_url(role: Role, instance_url: str, run: Runner, path: str = DEFAULT_PATH,
+                  login: Login | None = None, sleep: Sleep = time.sleep) -> str:
+    """A one-time frontdoor URL that opens `path` as the role. Never print or log it.
+
+    Without `login` (the MCP server, CI) a login problem raises AuthError at once.
+    """
+    result = ensure_login(role, instance_url, run, login, sleep)
+    if not result.ok:
+        raise AuthError(result)
+    args = ["org", "open", "--url-only", "--target-org", role.alias, "--path", path, "--json"]
+    for attempt in range(1, RETRY_ATTEMPTS + 1):
+        code, out = run(args)
+        if code == 0:
+            url = (out.get("result") or {}).get("url")
+            if not url:
+                raise AuthError(Result(role.name, role.alias, "error", "sf org open returned no URL"))
+            return url
+        result = _failure(role, out, instance_url)
+        if result.status != "retry" or attempt == RETRY_ATTEMPTS:
+            raise AuthError(result)
+        sleep(RETRY_WAIT_S)
+    raise AssertionError("unreachable")
+
+
+def interactive_login(login_run: Runner, browser: str | None = None,
+                      ask: Callable[[str], str] = input, out: Callable[[str], None] = print) -> Login:
+    """A Login for a person at the terminal: explains, waits for Enter, runs `sf org login web`."""
+    def login(role: Role, result: Result, instance_url: str) -> None:
+        out(f"\n{role.name} ({role.alias}): {result.status}: {result.detail}")
+        out(f"Log in as {role.username} (password + 2FA) in the browser that opens.")
+        out(LOGIN_WARNING)
+        try:
+            ask("Press Enter to open the browser (Ctrl+C to stop): ")
+        except EOFError:
+            out("\nno input: login skipped")
+            return
+        args = ["org", "login", "web", "--instance-url", instance_url, "--alias", role.alias]
+        if browser:
+            args += ["--browser", browser]
+        # The success payload holds the tokens: it is dropped; of an error only the first line is shown.
+        code, payload = login_run([*args, "--json"])
+        if code != 0:
+            out(f"login web failed: {_failure(role, payload, instance_url).detail}")
+
+    return login
+
+
 def format_results(results: list[Result]) -> str:
     rows = [("ROLE", "ALIAS", "STATUS", "DETAIL")] + [(r.role, r.alias, r.status, r.detail) for r in results]
     widths = [max(len(row[i]) for row in rows) for i in range(3)]
@@ -183,11 +310,15 @@ def format_results(results: list[Result]) -> str:
     return "\n".join(lines)
 
 
-def main(argv: list[str] | None = None, run: Runner | None = None) -> int:
+def main(argv: list[str] | None = None, run: Runner | None = None, login: Login | None = None) -> int:
     parser = argparse.ArgumentParser(prog="sf-auth", description="Check the sf CLI login of each role.")
     sub = parser.add_subparsers(dest="command", required=True)
     check = sub.add_parser("check", help="check every role of the run config")
     check.add_argument("--config", type=Path, default=None)
+    check.add_argument("--fix", action="store_true",
+                       help="log in (sf org login web) each role that needs it, then check it again")
+    check.add_argument("--browser", choices=("chrome", "edge", "firefox"), default=None,
+                       help="with --fix: the browser for the login")
     args = parser.parse_args(argv)
 
     try:
@@ -196,7 +327,22 @@ def main(argv: list[str] | None = None, run: Runner | None = None) -> int:
         print(f"config error: {exc}", file=sys.stderr)
         return 2
     run = run or make_runner(sf_command)
-    results = [check_role(role, instance_url, run) for role in roles]
+    check_fn = check_with_retry if args.fix else check_role
+    results = [check_fn(role, instance_url, run) for role in roles]
+    if args.fix and any(r.status in LOGIN_STATUSES for r in results):
+        if login is None and has_terminal():
+            login = interactive_login(make_runner(sf_command, timeout=None), args.browser)
+        if login is None:
+            print("stdin is not a terminal: cannot log in interactively. Run --fix in a PowerShell or "
+                  "Windows Terminal window, or log in by hand.\n")
+        else:
+            try:
+                results = [ensure_login(role, instance_url, run, login, result=r)
+                           for role, r in zip(roles, results)]
+            except KeyboardInterrupt:
+                print("\nstopped")
+                return 1
+            print()
     print(format_results(results))
     return 0 if all(r.ok for r in results) else 1
 

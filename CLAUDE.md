@@ -42,7 +42,9 @@ Claude Code plugin: an agent explores a bilingual en/fr-CA website through an MC
   `report_md.py` (pure renderer), `options.py` (argument parsing), `texts/tools.yaml` (every text the agent reads).
   `sf_auth.py`: auth preflight of the sf CLI roles. It reads `config/run.yaml` and `.tools/sf.ps1` from the
   working folder (`I18N_EXPLORER_PROJECT_DIR`, else the current directory). From the working folder:
-  `uv run --project certinia-i18n-explorer python -m certinia_i18n_explorer.sf_auth check`.
+  `uv run --project certinia-i18n-explorer python -m certinia_i18n_explorer.sf_auth check [--fix]`.
+  `frontdoor_url()` is how a run opens Salesforce; it never logs in by itself (the server's stdin is
+  MCP), so a login problem raises `AuthError` pointing to `check --fix`, which needs a real console.
   `sf_lang.py` (`LanguageSwitcher`): switches a role's own User language/locale for the passes and restores it;
   `languages.yaml` (default locale, `expect` per language) ships with the package.
 

@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-07
+
+### Added
+
+- A Salesforce run: `start_run --role ROLE [--start PATH]` opens the org of `config/run.yaml` as the
+  role through a one-time frontdoor URL (`sf_auth.frontdoor_url`), at `/lightning/page/home` by
+  default. The upstream mode with a base URL is unchanged.
+- The org lock: the main frame stays on the org's `my.salesforce.com`, `lightning.force.com` and
+  `file.force.com` hosts (the hosts the login and the home page go through). Links, new tabs and
+  redirects out of the org are refused, and the action's result says so.
+- Setup is off limits (`/lightning/setup/`, `/setup/`, `/ui/setup/`, `*.salesforce-setup.com`), and so
+  is `/secur/logout.jsp`, with a refusal of their own.
+- Settle in a Salesforce run, after every action including `fill`: no visible spinner (searched into shadow roots), no XHR/fetch in flight,
+  an unchanged DOM for 500 ms and content in `<main>`, at most 30 s. At the cap the result says the page
+  was still loading; the trajectory records `settle` per call.
+- Toasts: every toast an action raised is added to its result (kind, title, message) and to the
+  trajectory (`toasts`).
+- The frontdoor URL and its token never reach a result, the trajectory, `findings.json` or
+  `report.md`: an open failure has a fixed message, and login URLs and the token are redacted.
+- Verified live on the sandbox (read-only): the first `read_page` after the start has the Timesheet
+  Entry content, the SharePoint link and Setup are refused, the "Today" toast is collected, and the run
+  folder holds no frontdoor URL or token. Driven through the server's `Explorer`, not the plugin's
+  MCP path. Not checked live: toasts and settle after a write, `fill`, the hours grid.
+
 ## [0.1.0] - 2026-11-30
 
 ### Added

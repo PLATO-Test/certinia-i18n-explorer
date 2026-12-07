@@ -38,7 +38,8 @@ Claude Code plugin: an agent explores a bilingual en/fr-CA website through an MC
   A `SubagentStop` hook (type `mcp_tool`) calls the server's `record_agent` when an explorer agent stops:
   `observe.py` reads the model and effort level actually used from the agent's transcript.
 - `server/certinia_i18n_explorer/`: all logic. `session.py` (dispatch, budget accounting, trajectory, outputs),
-  `browser.py` (Playwright, origin lock), `findings.py` + `schema/findings.schema.json`, `coverage.py`,
+  `browser.py` (Playwright, origin lock; in a Salesforce run (`start_run --role`) the org lock, Setup off limits,
+  settle and toasts, see `../project/design.md` §2), `findings.py` + `schema/findings.schema.json`, `coverage.py`,
   `report_md.py` (pure renderer), `options.py` (argument parsing), `texts/tools.yaml` (every text the agent reads).
   `sf_auth.py`: auth preflight of the sf CLI roles. It reads `config/run.yaml` and `.tools/sf.ps1` from the
   working folder (`I18N_EXPLORER_PROJECT_DIR`, else the current directory). From the working folder:

@@ -2,7 +2,8 @@
 
 The agent has no JavaScript tool; these functions only implement read_page, inspect
 and page_info, and record page state (testids, open dialogs, form fill status) for
-the trajectory and coverage. Nothing here is specific to any app.
+the trajectory and coverage. Only the last three (ORG_INIT_JS, SETTLE_JS, TAKE_TOASTS_JS)
+are specific to Salesforce Lightning; the browser uses them in a Salesforce run only.
 """
 
 # read_page: the visible content as an indented, accessibility-style tree.
@@ -259,5 +260,69 @@ SUBMIT_INFO_JS = r"""
     fields_filled: filled, fields_empty: empty,
     fill: filled === 0 ? "empty" : (empty === 0 ? "filled" : "partial"),
   };
+}
+"""
+
+# Salesforce, in every document from its start: collect toast elements as they are added
+# (a toast disappears after 3-5 s). TAKE_TOASTS_JS reads and empties the list.
+ORG_INIT_JS = r"""
+(() => {
+  if (window.top !== window || window.__i18nToasts) return;
+  const list = window.__i18nToasts = [];
+  const SEL = ".forceToastMessage, .slds-notify_toast, .slds-notify--toast";
+  const add = (el) => { if (!list.includes(el)) list.push(el); };
+  const scan = (node) => {
+    if (node.nodeType !== 1) return;
+    if (node.matches(SEL)) add(node);
+    node.querySelectorAll(SEL).forEach(add);
+  };
+  new MutationObserver((records) => { for (const r of records) r.addedNodes.forEach(scan); })
+    .observe(document, {subtree: true, childList: true});
+})();
+"""
+
+# Salesforce: the toasts collected since the last call, as {kind, title, message}. Reads the
+# title and message elements, not the toast's whole text (that adds "Info notification.",
+# "Press Control + F6 ..." and "Close"). Works on toasts already removed from the page.
+TAKE_TOASTS_JS = r"""
+() => {
+  const list = window.__i18nToasts || [];
+  const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
+  return list.splice(0).map((el) => {
+    const text = (sel) => { const n = el.querySelector(sel); return n ? clean(n.textContent) : ""; };
+    const kind = (String(el.className).match(/slds-theme(?:--|_)(\w+)/) || [])[1] || "";
+    let title = text(".toastTitle"), message = text(".toastMessage");
+    if (!title && !message) message = text(".slds-notify__content") || clean(el.textContent);
+    return {kind, title, message};
+  });
+}
+"""
+
+# Salesforce: is Lightning still busy? A visible spinner; content in <main> (a visible
+# control and some text, not only a heading); and a signature (element count and text
+# length) that settle compares between polls. Walks into shadow roots: in Lightning's
+# synthetic shadow DOM, document.querySelectorAll does not return a component's elements.
+SETTLE_JS = r"""
+() => {
+  const all = (root, out) => {
+    for (const el of root.querySelectorAll("*")) { out.push(el); if (el.shadowRoot) all(el.shadowRoot, out); }
+    return out;
+  };
+  const shown = (el) => {
+    if (!el.checkVisibility({visibilityProperty: true, opacityProperty: true})) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 || r.height > 0;
+  };
+  const SPIN = /(^|\s)(slds-spinner|slds-spinner_container|forceInlineSpinner)(\s|$)/;
+  const CONTROL = "button, a[href], input, select, textarea, [role=button], [role=link], [role=tab], " +
+    "[role=gridcell], [role=checkbox], [role=combobox], [role=textbox], [role=menuitem]";
+  const els = all(document, []);
+  const spinner = els.some((el) =>
+    (el.localName === "lightning-spinner" || SPIN.test(typeof el.className === "string" ? el.className : "")) && shown(el));
+  const main = els.find((el) => (el.localName === "main" || el.getAttribute("role") === "main") && shown(el));
+  const text = clean((main || document.body || {}).innerText);
+  function clean(s) { return (s || "").replace(/\s+/g, " ").trim(); }
+  const content = !!main && text.length > 0 && all(main, []).some((el) => el.matches(CONTROL) && shown(el));
+  return {spinner, content, sig: `${els.length}:${text.length}`};
 }
 """

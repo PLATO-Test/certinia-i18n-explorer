@@ -10,6 +10,13 @@ form post, script, new tab) to another site with 204 No Content, so the browser 
 where it is. The guard sees only the first request of an HTTP redirect chain, so the
 page's URL is also checked after every navigation: a redirect that ended on another
 site is recorded as blocked, and the browser goes back to the page it was on.
+
+A Salesforce run (an Org) opens the org through a one-time frontdoor URL and locks the main
+frame to the org's own hosts instead of one origin. Setup and logging out are off limits.
+After every action it settles on Lightning's own signals (no visible spinner, no pending
+XHR/fetch, a DOM that stays the same for SETTLE_QUIET_S, content in <main>), up to a cap,
+and collects every toast the action raised. The frontdoor URL never leaves this module:
+redact() strips login URLs and the token from any text a run records.
 """
 
 from __future__ import annotations  # Playwright reads handler signatures; its types load in start()
@@ -17,17 +24,21 @@ from __future__ import annotations  # Playwright reads handler signatures; its t
 import asyncio
 import ipaddress
 import json
+import re
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import parse_qsl, urljoin, urlsplit
 
 if TYPE_CHECKING:  # imported in start(): the server answers Claude Code before it loads Playwright
     from playwright.async_api import Browser, BrowserContext, Locator, Page, Playwright
 
 from .options import DEFAULT_VIEWPORT
-from .page_js import INSPECT_JS, PAGE_INFO_JS, PAGE_STATE_JS, READ_PAGE_JS, SUBMIT_INFO_JS
+from .page_js import (INSPECT_JS, ORG_INIT_JS, PAGE_INFO_JS, PAGE_STATE_JS, READ_PAGE_JS, SETTLE_JS,
+                      SUBMIT_INFO_JS, TAKE_TOASTS_JS)
 
 ACTION_TIMEOUT_MS = 5000
 NAV_TIMEOUT_MS = 30000
@@ -126,6 +137,65 @@ def allowed_url(url: str, origin: str) -> bool:
     return scheme == lock_scheme and port == lock_port and host in (lock_host, www_twin(lock_host))
 
 
+# -- Salesforce ----------------------------------------------------------------
+# The hosts the main frame passes through when it opens the org and works in Lightning
+# (seen on the sandbox 2026-12-07): the login (my.salesforce.com/secur/frontdoor.jsp), the
+# content door (file.force.com/secur/contentDoor) and the app (lightning.force.com).
+# Static resources and the login iframe use other hosts; the lock does not apply to them.
+ORG_HOST_KINDS = ("my.salesforce.com", "lightning.force.com", "file.force.com")
+SETUP_HOST_SUFFIX = ".salesforce-setup.com"  # /lightning/setup/ on the app host redirects there
+OFF_LIMITS_PATHS = ("/lightning/setup/", "/setup/", "/ui/setup/", "/secur/logout.jsp")
+SETTLE_CAP_S = 30.0
+SETTLE_QUIET_S = 0.5
+SETTLE_POLL_S = 0.1
+LONG_POLL_PATHS = ("/cometd/",)  # streaming: always pending, not a sign of loading
+SECRET_URL = re.compile(r"(/secur/(?:frontdoor\.jsp|contentDoor))\?[^\s\"'<>\\]*", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class Org:
+    """The Salesforce org a run is locked to: the hosts its main frame may be on."""
+    name: str
+    hosts: frozenset[str]
+    origin: str  # the Lightning app's origin: the run's effective origin
+    scheme: str = "https"
+    port: int = 443
+
+    @classmethod
+    def from_instance_url(cls, instance_url: str) -> Org:
+        """<name>.sandbox.my.salesforce.com or <name>.my.salesforce.com (enhanced My Domain)."""
+        host = (urlsplit(instance_url).hostname or "").lower()
+        for kind in (".sandbox.", "."):
+            suffix = f"{kind}my.salesforce.com"
+            name = host.removesuffix(suffix)
+            if host.endswith(suffix) and name and "." not in name:
+                return cls(name=name, hosts=frozenset(f"{name}{kind}{h}" for h in ORG_HOST_KINDS),
+                           origin=f"https://{name}{kind}lightning.force.com")
+        raise ValueError(f"the instance URL is not a My Domain URL "
+                         f"(<name>[.sandbox].my.salesforce.com): {instance_url}")
+
+    def allows(self, url: str) -> bool:
+        """The org lock: one of the org's hosts, with the org's scheme and port, and not off limits."""
+        parts = origin_parts(url)
+        return (parts is not None and parts[0] == self.scheme and parts[2] == self.port
+                and parts[1] in self.hosts and not off_limits(url))
+
+
+def off_limits(url: str) -> bool:
+    """Setup (it changes the org's configuration) and logging out (it ends the run's session)."""
+    parts = origin_parts(url)
+    if parts is None:
+        return False
+    return parts[1].endswith(SETUP_HOST_SUFFIX) or f"{urlsplit(url).path.lower()}/".startswith(OFF_LIMITS_PATHS)
+
+
+def redact(text: str, secrets: tuple[str, ...] = ()) -> str:
+    """Drop the query of login URLs (it carries a one-time token) and every known secret."""
+    for secret in secrets:
+        text = text.replace(secret, "[redacted]")
+    return SECRET_URL.sub(r"\1?[redacted]", text)
+
+
 def effective_origin(base_url: str, landed_url: str | None) -> str:
     """The origin the lock uses: that of the URL the base URL landed on after redirects,
     or the base URL's own when the start page landed on no http(s) URL."""
@@ -153,17 +223,27 @@ class BrowserSession:
     # recorded for the trajectory
     blocked_navigations: list[str] = field(default_factory=list)
     native_dialogs: list[dict[str, str]] = field(default_factory=list)
+    # A Salesforce run: the org, and a blocking call that returns a fresh frontdoor URL
+    org: Org | None = None
+    opener: Callable[[], str] | None = None
+    settle_cap_s: float = SETTLE_CAP_S
+    last_settle: dict[str, Any] | None = None  # the last settle of the current call, for the trajectory
     _pw: Playwright | None = None
     _browser: Browser | None = None
     _context: BrowserContext | None = None
     page: Page | None = None
     _nav_count: int = 0
     _popups: list[Page] = field(default_factory=list)
+    _pending: set[Any] = field(default_factory=set)  # XHR/fetch requests in flight (Salesforce)
+    _secrets: tuple[str, ...] = ()
     # the lock: the base URL's own origin until open_base() has seen where it lands
     origin: str = field(init=False)
 
     def __post_init__(self) -> None:
-        self.origin = origin_of(self.base_url)
+        self.origin = self.org.origin if self.org else origin_of(self.base_url)
+
+    def redact(self, text: str) -> str:
+        return redact(text, self._secrets)
 
     def info(self) -> dict[str, Any]:
         """The browser this session runs, for the run's outputs. Only valid after start()."""
@@ -201,6 +281,11 @@ class BrowserSession:
         self._context.on("page", self._on_popup)  # after the main page exists
         self.page.on("framenavigated", self._on_nav)
         self.page.on("dialog", self._on_native_dialog)
+        if self.org is not None:
+            await self._context.add_init_script(ORG_INIT_JS)  # toasts; every document, from its start
+            self._context.on("request", self._on_request)
+            self._context.on("requestfinished", self._on_request_done)
+            self._context.on("requestfailed", self._on_request_done)
         await self._context.route("**/*", self._guard)  # covers new tabs too
 
     async def close(self) -> None:
@@ -225,7 +310,7 @@ class BrowserSession:
             main_frame_nav = request.is_navigation_request() and request.frame.parent_frame is None
         except Exception:  # a new tab's first request comes before its frame exists
             main_frame_nav = request.is_navigation_request()
-        if main_frame_nav and not allowed_url(request.url, self.origin):
+        if main_frame_nav and not self.same_origin(request.url):
             self.blocked_navigations.append(request.url)
             # 204 No Content: the browser stays on the current page (an abort would
             # leave it on Chromium's error page)
@@ -245,9 +330,16 @@ class BrowserSession:
         if page is not self.page:
             self._popups.append(page)
 
+    def _on_request(self, request) -> None:
+        if request.resource_type in ("xhr", "fetch") and not any(p in request.url for p in LONG_POLL_PATHS):
+            self._pending.add(request)
+
+    def _on_request_done(self, request) -> None:
+        self._pending.discard(request)
+
     # -- helpers -----------------------------------------------------------
     def same_origin(self, url: str) -> bool:
-        return allowed_url(url, self.origin)
+        return self.org.allows(url) if self.org else allowed_url(url, self.origin)
 
     def resolve(self, url: str) -> str:
         current = self.page.url if self.page and self.page.url.startswith("http") else self.base_url
@@ -256,6 +348,10 @@ class BrowserSession:
     def check_navigation(self, url: str) -> str:
         """The absolute URL navigate() would open, or Refused if it is off the origin."""
         absolute = self.resolve(url)
+        if self.org and off_limits(absolute):
+            raise Refused(self.messages.msg("off_limits", url=url))
+        if self.org and not self.same_origin(absolute):
+            raise Refused(self.messages.msg("refused_org", url=url, hosts=", ".join(sorted(self.org.hosts))))
         if not self.same_origin(absolute):
             raise Refused(self.messages.msg("refused", url=url, origin=self.origin))
         return absolute
@@ -268,10 +364,11 @@ class BrowserSession:
         if not off_site.startswith(("http://", "https://")) or self.same_origin(off_site):
             return None
         self.blocked_navigations.append(off_site)
-        try:
-            await page.go_back(wait_until="load", timeout=NAV_TIMEOUT_MS)
-        except Exception:
-            pass
+        if self.org is None:  # in Salesforce the history starts with the frontdoor URL: never go back there
+            try:
+                await page.go_back(wait_until="load", timeout=NAV_TIMEOUT_MS)
+            except Exception:
+                pass
         if not self.same_origin(page.url) and self.same_origin(url_before):
             try:
                 await page.goto(url_before, wait_until="load", timeout=NAV_TIMEOUT_MS)
@@ -281,9 +378,16 @@ class BrowserSession:
         return off_site
 
     def redirected_text(self, off_site: str) -> str:
+        if self.org and off_limits(off_site):
+            return self.messages.msg("off_limits_left", target=off_site, url=self.page.url)
+        if self.org:
+            return self.messages.msg("redirected_off_org", target=off_site, url=self.page.url)
         return self.messages.msg("redirected_off_site", target=off_site, origin=self.origin, url=self.page.url)
 
     async def _settle(self) -> None:
+        if self.org is not None:
+            self.last_settle = await self._settle_org()
+            return
         page = self.page
         await page.wait_for_timeout(150)
         for state, timeout in (("load", 10000), ("networkidle", 3000)):
@@ -292,6 +396,56 @@ class BrowserSession:
             except Exception:
                 pass
         await page.wait_for_timeout(150)
+
+    async def _settle_org(self) -> dict[str, Any]:
+        """Wait until Lightning has rendered: see _waiting_for. A quiet DOM alone is not enough
+        (the spike got an empty page): Lightning can sit still for seconds while Apex answers."""
+        started = time.monotonic()
+        signature, changed = None, started
+        while True:
+            try:
+                state = await self.page.evaluate(SETTLE_JS)
+            except Exception:  # a navigation replaced the document
+                state = None
+            now = time.monotonic()
+            if state is None or state["sig"] != signature:
+                signature, changed = (state or {}).get("sig"), now
+            waiting = self._waiting_for(state, now - changed)
+            elapsed_ms = round((now - started) * 1000)
+            if not waiting:
+                return {"settled": True, "ms": elapsed_ms}
+            if now - started >= self.settle_cap_s:
+                return {"settled": False, "ms": elapsed_ms, "waiting_for": waiting}
+            await asyncio.sleep(SETTLE_POLL_S)
+
+    def _waiting_for(self, state: dict[str, Any] | None, quiet_s: float) -> list[str]:
+        if state is None:
+            return ["page"]
+        waiting = []
+        if state["spinner"]:
+            waiting.append("spinner")
+        if self._pending:
+            waiting.append("requests")
+        if quiet_s < SETTLE_QUIET_S:
+            waiting.append("dom")
+        if not state["content"]:
+            waiting.append("content")
+        return waiting
+
+    def take_settle(self) -> dict[str, Any] | None:
+        settle, self.last_settle = self.last_settle, None
+        return settle
+
+    async def take_toasts(self) -> list[dict[str, str]]:
+        """The toasts shown since the last call, oldest first (Salesforce runs only). A toast
+        that comes after the action settled is returned with the next call."""
+        if self.org is None or self.page is None:
+            return []
+        try:
+            toasts = await self.page.evaluate(TAKE_TOASTS_JS)
+        except Exception:
+            return []
+        return [t for i, t in enumerate(toasts) if i == 0 or t != toasts[i - 1]]
 
     async def _follow_popups(self) -> tuple[str | None, str | None]:
         """A link that opens a new tab: close the tab, open its URL in the main page.
@@ -361,6 +515,27 @@ class BrowserSession:
         return bool((await self.state()).get("dialog_open"))
 
     # -- actions -----------------------------------------------------------
+    async def open_org(self) -> tuple[str, str]:
+        """Open the org through a fresh frontdoor URL and wait until Lightning has rendered.
+        Returns (URL, title). Raises SetupError, worded for the user, if it does not open."""
+        try:
+            url = await asyncio.to_thread(self.opener)
+        except Exception as exc:  # sf_auth.AuthError: says how to fix the login, holds no URL
+            raise SetupError(redact(str(exc))) from None
+        # the URL and its tokens (otp, cshc), not where it leads (startURL)
+        self._secrets = (url, *(v for k, v in parse_qsl(urlsplit(url).query)
+                                if len(v) >= 8 and k.lower() not in ("starturl", "returl")))
+        try:
+            await self.page.goto(url, wait_until="commit", timeout=NAV_TIMEOUT_MS)
+            await self.page.wait_for_url(self._landed, timeout=NAV_TIMEOUT_MS)
+        except Exception:  # Playwright's message holds the URL: never pass it on
+            raise SetupError(self.messages.msg("org_not_opened", seconds=NAV_TIMEOUT_MS // 1000)) from None
+        await self._settle()
+        return self.page.url, await self.page.title()
+
+    def _landed(self, url: str) -> bool:
+        return self.same_origin(url) and not urlsplit(url).path.lower().startswith("/secur/")
+
     async def open_base(self) -> tuple[str, int | None, str]:
         """Open the base URL, then lock the browser to the origin it landed on. If it does
         not open, the lock stays on the base URL's own origin."""
@@ -406,6 +581,8 @@ class BrowserSession:
         redirected = await self._return_if_off_site(url_before)
         popup, popup_off_site = await self._follow_popups()
         redirected = redirected or popup_off_site
+        if self.org and not redirected and self.blocked_navigations:
+            redirected = self.blocked_navigations[-1]  # a link out of the org: say so
         if redirected:
             navigated = page.url != url_before
         else:
@@ -427,6 +604,8 @@ class BrowserSession:
         loc = await self.locate(target)
         try:
             await loc.fill(value, timeout=ACTION_TIMEOUT_MS)
+            if self.org is not None:  # typeahead, totals, inline validation
+                await self._settle()
             return await loc.input_value(timeout=ACTION_TIMEOUT_MS)
         except Exception as exc:
             raise ToolError(self.messages.msg("error", message=_short(exc))) from None

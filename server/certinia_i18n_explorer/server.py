@@ -10,6 +10,7 @@ One server process lives as long as the Claude Code session. start_run opens a r
 """
 
 import asyncio
+import dataclasses
 import os
 import re
 from datetime import datetime
@@ -23,8 +24,8 @@ import mcp_types as types
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
-from . import observe, options, startup
-from .browser import BrowserSession, SetupError
+from . import observe, options, sf_auth, startup
+from .browser import BrowserSession, Org, SetupError
 from .findings import load_schema
 from .session import TOOL_NAMES, RunInfo, Session, input_schemas
 from .texts import Texts, load_texts
@@ -67,6 +68,20 @@ def run_folder(output_dir: str, run_id: str, base: Path) -> tuple[Path, str]:
     return folder, shown
 
 
+def salesforce(opts: options.RunOptions) -> tuple[str, Org, Any]:
+    """A Salesforce run from the run config: (base URL, org, opener). The base URL is the
+    instance URL plus the start path; the opener returns a fresh frontdoor URL for the role."""
+    instance_url, sf_command, roles = sf_auth.load_config(sf_auth.default_config())
+    role = next((r for r in roles if r.name == opts.role), None)
+    if role is None:
+        raise options.OptionsError(f"role {opts.role!r} is not in the run config; roles: "
+                                   f"{', '.join(r.name for r in roles)}")
+    org = Org.from_instance_url(instance_url)
+    runner = sf_auth.make_runner(sf_command)
+    base_url = instance_url.rstrip("/") + opts.start_path
+    return base_url, org, lambda: sf_auth.frontdoor_url(role, instance_url, runner, opts.start_path)
+
+
 def _content(block: dict[str, Any]) -> types.TextContent | types.ImageContent:
     if block["type"] == "image":
         return types.ImageContent(type="image", data=block["data"], mimeType=block["mimeType"])
@@ -100,6 +115,13 @@ class Explorer:
                 opts = options.parse(arguments)
             except options.OptionsError as exc:
                 return _result(self.texts.msg("run_not_started", message=exc, usage=options.USAGE), True)
+            org = opener = None
+            if opts.role is not None:
+                try:
+                    base_url, org, opener = salesforce(opts)
+                except (options.OptionsError, sf_auth.ConfigError, ValueError) as exc:
+                    return _result(self.texts.msg("run_not_started", message=exc, usage=options.USAGE), True)
+                opts = dataclasses.replace(opts, base_url=base_url)
             await self.close()
             base = project_dir()
             started = datetime.now().astimezone()
@@ -108,9 +130,9 @@ class Explorer:
             preset = options.PRESETS[opts.preset]
             info = RunInfo(run_id=folder.name, base_url=opts.base_url, plugin_version=version(DISTRIBUTION),
                            preset=opts.preset, model_configured=preset.model, effort_configured=preset.effort,
-                           run_dir=folder, display_dir=shown)
+                           run_dir=folder, display_dir=shown, role=opts.role)
             browser = BrowserSession(base_url=opts.base_url, messages=self.texts, headless=not opts.headed,
-                                     viewport=opts.viewport)
+                                     viewport=opts.viewport, org=org, opener=opener)
             session = Session(info=info, texts=self.texts, limits=opts.limits, browser=browser, schema=self.schema)
             try:
                 text = await session.start(arguments)

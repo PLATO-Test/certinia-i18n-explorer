@@ -105,6 +105,7 @@ class RunInfo:
     effort_configured: str
     run_dir: Path
     display_dir: str  # how the run folder is shown to the agent and the user
+    role: str | None = None  # a Salesforce run: the role of the run config it runs as
 
 
 @dataclass
@@ -145,23 +146,33 @@ class Session:
 
     # -- lifecycle -------------------------------------------------------------
     async def start(self, arguments: str) -> str:
-        """Open the browser at the base URL. Returns start_run's result."""
+        """Open the browser at the base URL (a Salesforce run: the org, as the role). Returns
+        start_run's result. Raises SetupError if the browser or the org does not open."""
         async with self.lock:
             event: dict[str, Any] = {"seq": 0, "ts": _now().isoformat(), "tool": "start_run",
                                      "args": {"arguments": arguments}}
             await self.browser.start()
             self.browser_info = self.browser.info()
             event["browser"] = self.browser_info
-            try:
-                final, status, title = await self.browser.open_base()
-                opened = self.texts.msg("navigated", url=final, status=status, title=title)
-            except ToolError as exc:
-                opened = str(exc)
+            if self.browser.org is not None:
+                final, title = await self.browser.open_org()
+                opened = self.texts.msg("opened_org", url=final, role=self.info.role, title=title)
+            else:
+                try:
+                    final, status, title = await self.browser.open_base()
+                    opened = self.texts.msg("navigated", url=final, status=status, title=title)
+                except ToolError as exc:
+                    opened = str(exc)
+            notes, extra = await self._browser_notes()
+            if notes:
+                opened += "\n" + "\n".join(notes)
+            event.update(extra)
             state = await self._record_state(0)
             lim = self.limits
             text = self.texts.msg("run_started", base_url=self.info.base_url, origin=self.browser.origin,
                                   output=self.info.display_dir, calls=lim.max_tool_calls, shots=lim.max_screenshots,
                                   minutes=f"{lim.max_minutes:g}", opened=opened)
+            text = self.browser.redact(text)
             event.update({"result": text, "budget": self.budget.snapshot()})
             self._add_state(event, state)
             self._log(event)
@@ -226,6 +237,11 @@ class Session:
                 if winding_down and name == "report_finding":
                     self.grace_reports += 1
             browser_call = accepted and name not in ("report_finding", "finish")
+            if browser_call:
+                notes, more = await self._browser_notes()
+                if notes:
+                    _append_line(blocks, "\n".join(notes))
+                extra.update(more)
             state = await self._record_state(seq) if browser_call else {}
 
             exhausted = self.budget.check_exhausted()
@@ -236,6 +252,9 @@ class Session:
                 line += "\n" + self.texts.msg("wrap_up", limit=self._limit_name(wrap))
             if not self.finished or name != "finish":
                 _append_line(blocks, line)
+            for block in blocks:
+                if block["type"] == "text":
+                    block["text"] = self.browser.redact(block["text"])
 
             result_text = "\n".join(b["text"] for b in blocks if b["type"] == "text")
             event.update({
@@ -300,9 +319,10 @@ class Session:
         tmp.replace(self.run_dir / "report.md")
 
     def _log(self, event: dict[str, Any]) -> None:
-        self.events.append(event)
+        line = self.browser.redact(json.dumps(event, ensure_ascii=False))
+        self.events.append(json.loads(line))
         with self.trajectory_file.open("a", encoding="utf-8", newline="\n") as out:
-            out.write(json.dumps(event, ensure_ascii=False) + "\n")
+            out.write(line + "\n")
 
     # -- budget text ---------------------------------------------------------
     def _limit_name(self, key: str | None) -> str:
@@ -314,6 +334,24 @@ class Session:
             "budget_line", calls=b.tool_calls, max_calls=lim.max_tool_calls, shots=b.screenshots,
             max_shots=lim.max_screenshots, minutes=f"{b.minutes():.1f}", max_minutes=f"{lim.max_minutes:g}",
         )
+
+    # -- what a Salesforce run adds to the result of each browser call -------
+    async def _browser_notes(self) -> tuple[list[str], dict[str, Any]]:
+        """The toasts the call raised, and a note if the page had not settled at the cap.
+        Returns (lines for the result, fields for the trajectory)."""
+        notes: list[str] = []
+        extra: dict[str, Any] = {}
+        if toasts := await self.browser.take_toasts():
+            extra["toasts"] = toasts
+            for toast in toasts:
+                text = " / ".join(json.dumps(t, ensure_ascii=False) for t in (toast["title"], toast["message"]) if t)
+                notes.append(self.texts.msg("toast", kind=toast["kind"] or "toast", text=text))
+        if settle := self.browser.take_settle():
+            extra["settle"] = settle
+            if not settle["settled"]:
+                notes.append(self.texts.msg("not_settled", seconds=f"{self.browser.settle_cap_s:g}",
+                                            waiting=", ".join(settle["waiting_for"])))
+        return notes, extra
 
     # -- state recorded after each browser call ------------------------------
     async def _record_state(self, seq: int) -> dict[str, Any]:

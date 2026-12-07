@@ -14,11 +14,14 @@ from urllib.parse import urlsplit
 from .budget import Limits
 
 DEFAULT_OUTPUT_DIR = "i18n-explorer-runs"
-USAGE = ("/i18n-explore[-quick|-opus-low|-opus-medium] <base-url> [--max-tool-calls N] [--max-screenshots N] "
-         "[--max-minutes N] [--output-dir DIR] [--headed] [--viewport WIDTHxHEIGHT]")
-FLAGS = ("--max-tool-calls", "--max-screenshots", "--max-minutes", "--output-dir", "--headed", "--viewport")
+USAGE = ("/i18n-explore[-quick|-opus-low|-opus-medium] <base-url> | --role ROLE [--start PATH] "
+         "[--max-tool-calls N] [--max-screenshots N] [--max-minutes N] [--output-dir DIR] [--headed] "
+         "[--viewport WIDTHxHEIGHT]")
+FLAGS = ("--max-tool-calls", "--max-screenshots", "--max-minutes", "--output-dir", "--headed", "--viewport",
+         "--role", "--start")
 BOOLEAN_FLAGS = ("--headed",)
 DEFAULT_VIEWPORT = (1920, 1080)
+DEFAULT_START = "/lightning/page/home"  # a Salesforce run (--role) starts here
 VIEWPORT_MIN = (320, 240)
 VIEWPORT_MAX = (3840, 2160)  # screenshots of a larger viewport cost the model too much
 
@@ -53,6 +56,10 @@ class RunOptions:
     preset: str = DEFAULT_PRESET
     headed: bool = False
     viewport: tuple[int, int] = DEFAULT_VIEWPORT
+    # A Salesforce run: the role of the run config (config/run.yaml) and the path it starts at.
+    # base_url is then empty; the server builds it from the run config's instance URL.
+    role: str | None = None
+    start_path: str = DEFAULT_START
 
 
 def _positive_int(flag: str, value: str) -> int:
@@ -125,8 +132,19 @@ def parse(arguments: str) -> RunOptions:
         else:
             positional.append(token)
         i += 1
-    if not positional:
-        raise OptionsError("the base URL is missing")
+    role = values.get("--role")
+    if role is not None:
+        if not role.strip():
+            raise OptionsError("--role must not be empty")
+        if positional:
+            raise OptionsError(f"--role opens Salesforce from the run config; leave out the URL {positional[0]}")
+    elif "--start" in values:
+        raise OptionsError("--start needs --role")
+    elif not positional:
+        raise OptionsError("the base URL is missing (or pass --role ROLE for a Salesforce run)")
+    start_path = values.get("--start", DEFAULT_START)
+    if not start_path.startswith("/"):
+        raise OptionsError(f"--start expects a path starting with '/', got {start_path!r}")
     if len(positional) > 1:
         raise OptionsError(f"expected one base URL, got {len(positional)}: {' '.join(positional)}")
     limits = Limits(
@@ -143,6 +161,7 @@ def parse(arguments: str) -> RunOptions:
     preset = values.get("--preset", DEFAULT_PRESET)
     if preset not in PRESETS:
         raise OptionsError(f"unknown preset {preset!r}; presets: {', '.join(PRESETS)}")
-    return RunOptions(base_url=check_base_url(positional[0]), limits=limits, output_dir=output_dir,
-                      preset=preset, headed="--headed" in values,
-                      viewport=_viewport(values["--viewport"]) if "--viewport" in values else DEFAULT_VIEWPORT)
+    return RunOptions(base_url=check_base_url(positional[0]) if role is None else "", limits=limits,
+                      output_dir=output_dir, preset=preset, headed="--headed" in values,
+                      viewport=_viewport(values["--viewport"]) if "--viewport" in values else DEFAULT_VIEWPORT,
+                      role=role.strip() if role is not None else None, start_path=start_path)

@@ -5,12 +5,13 @@
 tools:
   start_run: >-
     Start a run. Pass the arguments you were given, verbatim, as one string: the base
-    URL, optionally followed by budget and browser options. Opens the browser at the base
-    URL and returns your budget.
+    URL (or --role for a Salesforce run), optionally followed by budget and browser
+    options. Opens the browser at the base URL and returns your budget.
   navigate: >-
     Open a page of the application. Accepts an absolute URL on the same site as the
-    base URL, or a path starting with '/'. Other sites are refused. Returns the final
-    URL after redirects, the HTTP status and the page title.
+    base URL, or a path starting with '/'. Other sites are refused; in a Salesforce run
+    the site is the org's own domains, and Setup is refused. Returns the final URL after
+    redirects, the HTTP status and the page title.
   read_page: >-
     Return the visible content of the current page as an indented tree: role,
     accessible name, visible text, data-testid, link targets, form fields and images.
@@ -60,6 +61,14 @@ messages:
   navigated: "navigated: {url} · status {status} · title \"{title}\""
   refused: "refused: {url} is not on {origin}"
   redirected_off_site: "refused: redirected off the site to {target}, which is not on {origin}. The browser is back on {url}."
+  opened_org: "opened {url} as role {role} · title \"{title}\""
+  org_not_opened: "Salesforce did not open within {seconds} s after the login link. Check the network and the org, then start the run again."
+  refused_org: "refused: {url} is not in the Salesforce org ({hosts})"
+  redirected_off_org: "refused: the action led out of the Salesforce org to {target}. The browser is back on {url}."
+  off_limits: "refused: {url} is Setup or log out, which are off limits in this run. Stay in the application."
+  off_limits_left: "refused: the action led to {target}, which is Setup or log out and off limits in this run. The browser is back on {url}."
+  toast: "toast ({kind}): {text}"
+  not_settled: "note: the page was still loading after {seconds} s (waiting for: {waiting}). Read it again before you judge that something is missing."
   clicked: "clicked · now {url} ({nav}) · dialog open: {dialog}"
   pressed: "pressed {key} · now {url} ({nav}) · dialog open: {dialog}"
   nav_navigated: navigated

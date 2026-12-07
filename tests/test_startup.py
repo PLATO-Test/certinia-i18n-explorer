@@ -143,7 +143,7 @@ def test_server_marks_its_start_and_its_first_tool_list(tmp_path):
         assert not (ready_dir / f"{SESSION}.ready").exists()
         proc.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
         tools = request(2, "tools/list", {})
-        assert len(tools["result"]["tools"]) == 13
+        assert len(tools["result"]["tools"]) == 15
         assert (ready_dir / f"{SESSION}.ready").is_file()
     finally:
         proc.stdin.close()

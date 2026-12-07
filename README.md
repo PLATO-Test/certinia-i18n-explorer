@@ -1,7 +1,7 @@
 # i18n-explorer
 
-A Claude Code plugin that sends an AI agent through a bilingual English/French (fr-CA)
-website in a real browser and writes a report of the localization problems it finds.
+A Claude Code plugin that sends an AI agent through Certinia PSA in Salesforce, first in English,
+then in a target language, in a real browser and writes a report of the localization problems it finds.
 
 New to the plugin? [Getting started](docs/getting-started.md) walks you through the setup
 on Windows step by step, up to a first report.
@@ -82,13 +82,13 @@ The first time, Claude Code asks you to approve the plugin's tools. To skip the 
 add this rule to `permissions.allow` in your settings:
 
 ```text
-mcp__plugin_i18n-explorer_explorer
+mcp__plugin_certinia-i18n-explorer_explorer
 ```
 
 To run without the interactive UI:
 
 ```bash
-claude -p "/i18n-explore https://www.example.ca" --allowedTools mcp__plugin_i18n-explorer_explorer
+claude -p "/i18n-explore https://www.example.ca" --allowedTools mcp__plugin_certinia-i18n-explorer_explorer
 ```
 
 ## Configuration
@@ -202,7 +202,7 @@ An example run is in [examples/sample-report](examples/sample-report/report.md).
 | The run fails at once with "Agent 'certinia-i18n-explorer:explorer' would be spawned with zero tools" | The plugin's MCP server was not connected yet when the agent started: its Python environment was still installing, or the server was still starting. The plugin's `SessionStart` hook waits up to 30 seconds for the server; it does not help if hooks are turned off (`disableAllHooks`), if `uv` fails, or if the server takes longer. Wait until `/mcp` shows `plugin:certinia-i18n-explorer:explorer` as connected, then run the command again. If it keeps happening, let Claude Code wait longer for the server at startup: add `"MCP_CONNECT_TIMEOUT_MS": "30000"` to `env` in `~/.claude/settings.json`. |
 | On Windows, after a plugin update that changes a dependency, a new session starts without the plugin's server | Another Claude Code session that uses the plugin is still open. Its server keeps the plugin's Python environment in use, so the `SessionStart` hook cannot update it (`failed to remove file …\….pyd: … being used by another process`). Close the other sessions, then restart Claude Code or reconnect the server in `/mcp`. An update from 0.5.2 or earlier can fail the same way once, on `…\i18n-explorer-mcp.exe`. A plugin installed with `--scope local` is loaded only by sessions in its folder, which makes this less likely. |
 | `/mcp` shows the `plugin:certinia-i18n-explorer:explorer` server as failed | Select it in `/mcp` and reconnect; Claude Code does not reconnect a failed local server by itself. On a first start, the server may have waited for the install longer than Claude Code's 30-second start timeout: set `MCP_TIMEOUT` as shown in [Setup](#setup). If it still fails, check that `uv --version` works in the terminal Claude Code was started from, then restart Claude Code. |
-| Every tool call asks for approval | Add `mcp__plugin_i18n-explorer_explorer` to `permissions.allow`, or pass it to `--allowedTools` in headless mode. |
+| Every tool call asks for approval | Add `mcp__plugin_certinia-i18n-explorer_explorer` to `permissions.allow`, or pass it to `--allowedTools` in headless mode. |
 | `navigate` answers "refused: … is not on …" | The page is on another origin than the one the start page landed on (shown in `report.md`). Start the run from a base URL on the site you want to test. |
 | The report's status is `incomplete` | The agent stopped before calling `finish`, for example because of a rate limit or an interruption. The findings recorded so far are in the report. |
 | `report.md` shows the model or effort level as "used: not observed" | The plugin's `SubagentStop` hook did not run (hooks turned off with `disableAllHooks`, the run was interrupted, or a Claude Code version without `mcp_tool` hooks), or the agent's transcript could not be read. The configured values are still recorded. |

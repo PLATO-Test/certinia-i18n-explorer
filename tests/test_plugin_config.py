@@ -13,7 +13,7 @@ from certinia_i18n_explorer.options import PRESETS, Preset
 from certinia_i18n_explorer.server import RECORD_AGENT, RECORD_SCHEMA, Explorer
 
 ROOT = Path(__file__).resolve().parents[1]
-PREFIX = "mcp__plugin_i18n-explorer_explorer__"
+PREFIX = "mcp__plugin_certinia-i18n-explorer_explorer__"
 SKILLS = {"default": ROOT / "skills" / "i18n-explore" / "SKILL.md",
           "quick": ROOT / "skills" / "i18n-explore-quick" / "SKILL.md",
           "opus-low": ROOT / "skills" / "i18n-explore-opus-low" / "SKILL.md",

@@ -22,9 +22,10 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from . import coverage, report_md
-from .browser import BrowserSession, Refused, Target, ToolError, origin_of
+from .browser import BrowserSession, Refused, SetupError, Target, ToolError, origin_of
 from .budget import Budget, Limits
 from .findings import SCHEMA_VERSION, FindingStore, report_schema, validate_document, write_json
+from .passes import TOTAL_PASSES, Checkpoint, PassError, Passes, lang_matches
 from .texts import Texts
 
 READ_PAGE_CAP = 12000
@@ -33,7 +34,7 @@ READ_PAGE_CAP = 12000
 GRACE_REPORTS = 25
 
 TOOL_NAMES = ("navigate", "read_page", "screenshot", "click", "fill", "select", "press",
-              "inspect", "page_info", "report_finding", "finish")
+              "inspect", "page_info", "checkpoint", "next_pass", "report_finding", "finish")
 
 _TARGET = {
     "type": "object",
@@ -69,6 +70,8 @@ def input_schemas(schema: dict[str, Any]) -> dict[str, dict[str, Any]]:
         "press": obj({"key": {"type": "string"}, "target": _TARGET}, ["key"]),
         "inspect": obj({"target": _TARGET}, ["target"]),
         "page_info": obj({}),
+        "checkpoint": obj({"name": {"type": "string"}}, ["name"]),
+        "next_pass": obj({}),
         "report_finding": obj(_strip_descriptions(report["properties"]), report["required"]),
         "finish": obj({"summary": {"type": "string"}}, ["summary"]),
     }
@@ -116,6 +119,7 @@ class Session:
     browser: BrowserSession
     schema: dict[str, Any]
     events: list[dict[str, Any]] = field(default_factory=list)
+    passes: Passes | None = None  # a Salesforce run with --lang: the EN pass, then the target language
 
     def __post_init__(self) -> None:
         self.budget = Budget(self.limits)
@@ -132,7 +136,7 @@ class Session:
         self.screenshots: list[dict[str, Any]] = []
         self.path_events: list[tuple[int, str]] = []  # (seq, page path) after each browser call
         self.last_lang: str | None = None
-        self.store = FindingStore(self.schema, self.texts, self._evidence_for)
+        self.store = FindingStore(self.schema, self.texts, self._evidence_for, self._pass_context)
         self.run_dir = self.info.run_dir
         (self.run_dir / "screenshots").mkdir(parents=True, exist_ok=True)
         self.trajectory_file = self.run_dir / "trajectory.jsonl"
@@ -140,6 +144,7 @@ class Session:
             "navigate": self._navigate, "read_page": self._read_page, "screenshot": self._screenshot,
             "click": self._click, "fill": self._fill, "select": self._select, "press": self._press,
             "inspect": self._inspect, "page_info": self._page_info,
+            "checkpoint": self._checkpoint, "next_pass": self._next_pass,
             "report_finding": self._report_finding, "finish": self._finish,
         }
         assert tuple(self._impl) == TOOL_NAMES
@@ -155,8 +160,15 @@ class Session:
             self.browser_info = self.browser.info()
             event["browser"] = self.browser_info
             if self.browser.org is not None:
+                if self.passes is not None:  # pass 1: save the language, clear the week, set en_US:en_CA
+                    record = await self._pass_step(self.passes.begin)
+                    event["cleanup"] = {"pass": record.number, "deleted": record.deleted}
                 final, title = await self.browser.open_org()
                 opened = self.texts.msg("opened_org", url=final, role=self.info.role, title=title)
+                if self.passes is not None:
+                    await self._check_language(self.passes.current.pair)
+                    opened += "\n" + self.texts.msg("pass_1_started", total=TOTAL_PASSES, lang=record.pair,
+                                                    deleted=len(record.deleted))
             else:
                 try:
                     final, status, title = await self.browser.open_base()
@@ -167,6 +179,7 @@ class Session:
             if notes:
                 opened += "\n" + "\n".join(notes)
             event.update(extra)
+            event.update(self._pass_fields())
             state = await self._record_state(0)
             lim = self.limits
             text = self.texts.msg("run_started", base_url=self.info.base_url, origin=self.browser.origin,
@@ -196,6 +209,7 @@ class Session:
         try:
             await self.browser.close()
         finally:
+            await self._restore_language()  # every way out of a run ends here
             self.write_outputs()
 
     # -- the single entry point for every tool call -------------------------
@@ -263,6 +277,7 @@ class Session:
                 "is_error": is_error,
                 "elapsed_s": round(time.monotonic() - started, 3),
                 "budget": self.budget.snapshot(),
+                **self._pass_fields(),
                 **extra,
             })
             self._add_state(event, state)
@@ -307,6 +322,8 @@ class Session:
             "observed": self.observed,
             "browser": self.browser_info,
         }
+        if self.passes is not None:
+            run.update(self.passes.document())
         return {"run": run, "findings": list(self.store.findings)}
 
     def write_outputs(self) -> None:
@@ -323,6 +340,43 @@ class Session:
         self.events.append(json.loads(line))
         with self.trajectory_file.open("a", encoding="utf-8", newline="\n") as out:
             out.write(line + "\n")
+
+    # -- the passes (a Salesforce run with --lang) ----------------------------
+    def _pass_fields(self) -> dict[str, Any]:
+        record = self.passes.current if self.passes else None
+        return {"pass": record.number, "pass_lang": str(record.pair)} if record else {}
+
+    def _pass_number(self) -> int | None:
+        record = self.passes.current if self.passes else None
+        return record.number if record else None
+
+    def _pass_context(self) -> dict[str, Any] | None:
+        record = self.passes.current if self.passes else None
+        if record is None:
+            return None
+        return {"pass": record.number, "pass_lang": str(record.pair), "checkpoints": list(record.checkpoints)}
+
+    async def _pass_step(self, step):
+        """A blocking sf step (language, cleanup) in a thread. A PassError is a SetupError at the start."""
+        try:
+            return await asyncio.to_thread(step)
+        except PassError as exc:
+            raise SetupError(str(exc)) from None
+
+    async def _check_language(self, pair) -> None:
+        """The browser must show the pass's language: <html lang> of the page it opened."""
+        shown = (await self.browser.state()).get("lang")
+        if not lang_matches(pair, shown):
+            raise SetupError(self.texts.msg("language_not_shown", lang=pair, shown=shown or "none"))
+
+    async def _restore_language(self) -> str:
+        return await asyncio.to_thread(self.passes.restore) if self.passes else ""
+
+    async def end_passes(self) -> None:
+        """The agent stopped (finished, crashed, hit a turn limit): the language goes back now."""
+        async with self.lock:
+            await self._restore_language()
+            self.write_outputs()
 
     # -- budget text ---------------------------------------------------------
     def _limit_name(self, key: str | None) -> str:
@@ -382,7 +436,10 @@ class Session:
         """The latest screenshot of the page, then its latest trajectory entry."""
         want = norm_path(urlsplit(url).path) if url else None
         evidence: list[str] = []
-        shot = next((s for s in reversed(self.screenshots) if want and norm_path(s["path"]) == want), None)
+        # the URLs of a Salesforce page are the same in both languages: only this pass's screenshots count
+        current = self._pass_number()
+        shot = next((s for s in reversed(self.screenshots)
+                     if want and norm_path(s["path"]) == want and s.get("pass") == current), None)
         if shot:
             evidence.append(shot["file"])
         at = next((s for s, path in reversed(self.path_events) if want and norm_path(path) == want), seq)
@@ -422,7 +479,8 @@ class Session:
         data, clipped = await self.browser.screenshot(full, self.run_dir / rel)
         self.budget.screenshots += 1
         path = (await self.browser.state()).get("path")
-        self.screenshots.append({"seq": seq, "file": rel, "path": path, "full_page": full, "clipped": clipped})
+        self.screenshots.append({"seq": seq, "file": rel, "path": path, "full_page": full, "clipped": clipped,
+                                 "pass": self._pass_number()})
         blocks = [
             {"type": "image", "data": base64.b64encode(data).decode("ascii"), "mimeType": "image/png"},
             _text(self.texts.msg("screenshot_saved", k=self.budget.screenshots, max=self.limits.max_screenshots)),
@@ -454,6 +512,58 @@ class Session:
     async def _page_info(self, args, seq):
         return [_text(await self.browser.page_info())], {}
 
+    async def _checkpoint(self, args, seq):
+        passes = self.passes
+        if passes is None or passes.current is None:
+            raise Refused(self.texts.msg("no_passes"))
+        try:
+            name = passes.check_name(args.get("name"))
+        except PassError as exc:
+            raise Refused(self.texts.msg("checkpoint_refused", message=exc)) from None
+        record = passes.current
+        text = await self.browser.read_page(READ_PAGE_CAP)
+        url = self.browser.page.url
+        shot = f"screenshots/checkpoint-p{record.number}-{name}.png"
+        # kept for the run's evidence; not returned to the agent, so not counted against its screenshots
+        _, clipped = await self.browser.screenshot(False, self.run_dir / shot)
+        self.screenshots.append({"seq": seq, "file": shot, "path": urlsplit(url).path, "full_page": False,
+                                 "clipped": clipped, "pass": record.number})
+        reference = passes.reference(name)  # pass 2: what the same state looked like in pass 1
+        folder = self.run_dir / "checkpoints"
+        folder.mkdir(exist_ok=True)
+        (folder / f"p{record.number}-{name}.txt").write_text(f"{url}\n\n{text}\n", encoding="utf-8", newline="\n")
+        record.checkpoints[name] = Checkpoint(name, url, text, shot)
+        head = self.texts.msg("checkpoint_saved", name=name, n=record.number, total=TOTAL_PASSES,
+                              lang=record.pair, url=url)
+        if record.number == 1:
+            body = ""
+        elif reference is None:
+            body = "\n" + self.texts.msg("checkpoint_no_reference", name=name)
+        else:
+            body = "\n" + self.texts.msg("checkpoint_reference", name=name, lang=passes.records[0].pair,
+                                         url=reference.url, text=reference.text)
+        return [_text(head + body)], {"checkpoint": name}
+
+    async def _next_pass(self, args, seq):
+        passes = self.passes
+        if passes is None or passes.current is None:
+            raise Refused(self.texts.msg("no_passes"))
+        previous = list(passes.current.checkpoints)
+        try:
+            record = await asyncio.to_thread(passes.next_pass)
+        except PassError as exc:
+            raise Refused(self.texts.msg("next_pass_refused", message=exc)) from None
+        # the browser's Lightning session follows the user's language through a fresh login
+        final, title = await self.browser.open_org()
+        try:
+            await self._check_language(record.pair)
+        except SetupError as exc:
+            raise ToolError(str(exc)) from None
+        text = self.texts.msg("pass_2_started", total=TOTAL_PASSES, lang=record.pair, deleted=len(record.deleted))
+        text += "\n" + self.texts.msg("opened_org", url=final, role=self.info.role, title=title)
+        text += "\n" + self.texts.msg("pass_checkpoints", names=", ".join(previous) or "none")
+        return [_text(text)], {"cleanup": {"pass": record.number, "deleted": record.deleted}}
+
     async def _report_finding(self, args, seq):
         reply = self.store.report(args, seq)
         return [_text(reply)], {"finding_event": self.store.events[-1]["event"]}
@@ -468,4 +578,6 @@ class Session:
                                for s in ("high", "medium", "low"))
         text = self.texts.msg("finish_result", status=self.status(), count=len(findings),
                               severities=severities, report=f"{self.info.display_dir}/report.md")
+        if self.passes is not None:  # before the result is built, so a failed restore reaches the agent
+            text += "\n" + await self._restore_language()
         return [_text(text)], {}

@@ -117,6 +117,18 @@ def _site(run: dict[str, Any]) -> list[tuple[str, str]]:
     return [("Site", text)]
 
 
+def _passes(run: dict[str, Any]) -> list[tuple[str, str]]:
+    """A run with two passes: the language of each, what was cleaned before it, and the restore."""
+    if not run.get("passes"):
+        return []
+    rows = [(f"Pass {p['pass']}", f"{code(p['pass_lang'])} · {len(p['checkpoints'])} checkpoints · "
+                                  f"{len(p['deleted_timecards'])} Saved timecards deleted before it")
+            for p in run["passes"]]
+    restored = run.get("language_restored")
+    state = {True: "restored", False: "NOT restored: set it back by hand", None: "not restored yet"}[restored]
+    return [*rows, ("User's language", f"{code(run.get('language_original'))} · {state}")]
+
+
 def _metadata(run: dict[str, Any], count: int) -> list[str]:
     used, lim = run["budget_used"], run["limits"]
     exhausted = f" · limit reached: {LIMIT_NAMES.get(used['exhausted'], used['exhausted'])}" if used["exhausted"] else ""
@@ -130,6 +142,7 @@ def _metadata(run: dict[str, Any], count: int) -> list[str]:
         ("Budget used", f"{used['tool_calls']}/{lim['max_tool_calls']} tool calls · "
                         f"{used['screenshots']}/{lim['max_screenshots']} screenshots · "
                         f"{used['minutes']:g}/{lim['max_minutes']:g} min{exhausted}"),
+        *_passes(run),
         ("Preset", run.get("preset") or "—"),
         *_model_and_effort(run),
         ("Browser", _browser(run)),
@@ -159,12 +172,15 @@ def _summary_table(findings: list[dict[str, Any]]) -> list[str]:
 
 def _finding(f: dict[str, Any]) -> list[str]:
     where = "French" if f["locale"] == "fr" else "English"
+    in_pass = [f"- **Pass:** {f['pass']} ({code(f['pass_lang'])})" + (f" · checkpoint {code(f['checkpoint'])}"
+                                                                    if f.get("checkpoint") else "")] if "pass" in f else []
     return [
         f"### {f['id']} · {f['category']} · {f['severity']}",
         "",
         f"{f['description']}",
         "",
         f"- **Appears in:** {where} version",
+        *in_pass,
         f"- **FR URL:** {link(f['fr_url'])}",
         f"- **EN URL:** {link(f['en_url'])}",
         f"- **Element:** {code(f['element'])}",

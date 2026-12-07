@@ -4,6 +4,71 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-07
+
+### Added
+
+- Two passes in one run: `start_run --role ROLE --lang <LanguageLocaleKey>:<LocaleSidKey>` (for example
+  `fr:fr_CA`, validated against `languages.yaml`; the target must not be English). Pass 1 is the
+  English baseline (`en_US:en_CA`: English with the Canadian formats the real users have), pass 2 the target language. Without `--lang` a run is as in 0.2.0: one pass,
+  the user's language untouched, no cleanup.
+- Agent tool `checkpoint(name)`: saves the page text, the URL and a screenshot (`checkpoints/p<N>-<name>.txt`,
+  `screenshots/checkpoint-p<N>-<name>.png`; not counted against the screenshot budget). In pass 2, a checkpoint
+  with a name used in pass 1 returns the English text of that state; an unknown name says there is no reference.
+  A name is used once per pass.
+- Agent tool `next_pass`: cleans the data, switches the user to the target language, opens the start page through a
+  fresh frontdoor URL in the same browser context and checks that `<html lang>` shows the language. It returns the
+  checkpoint names of pass 1. A second call is refused.
+- Data cleanup before each pass: the `resource` user's own Saved `pse__Timecard_Header__c` records whose week
+  contains today are deleted by Id (the Contact is found by `pse__Salesforce_User__c`; timecard splits go with their
+  header). The week is scanned first: a timecard in any other status stops the pass with the Ids and their statuses,
+  and nothing is deleted. Ids and counts are in the trajectory (`cleanup`) and `run.passes[].deleted_timecards`.
+- The saved language/locale goes back on every way out: `finish` (before its result is built, so a failed restore
+  reaches the agent), a new `start_run`, a start that fails, the end of the agent (the `SubagentStop` hook), and
+  the server's shutdown. A restore that fails is in the result, in `findings.json` and in the report, and the next
+  run with `--lang` refuses to start (it would save the wrong language as the original). Best effort: a server
+  process that Windows kills, or a machine that loses power, restores nothing; the crash state file is later.
+- A finding's evidence screenshot comes only from its own pass (the URLs of a Salesforce page are the same in both
+  languages).
+- Trajectory events, findings and the report say which pass they belong to: `pass` and `pass_lang`
+  (`<LanguageLocaleKey>:<LocaleSidKey>`); a finding also has `checkpoint`.
+- Findings schema 1.5.0 (optional fields only; see `docs/findings-schema.md`).
+
+### Changed
+
+- The frontdoor secrets of every opening of the org are redacted, not only those of the latest one.
+- `agents/*.md`: only the `tools:` line (the two new tools; the runtime and the tests require it). The prompt
+  bodies are unchanged, so they still describe the upstream fr/en site comparison; the two-pass flow is taught by
+  the results of `start_run`, `checkpoint` and `next_pass` and by their descriptions (`texts/tools.yaml`).
+  The skills' bodies are fixed by a test; only `argument-hint` changed.
+
+### Fixed
+
+- The agents listed their tools under the upstream prefix `mcp__plugin_i18n-explorer_explorer__`, so
+  `/i18n-explore` of this plugin (`certinia-i18n-explorer`) would start the agent with none of the server's
+  tools. The prefix is now `mcp__plugin_certinia-i18n-explorer_explorer__` (agents, test, README,
+  getting started). Broken since the fork (0.1.0).
+- The agent's instructions described the upstream bilingual site (find the language switch, compare EN/FR
+  side by side). They now describe the Salesforce run: two passes, `checkpoint` / `next_pass`, what the
+  agent may change (Save yes; Submit only up to its dialog, then Cancel; no Recall/Approve/Reject/Delete),
+  and how to fill the finding fields when the URLs are the same in both languages. Descriptions of the
+  plugin, agents and skills no longer speak of a bilingual English/French website.
+
+### Verified
+
+- `uv run pytest` (unit tests with a mocked `sf` and a stub browser: option parsing, the cleanup, the pass state
+  machine, restore on finish, close, end of agent and a failed start, a failed restore) and `claude plugin validate .`.
+- Live on the sandbox (headless, driven through the server's `Explorer`, not the plugin's MCP path): a run with
+  `--lang fr:fr_CA` for `resource`. The user's language read back before (`en_US:en_CA`), `en_US:en_US` in pass 1,
+  `fr:fr_CA` in pass 2, `en_US:en_CA` after `finish`. The page title was "Home | Salesforce", then "Accueil |
+  Salesforce" with `<html lang="fr">`. One checkpoint in each pass: pass 2 returned the pass 1 text, a new name
+  said there was no reference, a second `next_pass` was refused. The run folder holds no frontdoor URL, `otp=`
+  or session id. (This check ran with an `en_US:en_US` baseline; it was changed to `en_US:en_CA` afterwards,
+  covered by unit tests, not re-run live.)
+- The cleanup live: only the scan. The week had no timecards, so it was checked as "nothing to delete"; no record
+  was deleted. A real delete, and a blocked week, are covered by the mocked tests only.
+  `sf data delete record --help` confirms the flags used (`--sobject`, `--record-id`).
+
 ## [0.2.0] - 2026-12-07
 
 ### Added

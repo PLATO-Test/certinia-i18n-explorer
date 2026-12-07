@@ -104,6 +104,10 @@ class LanguageSwitcher:
                             + (f"; fix: {r.fix}" if r.fix else ""))
         return out.get("result") or {}
 
+    def sf(self, args: list[str]) -> dict:
+        """One sf call as the role (adds --target-org and --json); raises LangError on a failure."""
+        return self._sf(args)
+
     def _resolve_user(self) -> str:
         """The record ID of the alias's own user; refuses when it is not the configured user."""
         actual = str(self._sf(["org", "display"]).get("username", ""))

@@ -27,6 +27,7 @@ from mcp.server.stdio import stdio_server
 from . import observe, options, sf_auth, startup
 from .browser import BrowserSession, Org, SetupError
 from .findings import load_schema
+from .passes import Passes
 from .session import TOOL_NAMES, RunInfo, Session, input_schemas
 from .texts import Texts, load_texts
 
@@ -82,6 +83,15 @@ def salesforce(opts: options.RunOptions) -> tuple[str, Org, Any]:
     return base_url, org, lambda: sf_auth.frontdoor_url(role, instance_url, runner, opts.start_path)
 
 
+def passes_for(opts: options.RunOptions) -> Passes | None:
+    """The two passes of a run with --lang (None without it): the role's own language switcher."""
+    if opts.lang is None:
+        return None
+    instance_url, sf_command, roles = sf_auth.load_config(sf_auth.default_config())
+    role = next(r for r in roles if r.name == opts.role)  # salesforce() has checked it
+    return Passes(role, sf_auth.make_runner(sf_command), instance_url, opts.lang)
+
+
 def _content(block: dict[str, Any]) -> types.TextContent | types.ImageContent:
     if block["type"] == "image":
         return types.ImageContent(type="image", data=block["data"], mimeType=block["mimeType"])
@@ -99,6 +109,7 @@ class Explorer:
         self.texts = texts or load_texts()
         self.schema = load_schema()
         self.session: Session | None = None
+        self.unrestored: str | None = None  # a run's language could not be put back: say so, do not stack runs
         self._start_lock = asyncio.Lock()
 
     def tools(self) -> list[types.Tool]:
@@ -115,14 +126,17 @@ class Explorer:
                 opts = options.parse(arguments)
             except options.OptionsError as exc:
                 return _result(self.texts.msg("run_not_started", message=exc, usage=options.USAGE), True)
-            org = opener = None
+            org = opener = passes = None
             if opts.role is not None:
                 try:
                     base_url, org, opener = salesforce(opts)
+                    passes = passes_for(opts)
                 except (options.OptionsError, sf_auth.ConfigError, ValueError) as exc:
                     return _result(self.texts.msg("run_not_started", message=exc, usage=options.USAGE), True)
                 opts = dataclasses.replace(opts, base_url=base_url)
             await self.close()
+            if opts.lang is not None and self.unrestored:
+                return _result(self.texts.msg("run_not_started", message=self.unrestored, usage=options.USAGE), True)
             base = project_dir()
             started = datetime.now().astimezone()
             run_id = run_id_for(opts.base_url, started)
@@ -133,28 +147,40 @@ class Explorer:
                            run_dir=folder, display_dir=shown, role=opts.role)
             browser = BrowserSession(base_url=opts.base_url, messages=self.texts, headless=not opts.headed,
                                      viewport=opts.viewport, org=org, opener=opener)
-            session = Session(info=info, texts=self.texts, limits=opts.limits, browser=browser, schema=self.schema)
+            session = Session(info=info, texts=self.texts, limits=opts.limits, browser=browser, schema=self.schema,
+                              passes=passes)
             try:
                 text = await session.start(arguments)
-            except SetupError as exc:
-                await session.close()
-                return _result(self.texts.msg("error", message=exc), True)
+            except BaseException as exc:  # any way out of a start puts the language back
+                with anyio.CancelScope(shield=True):
+                    await session.close()
+                self._note_restore(session)
+                if isinstance(exc, SetupError):
+                    return _result(self.texts.msg("error", message=exc), True)
+                raise
             self.session = session
             return _result(text)
 
     async def record_agent(self, arguments: dict[str, Any]) -> types.CallToolResult:
-        """Record what the explorer ran on in the current run's outputs. Never fails the run."""
+        """Record what the explorer ran on in the current run's outputs. Never fails the run.
+        The agent has stopped, so a run with passes gets its language back whatever happens here."""
         session = self.session
         if session is None:
             return _result(self.texts.msg("agent_not_recorded"))
         try:
+            result = _result(self.texts.msg("agent_not_recorded"))
             observed = observe.observe(arguments, session.info.run_id, datetime.now().astimezone())
-            if observed is None:
-                return _result(self.texts.msg("agent_not_recorded"))
-            await session.record_observed(observed)
+            if observed is not None:
+                await session.record_observed(observed)
+                result = _result(self.texts.msg("agent_recorded", run_id=session.info.run_id))
         except Exception as exc:  # the hook reports it; the run's outputs stay as they were
-            return _result(self.texts.msg("error", message=str(exc)[:300]), True)
-        return _result(self.texts.msg("agent_recorded", run_id=session.info.run_id))
+            result = _result(self.texts.msg("error", message=str(exc)[:300]), True)
+        try:
+            await session.end_passes()
+        except Exception as exc:  # the restore's own failure is in the run's outputs; never hide the result above
+            result = _result(self.texts.msg("error", message=str(exc)[:300]), True)
+        self._note_restore(session)
+        return result
 
     async def call(self, name: str, arguments: dict[str, Any] | None) -> types.CallToolResult:
         if name == "start_run":
@@ -169,10 +195,15 @@ class Explorer:
         return types.CallToolResult(content=[_content(b) for b in result["content"]],
                                     isError=bool(result.get("is_error")))
 
+    def _note_restore(self, session: Session) -> None:
+        if session.passes is not None and session.passes.restored is False:
+            self.unrestored = session.passes.restore_error
+
     async def close(self) -> None:
         if self.session is not None:
             session, self.session = self.session, None
             await session.close()
+            self._note_restore(session)
 
 
 def build_server(explorer: Explorer) -> Server:

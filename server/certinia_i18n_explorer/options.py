@@ -12,13 +12,15 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from .budget import Limits
+from .passes import BASELINE
+from .sf_lang import LangError, load_languages, parse_pair
 
 DEFAULT_OUTPUT_DIR = "i18n-explorer-runs"
 USAGE = ("/i18n-explore[-quick|-opus-low|-opus-medium] <base-url> | --role ROLE [--start PATH] "
          "[--max-tool-calls N] [--max-screenshots N] [--max-minutes N] [--output-dir DIR] [--headed] "
          "[--viewport WIDTHxHEIGHT]")
 FLAGS = ("--max-tool-calls", "--max-screenshots", "--max-minutes", "--output-dir", "--headed", "--viewport",
-         "--role", "--start")
+         "--role", "--start", "--lang")
 BOOLEAN_FLAGS = ("--headed",)
 DEFAULT_VIEWPORT = (1920, 1080)
 DEFAULT_START = "/lightning/page/home"  # a Salesforce run (--role) starts here
@@ -60,6 +62,9 @@ class RunOptions:
     # base_url is then empty; the server builds it from the run config's instance URL.
     role: str | None = None
     start_path: str = DEFAULT_START
+    # Two passes (EN baseline, then this language), as <LanguageLocaleKey>:<LocaleSidKey>, e.g. fr:fr_CA.
+    # None: one pass, the user's language untouched.
+    lang: str | None = None
 
 
 def _positive_int(flag: str, value: str) -> int:
@@ -91,6 +96,20 @@ def _viewport(value: str) -> tuple[int, int]:
         raise OptionsError(f"--viewport must be between {VIEWPORT_MIN[0]}x{VIEWPORT_MIN[1]} and "
                            f"{VIEWPORT_MAX[0]}x{VIEWPORT_MAX[1]}, got {value}")
     return size
+
+
+def check_lang(spec: str) -> str:
+    """`<language>[:<locale>]` of languages.yaml, returned as `<language>:<locale>`."""
+    try:
+        languages = load_languages()
+        pair = parse_pair(spec, languages)
+        if pair.language not in languages:
+            raise LangError(f"'{pair.language}' is not in languages.yaml; languages: {', '.join(languages)}")
+        if pair.language == parse_pair(BASELINE, languages).language:
+            raise LangError(f"{pair} is the language of the baseline of the first pass; give the language to compare it with")
+    except LangError as exc:
+        raise OptionsError(f"--lang: {exc}") from None
+    return str(pair)
 
 
 def check_base_url(url: str) -> str:
@@ -138,8 +157,8 @@ def parse(arguments: str) -> RunOptions:
             raise OptionsError("--role must not be empty")
         if positional:
             raise OptionsError(f"--role opens Salesforce from the run config; leave out the URL {positional[0]}")
-    elif "--start" in values:
-        raise OptionsError("--start needs --role")
+    elif "--start" in values or "--lang" in values:
+        raise OptionsError(f"{'--start' if '--start' in values else '--lang'} needs --role")
     elif not positional:
         raise OptionsError("the base URL is missing (or pass --role ROLE for a Salesforce run)")
     start_path = values.get("--start", DEFAULT_START)
@@ -164,4 +183,5 @@ def parse(arguments: str) -> RunOptions:
     return RunOptions(base_url=check_base_url(positional[0]) if role is None else "", limits=limits,
                       output_dir=output_dir, preset=preset, headed="--headed" in values,
                       viewport=_viewport(values["--viewport"]) if "--viewport" in values else DEFAULT_VIEWPORT,
-                      role=role.strip() if role is not None else None, start_path=start_path)
+                      role=role.strip() if role is not None else None, start_path=start_path,
+                      lang=check_lang(values["--lang"]) if "--lang" in values else None)

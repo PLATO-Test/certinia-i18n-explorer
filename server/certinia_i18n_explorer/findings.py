@@ -19,10 +19,11 @@ if TYPE_CHECKING:  # imported when a run starts: the server answers Claude Code 
     import jsonschema
 
 SCHEMA_FILE = Path(__file__).parent / "schema" / "findings.schema.json"
-SCHEMA_VERSION = "1.4.0"
-SERVER_FIELDS = ("id", "evidence")
+SCHEMA_VERSION = "1.5.0"
+SERVER_FIELDS = ("id", "evidence", "pass", "pass_lang")
 AGENT_FIELDS = ("category", "severity", "locale", "fr_url", "en_url", "element", "fr_text", "en_text",
                 "suggested_fix", "description")
+OPTIONAL_FIELDS = ("checkpoint",)  # an agent field a run without passes does not have
 
 
 # read_page shows a testid as `[testid=X]` after the role (`img [testid=X]`), and action
@@ -46,7 +47,8 @@ def report_schema(schema: dict[str, Any]) -> dict[str, Any]:
     finding = copy.deepcopy(schema["$defs"]["finding"])
     for name in SERVER_FIELDS:
         finding["properties"].pop(name)
-        finding["required"].remove(name)
+        if name in finding["required"]:
+            finding["required"].remove(name)
     return {"$schema": schema["$schema"], **finding}
 
 
@@ -58,7 +60,7 @@ def field_errors(validator: jsonschema.Draft202012Validator, report: Any) -> lis
         if "then" in err.schema_path and err.validator == "type" and isinstance(report, dict):
             text = f"{where}: required when locale is {report.get('locale')!r}, got {err.instance!r}"
         elif err.validator == "additionalProperties":
-            text = f"{err.message}; allowed fields: {', '.join(AGENT_FIELDS)}"
+            text = f"{err.message}; allowed fields: {', '.join((*AGENT_FIELDS, *OPTIONAL_FIELDS))}"
         else:
             text = f"{where}: {err.message}" if where else err.message
         if text not in messages:
@@ -84,6 +86,8 @@ class FindingStore:
     schema: dict[str, Any]
     messages: Any  # texts.Texts
     evidence_for: Callable[[str | None, int], list[str]]  # (affected URL, seq) -> evidence paths
+    # A run with two passes: {"pass": n, "pass_lang": "fr:fr_CA", "checkpoints": [names of this pass]}
+    pass_context: Callable[[], dict[str, Any] | None] = lambda: None
     findings: list[dict[str, Any]] = field(default_factory=list)
     events: list[dict[str, Any]] = field(default_factory=list)
 
@@ -96,8 +100,17 @@ class FindingStore:
             message = "; ".join(errors)
             self.events.append({"seq": seq, "event": "invalid", "message": message})
             return self.messages.msg("invalid", message=message)
+        context = self.pass_context()
+        checkpoint = args.get("checkpoint")
+        if checkpoint is not None and (context is None or checkpoint not in context["checkpoints"]):
+            known = ", ".join(context["checkpoints"]) if context and context["checkpoints"] else "none"
+            message = f"checkpoint: {checkpoint!r} is not a checkpoint of this pass (checkpoints: {known})"
+            self.events.append({"seq": seq, "event": "invalid", "message": message})
+            return self.messages.msg("invalid", message=message)
         finding = {"id": f"F{len(self.findings) + 1:03d}"}
         finding.update({k: args[k] for k in AGENT_FIELDS})
+        if context is not None:
+            finding.update({"pass": context["pass"], "pass_lang": context["pass_lang"], "checkpoint": checkpoint})
         finding["element"] = normalize_element(finding["element"])
         finding["evidence"] = self.evidence_for(affected_url(args), seq)
         self.findings.append(finding)

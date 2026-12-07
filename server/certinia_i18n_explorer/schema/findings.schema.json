@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:i18n-explorer:findings:1.4.0",
+  "$id": "urn:i18n-explorer:findings:1.5.0",
   "title": "i18n-explorer findings",
   "description": "The findings.json file written by one i18n-explorer run: run metadata and the localization problems the agent reported.",
   "type": "object",
@@ -33,7 +33,7 @@
         "finish_summary"
       ],
       "properties": {
-        "schema_version": { "const": "1.4.0" },
+        "schema_version": { "const": "1.5.0" },
         "run_id": {
           "type": "string",
           "minLength": 1,
@@ -110,6 +110,30 @@
         "browser": {
           "description": "Added in 1.2.0. The browser the run used. Null if the browser did not start.",
           "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/browser" }]
+        },
+        "language_original": {
+          "type": ["string", "null"],
+          "pattern": "^[A-Za-z_]+:[A-Za-z_]+$",
+          "description": "Added in 1.5.0. A Salesforce run with two passes: the user's own language and locale before the run, as <LanguageLocaleKey>:<LocaleSidKey>."
+        },
+        "language_restored": {
+          "type": ["boolean", "null"],
+          "description": "Added in 1.5.0. A run with two passes: true once the original language and locale are back, false if restoring failed (the user must set it back by hand), null while the run is in progress."
+        },
+        "passes": {
+          "type": "array",
+          "description": "Added in 1.5.0. A run with two passes: the passes started so far, in order.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["pass", "pass_lang", "deleted_timecards", "checkpoints"],
+            "properties": {
+              "pass": { "type": "integer", "minimum": 1 },
+              "pass_lang": { "type": "string", "pattern": "^[A-Za-z_]+:[A-Za-z_]+$", "description": "<LanguageLocaleKey>:<LocaleSidKey> the pass ran in." },
+              "deleted_timecards": { "type": "array", "items": { "type": "string" }, "description": "Ids of the Saved timecards of the current week deleted before the pass." },
+              "checkpoints": { "type": "array", "items": { "type": "string" }, "description": "The names of the checkpoints taken in the pass." }
+            }
+          }
         }
       }
     },
@@ -253,7 +277,10 @@
           "type": "array",
           "description": "Added by the server, relative to the run folder: the latest screenshot of the page, then the trajectory entry (trajectory.jsonl#seq=N).",
           "items": { "type": "string", "minLength": 1 }
-        }
+        },
+        "pass": { "type": "integer", "minimum": 1, "description": "Added in 1.5.0, by the server, in a run with two passes: the pass the finding was reported in." },
+        "pass_lang": { "type": "string", "pattern": "^[A-Za-z_]+:[A-Za-z_]+$", "description": "Added in 1.5.0, by the server: <LanguageLocaleKey>:<LocaleSidKey> of that pass." },
+        "checkpoint": { "type": ["string", "null"], "description": "Added in 1.5.0. The checkpoint of that pass the finding was made at, if any." }
       },
       "allOf": [
         {

@@ -61,7 +61,7 @@ its reports are written into it. Use a new, empty folder, not a code repository:
 
 ```powershell
 mkdir $HOME\i18n-runs; cd $HOME\i18n-runs
-mkdir .claude; Set-Content .claude\settings.local.json '{ "permissions": { "allow": ["mcp__plugin_i18n-explorer_explorer"] }, "env": { "MCP_TIMEOUT": "300000" } }'
+mkdir .claude; Set-Content .claude\settings.local.json '{ "permissions": { "allow": ["mcp__plugin_certinia-i18n-explorer_explorer"] }, "env": { "MCP_TIMEOUT": "300000" } }'
 ```
 
 The `settings.local.json` line does two things in this folder: it allows the plugin's tools,

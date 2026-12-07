@@ -7,7 +7,7 @@ the design and decisions (`../project/`: `design.md`, `brainstorm.md`, `team-que
 repo). Never print or commit tokens or frontdoor URLs. Until the adaptation is done, the docs below and
 `README.md` still describe the upstream public-site explorer.
 
-Claude Code plugin: an agent explores a bilingual en/fr-CA website through an MCP server
+Claude Code plugin: an agent explores Certinia PSA in Salesforce (an English pass, then a target-language pass) through an MCP server
 (Python, Playwright) and writes `report.md`, `findings.json`, `trajectory.jsonl` and
 `screenshots/` per run. User docs: `README.md`, `docs/`.
 
@@ -48,6 +48,9 @@ Claude Code plugin: an agent explores a bilingual en/fr-CA website through an MC
   MCP), so a login problem raises `AuthError` pointing to `check --fix`, which needs a real console.
   `sf_lang.py` (`LanguageSwitcher`): switches a role's own User language/locale for the passes and restores it;
   `languages.yaml` (default locale, `expect` per language) ships with the package.
+  `passes.py` (`Passes`): the two passes of a run with `--lang` (EN baseline, then the target language): the
+  Saved-timecard cleanup, `next_pass`, the checkpoints and the restore. `session.py` drives it; every exit of a run
+  ends in `Session._restore_language`.
 
 ## Environment
 

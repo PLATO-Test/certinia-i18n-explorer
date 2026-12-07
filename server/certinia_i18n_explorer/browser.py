@@ -523,7 +523,7 @@ class BrowserSession:
         except Exception as exc:  # sf_auth.AuthError: says how to fix the login, holds no URL
             raise SetupError(redact(str(exc))) from None
         # the URL and its tokens (otp, cshc), not where it leads (startURL)
-        self._secrets = (url, *(v for k, v in parse_qsl(urlsplit(url).query)
+        self._secrets += (url, *(v for k, v in parse_qsl(urlsplit(url).query)
                                 if len(v) >= 8 and k.lower() not in ("starturl", "returl")))
         try:
             await self.page.goto(url, wait_until="commit", timeout=NAV_TIMEOUT_MS)

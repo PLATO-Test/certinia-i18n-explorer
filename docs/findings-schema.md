@@ -2,14 +2,15 @@
 
 `findings.json` in every run folder follows the JSON Schema
 [`server/certinia_i18n_explorer/schema/findings.schema.json`](../server/certinia_i18n_explorer/schema/findings.schema.json)
-(draft 2020-12, `$id` `urn:i18n-explorer:findings:1.5.0`).
+(draft 2020-12, `$id` `urn:i18n-explorer:findings:1.6.0`).
 
-**Current version: 1.5.0.** The version is in `run.schema_version`. It follows semantic
+**Current version: 1.6.0.** The version is in `run.schema_version`. It follows semantic
 versioning: a new optional field is a minor version; a removed, renamed or retyped field,
 or a new required one, is a major version. Changes are listed in the [changelog](../CHANGELOG.md).
 
 | Version | Plugin | Change |
 |---|---|---|
+| 1.6.0 | 0.4.0 | A run with a charter (`--charter`): new optional `run` field `charter`. Existing fields are unchanged. |
 | 1.5.0 | 0.3.0 | A run with two passes (`--lang`): new optional `run` fields `language_original`, `language_restored`, `passes`; new optional finding fields `pass`, `pass_lang` (set by the server) and `checkpoint` (given by the agent). Existing fields are unchanged. |
 | 1.4.0 | 0.6.0 | `run.preset` accepts two more values: `opus-low`, `opus-medium`. Existing documents stay valid. |
 | 1.3.0 | 0.5.2 | New optional `run` fields: `typed_origin`, `effective_origin`. Existing fields are unchanged. |
@@ -27,7 +28,7 @@ or a new required one, is a major version. Changes are listed in the [changelog]
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schema_version` | `"1.5.0"` | Version of this schema. |
+| `schema_version` | `"1.6.0"` | Version of this schema. |
 | `run_id` | string | Also the run folder's name: `<YYYYMMDD-HHMMSS>-<host>[-<port>]`, local time. |
 | `plugin_version` | string | Version of the plugin that produced the run. |
 | `preset` | `default`, `quick`, `opus-low` or `opus-medium` | Since 1.1.0; `opus-low` and `opus-medium` since 1.4.0. The preset the run was started with: `default` (`/i18n-explore`), `quick` (`/i18n-explore-quick`), `opus-low` (`/i18n-explore-opus-low`) or `opus-medium` (`/i18n-explore-opus-medium`). |
@@ -48,6 +49,7 @@ or a new required one, is a major version. Changes are listed in the [changelog]
 | `language_original` | string or null | Since 1.5.0. A run with two passes (`--lang`): the user's own language and locale before the run, `<LanguageLocaleKey>:<LocaleSidKey>`. |
 | `language_restored` | boolean or null | Since 1.5.0. True once they are back; false if restoring failed and the user must set them back by hand; null while the run is in progress. |
 | `passes` | object[] | Since 1.5.0. The passes started so far: `pass` (1, 2), `pass_lang` (`<LanguageLocaleKey>:<LocaleSidKey>`), `deleted_timecards` (Ids of the Saved timecards deleted before the pass) and `checkpoints` (names). |
+| `charter` | object | Since 1.6.0. A run started with `--charter`: `id` and `title` of the charter it followed (`charters/<id>.yaml` in the working folder). Absent otherwise. |
 
 ### `run.observed`
 

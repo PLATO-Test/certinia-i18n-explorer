@@ -5,8 +5,10 @@
 tools:
   start_run: >-
     Start a run. Pass the arguments you were given, verbatim, as one string: the base
-    URL (or --role for a Salesforce run, with --lang <language>:<locale> for a run in two
-    passes: English, then that language), optionally followed by budget and browser options. Opens the browser at the base URL and returns your budget.
+    URL (or --charter or --role for a Salesforce run, with --lang <language>:<locale> for a
+    run in two passes: English, then that language), optionally followed by budget and
+    browser options. Opens the browser at the base URL and returns your budget, and the
+    charter of the run if it has one.
   navigate: >-
     Open a page of the application. Accepts an absolute URL on the same site as the
     base URL, or a path starting with '/'. Other sites are refused; in a Salesforce run
@@ -102,6 +104,7 @@ Repeat what you did in pass 1 and compare. A checkpoint with a name from pass 1 
   pass_checkpoints: "checkpoints of pass 1: {names}"
   language_not_shown: "the browser shows <html lang=\"{shown}\"> but the pass runs in {lang}. The page is not in the pass's language, so nothing it shows can be judged. Call finish and tell the user."
   no_passes: "refused: this run has no passes. Start it with --lang <language>:<locale> (for example --lang fr:fr_CA)."
+  charter: "Charter {id}: {title}\nThis charter is the frame of the run: do what its goal says, in every pass, and stay inside it. Role {role} · start page {start}.\nGoal:\n{goal}\nFocus (what to look at):\n{focus}\nOut of scope (do not do or open):\n{out_of_scope}"
   checkpoint_refused: "refused: {message}"
   checkpoint_saved: "checkpoint {name} saved · pass {n} of {total} ({lang}) · {url}"
   checkpoint_no_reference: "no reference: pass 1 has no checkpoint named {name}. Judge this state on its own."

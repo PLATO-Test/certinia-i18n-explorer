@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:i18n-explorer:findings:1.5.0",
+  "$id": "urn:i18n-explorer:findings:1.6.0",
   "title": "i18n-explorer findings",
   "description": "The findings.json file written by one i18n-explorer run: run metadata and the localization problems the agent reported.",
   "type": "object",
@@ -33,7 +33,7 @@
         "finish_summary"
       ],
       "properties": {
-        "schema_version": { "const": "1.5.0" },
+        "schema_version": { "const": "1.6.0" },
         "run_id": {
           "type": "string",
           "minLength": 1,
@@ -133,6 +133,16 @@
               "deleted_timecards": { "type": "array", "items": { "type": "string" }, "description": "Ids of the Saved timecards of the current week deleted before the pass." },
               "checkpoints": { "type": "array", "items": { "type": "string" }, "description": "The names of the checkpoints taken in the pass." }
             }
+          }
+        },
+        "charter": {
+          "type": "object",
+          "description": "Added in 1.6.0. A run started with --charter: the charter it followed (charters/<id>.yaml in the working folder).",
+          "additionalProperties": false,
+          "required": ["id", "title"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1 },
+            "title": { "type": "string", "minLength": 1 }
           }
         }
       }

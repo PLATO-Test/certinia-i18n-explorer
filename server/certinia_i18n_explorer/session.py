@@ -24,6 +24,7 @@ from urllib.parse import urlsplit
 from . import coverage, report_md
 from .browser import BrowserSession, Refused, SetupError, Target, ToolError, origin_of
 from .budget import Budget, Limits
+from .charters import Charter
 from .findings import SCHEMA_VERSION, FindingStore, report_schema, validate_document, write_json
 from .passes import TOTAL_PASSES, Checkpoint, PassError, Passes, lang_matches
 from .texts import Texts
@@ -109,6 +110,7 @@ class RunInfo:
     run_dir: Path
     display_dir: str  # how the run folder is shown to the agent and the user
     role: str | None = None  # a Salesforce run: the role of the run config it runs as
+    charter: Charter | None = None  # the run's charter (start_run --charter)
 
 
 @dataclass
@@ -185,6 +187,8 @@ class Session:
             text = self.texts.msg("run_started", base_url=self.info.base_url, origin=self.browser.origin,
                                   output=self.info.display_dir, calls=lim.max_tool_calls, shots=lim.max_screenshots,
                                   minutes=f"{lim.max_minutes:g}", opened=opened)
+            if self.info.charter is not None:
+                text += "\n\n" + self._charter_text()
             text = self.browser.redact(text)
             event.update({"result": text, "budget": self.budget.snapshot()})
             self._add_state(event, state)
@@ -322,6 +326,8 @@ class Session:
             "observed": self.observed,
             "browser": self.browser_info,
         }
+        if self.info.charter is not None:
+            run["charter"] = {"id": self.info.charter.id, "title": self.info.charter.title}
         if self.passes is not None:
             run.update(self.passes.document())
         return {"run": run, "findings": list(self.store.findings)}
@@ -340,6 +346,11 @@ class Session:
         self.events.append(json.loads(line))
         with self.trajectory_file.open("a", encoding="utf-8", newline="\n") as out:
             out.write(line + "\n")
+
+    def _charter_text(self) -> str:
+        c = self.info.charter
+        return self.texts.msg("charter", id=c.id, title=c.title, role=c.role, start=c.start, goal=c.goal,
+                              focus=c.focus, out_of_scope=c.out_of_scope)
 
     # -- the passes (a Salesforce run with --lang) ----------------------------
     def _pass_fields(self) -> dict[str, Any]:
@@ -562,6 +573,8 @@ class Session:
         text = self.texts.msg("pass_2_started", total=TOTAL_PASSES, lang=record.pair, deleted=len(record.deleted))
         text += "\n" + self.texts.msg("opened_org", url=final, role=self.info.role, title=title)
         text += "\n" + self.texts.msg("pass_checkpoints", names=", ".join(previous) or "none")
+        if self.info.charter is not None:
+            text += "\n\n" + self._charter_text()
         return [_text(text)], {"cleanup": {"pass": record.number, "deleted": record.deleted}}
 
     async def _report_finding(self, args, seq):

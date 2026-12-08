@@ -147,5 +147,5 @@ def test_an_invalid_browser_is_rejected(change):
 
 def test_the_schema_version_is_1_5_0():
     document = _document_with(None)
-    assert document["run"]["schema_version"] == "1.5.0"
-    assert load_schema()["$id"] == "urn:i18n-explorer:findings:1.5.0"
+    assert document["run"]["schema_version"] == "1.6.0"
+    assert load_schema()["$id"] == "urn:i18n-explorer:findings:1.6.0"

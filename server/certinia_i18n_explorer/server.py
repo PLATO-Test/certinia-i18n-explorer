@@ -144,7 +144,7 @@ class Explorer:
             preset = options.PRESETS[opts.preset]
             info = RunInfo(run_id=folder.name, base_url=opts.base_url, plugin_version=version(DISTRIBUTION),
                            preset=opts.preset, model_configured=preset.model, effort_configured=preset.effort,
-                           run_dir=folder, display_dir=shown, role=opts.role)
+                           run_dir=folder, display_dir=shown, role=opts.role, charter=opts.charter)
             browser = BrowserSession(base_url=opts.base_url, messages=self.texts, headless=not opts.headed,
                                      viewport=opts.viewport, org=org, opener=opener)
             session = Session(info=info, texts=self.texts, limits=opts.limits, browser=browser, schema=self.schema,

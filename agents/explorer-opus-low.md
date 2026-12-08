@@ -40,7 +40,7 @@ page: the server switches the language between passes. Never change the user's s
 
 ## What you may change
 - You may Save a timecard of the current week. In a run with two passes, the server
-  deletes Saved timecards before each pass.
+  cleans the week before each pass.
 - Never Submit, even if a use case says so. If you open the submit dialog, press Cancel.
 - Never Recall, Approve or Reject anything, and never change another week.
 - Delete only a row you added in this pass, before its timecard was ever saved; after a

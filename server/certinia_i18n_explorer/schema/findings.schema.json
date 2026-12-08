@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:i18n-explorer:findings:2.1.0",
+  "$id": "urn:i18n-explorer:findings:2.2.0",
   "title": "i18n-explorer findings",
   "description": "The findings.json file written by one i18n-explorer run: run metadata and the localization problems the agent reported.",
   "type": "object",
@@ -33,7 +33,7 @@
         "finish_summary"
       ],
       "properties": {
-        "schema_version": { "const": "2.1.0" },
+        "schema_version": { "const": "2.2.0" },
         "run_id": {
           "type": "string",
           "minLength": 1,
@@ -130,7 +130,10 @@
             "properties": {
               "pass": { "type": "integer", "minimum": 1 },
               "pass_lang": { "type": "string", "pattern": "^[A-Za-z_]+:[A-Za-z_]+$", "description": "<LanguageLocaleKey>:<LocaleSidKey> the pass ran in." },
-              "deleted_timecards": { "type": "array", "items": { "type": "string" }, "description": "Ids of the Saved timecards of the current week deleted before the pass." },
+              "deleted_timecards": { "type": "array", "items": { "type": "string" }, "description": "Ids of every timecard of the current week deleted before the pass: the Saved and Rejected ones, and the Submitted ones after their Reject (before 2.2.0: the Saved ones)." },
+              "rejected_timecards": { "type": "array", "items": { "type": "string" }, "description": "Added in 2.2.0. Ids of the Submitted timecards the approver rejected before the pass (all of them also in deleted_timecards)." },
+              "adjusted_timecards": { "type": "array", "items": { "type": "string" }, "description": "Added in 2.2.0. Ids of the Approved timecards adjusted to Canceled in Timesheet Entry before the pass." },
+              "canceled_timecards": { "type": "array", "items": { "type": "string" }, "description": "Added in 2.2.0. Ids of the Canceled timecards found in the week and left as they are." },
               "checkpoints": { "type": "array", "items": { "type": "string" }, "description": "The names of the checkpoints taken in the pass." }
             }
           }

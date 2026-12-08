@@ -1,6 +1,6 @@
 [project]
 name = "certinia-i18n-explorer"
-version = "0.7.0"
+version = "0.8.0"
 description = "MCP server behind the certinia-i18n-explorer Claude Code plugin: an AI agent that explores Certinia PSA in Salesforce in English, then in a target language, and reports localization problems"
 readme = "README.md"
 requires-python = ">=3.14,<3.15"

@@ -56,8 +56,10 @@ Claude Code plugin: an agent explores Certinia PSA in Salesforce (an English pas
   `page_js.py`: `read_page` walks open shadow roots and slots (Lightning's LWC components are behind them);
   `tests/test_lightning_dom.py` checks it in a local Chromium.
   `passes.py` (`Passes`): the two passes of a run with `--lang` (EN baseline, then the target language): the
-  Saved-timecard cleanup, `next_pass`, the checkpoints and the restore. `session.py` drives it; every exit of a run
-  ends in `Session._restore_language`.
+  cleanup of the week in every status (Saved/Rejected deleted, Submitted rejected by the manager role through REST then
+  deleted, Approved adjusted to Canceled by the injected `adjust`, i.e. `BrowserSession.adjust_approved`, Canceled left;
+  see `../project/design.md` §4 "Built (brief 13)"), `next_pass`, the checkpoints and the restore. `session.py` drives
+  it; every exit of a run ends in `Session._restore_language`.
 
 ## Environment
 

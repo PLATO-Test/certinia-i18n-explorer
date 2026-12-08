@@ -1,0 +1,12 @@
+[
+ {
+  "timecard_ids": [],
+  "body": "message={\"actions\":[{\"id\":\"707;a\",\"descriptor\":\"aura://ApexActionController/ACTION$execute\",\"callingDescriptor\":\"UNKNOWN\",\"params\":{\"namespace\":\"pse\",\"classname\":\"pselib_TelemetryLoggerController\",\"method\":\"logCustomInteraction\",\"params\":{\"requestJSON\":\"{\\\"interactionLabelStore\\\":\\\"TM_TelemetryInteractionLabelStore\\\",\\\"interactionKey\\\":\\\"tmte_adjustTimecardFromRowLevelAction\\\"}\"},\"cacheable\":false,\"isContinuation\":false}}]}&aura.context=<274 chars left out>&aura.pageURI=/lightning/page/home&aura.token=<334 chars left out>"
+ },
+ {
+  "timecard_ids": [
+   "aHWAq0000001pmrOAA"
+  ],
+  "body": "message={\"actions\":[{\"id\":\"708;a\",\"descriptor\":\"aura://ApexActionController/ACTION$execute\",\"callingDescriptor\":\"UNKNOWN\",\"params\":{\"namespace\":\"pse\",\"classname\":\"TMTE_AdjustmentsController\",\"method\":\"adjustTimecard\",\"params\":{\"adjustmentReason\":\"i18n explorer cleanup\",\"timecardId\":\"aHWAq0000001pmrOAA\"},\"cacheable\":false,\"isContinuation\":false}}]}&aura.context=<274 chars left out>&aura.pageURI=/lightning/page/home&aura.token=<334 chars left out>"
+ }
+]

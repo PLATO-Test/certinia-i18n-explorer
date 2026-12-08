@@ -4,6 +4,35 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] - 2026-12-08
+
+### Changed
+
+- The cleanup before each pass brings the run role's current week to "nothing visible" in every status, not only
+  Saved: Saved and Rejected timecards are deleted by Id; a Submitted one is rejected through the approvals REST API
+  by the run user's `Manager` (a role of `config/run.yaml`), re-read (Rejected), then deleted; an Approved one is
+  adjusted to Canceled in Timesheet Entry (the row menu `Adjust Timecard`, never Save; the server's browser, as
+  the run role, in English); a Canceled one is left and listed (it is locked for good and hidden in the page).
+  Any other status stops the pass. Every check (the scan, the approver, the workitems, an `adjust` that exists)
+  comes before the first write, and a final scan allows only Canceled timecards. Pass 1 switches to the English
+  baseline before the Adjust, pass 2 adjusts before the switch to the target language. The scope is unchanged:
+  the run role's own resource Contact, the week containing `TODAY`, writes only by Ids from the scan.
+- `BrowserSession.adjust_approved`: one row at a time, waits for the Aura response of `adjustTimecard`, and a route
+  guard aborts any POST that names `adjustTimecard` and holds a timecard Id (prefix `aHW`) the scan did not find; the
+  Ids are searched in the whole body, because the live page sends more than one POST that names the method. Every POST that names it is kept (token and context left out) in
+  `adjust_requests`, written to the trajectory (`start_run` / `next_pass` event) and appended to a refusal, so a refusal
+  can be judged on the real body. The first live bodies are `tests/fixtures/adjust_requests.json`: besides the action, the page
+  posts a telemetry call (`logCustomInteraction`) whose `interactionKey` names `adjustTimecard` and holds no timecard Id. The routine waits for the response to the POST that holds a scanned Id. It
+  waits up to 30 s for the Approved rows (the grid fills in after the page settles). At the end it reloads the org and
+  checks that no `Unsaved` row is left.
+- The cleanup record (`cleanup` event, `findings.json` `run.passes[]`, the report, the `start_run` and
+  `next_pass` results) lists what was deleted, rejected, adjusted and left Canceled. Findings schema 2.2.0
+  (new optional `rejected_timecards`, `adjusted_timecards`, `canceled_timecards`; `deleted_timecards` now holds every
+  deleted timecard).
+- Agent prompts: "deletes Saved timecards before each pass" became "cleans the week before each pass". The
+  server's cleanup now does more than delete, and the old wording would have told the agent that only Saved
+  timecards are touched. The prompt is otherwise unchanged.
+
 ## [0.7.0] - 2026-12-08
 
 ### Changed

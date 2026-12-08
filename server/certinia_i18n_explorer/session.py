@@ -13,6 +13,7 @@ keeps everything reported so far, with status "incomplete".
 
 import asyncio
 import base64
+import concurrent.futures
 import json
 import time
 from dataclasses import dataclass, field
@@ -33,6 +34,7 @@ READ_PAGE_CAP = 16000  # 12,000 cut the French notes dialog over a filled grid (
 # After a limit reaches 100%, unreported findings must not be lost: report_finding is
 # still accepted this many more times, and finish once; every other tool is refused.
 GRACE_REPORTS = 25
+ADJUST_TIMEOUT_S = 180  # the page reload and settle, plus 60 s for each Approved timecard
 
 TOOL_NAMES = ("navigate", "read_page", "screenshot", "click", "fill", "select", "press",
               "inspect", "page_info", "checkpoint", "next_pass", "report_finding", "finish")
@@ -164,15 +166,18 @@ class Session:
             self.browser_info = self.browser.info()
             event["browser"] = self.browser_info
             if self.browser.org is not None:
-                if self.passes is not None:  # pass 1: save the language, clear the week, set en_US:en_CA
+                if self.passes is not None:  # pass 1: save the language, clean the week, set en_US:en_CA
+                    self._wire_adjust()
                     record = await self._pass_step(self.passes.begin)
-                    event["cleanup"] = {"pass": record.number, "deleted": record.deleted}
+                    event["cleanup"] = self._cleanup_event(record)
+                    if getattr(self.browser, "adjust_requests", None):
+                        event["adjust_requests"] = list(self.browser.adjust_requests)
                 final, title = await self.browser.open_org()
                 opened = self.texts.msg("opened_org", url=final, role=self.info.role, title=title)
                 if self.passes is not None:
                     await self._check_language(self.passes.current.pair)
                     opened += "\n" + self.texts.msg("pass_1_started", total=TOTAL_PASSES, lang=record.pair,
-                                                    deleted=len(record.deleted))
+                                                    **self._cleanup_counts(record))
             else:
                 try:
                     final, status, title = await self.browser.open_base()
@@ -368,6 +373,41 @@ class Session:
             return None
         return {"pass": record.number, "pass_lang": str(record.pair), "checkpoints": list(record.checkpoints),
                 "english_checkpoints": list(self.passes.records[0].checkpoints)}
+
+    @staticmethod
+    def _cleanup_event(record) -> dict[str, Any]:
+        return {"pass": record.number, "deleted": record.deleted, "rejected": record.rejected,
+                "adjusted": record.adjusted, "canceled": record.canceled}
+
+    @staticmethod
+    def _cleanup_counts(record) -> dict[str, int]:
+        return {"deleted": len(record.deleted), "rejected": len(record.rejected),
+                "adjusted": len(record.adjusted), "canceled": len(record.canceled)}
+
+    def _wire_adjust(self) -> None:
+        """Give the passes the browser's Adjust. It runs in the sf thread (`_pass_step`), so it hands the
+        coroutine to the event loop and waits; the coroutine must not take `self.lock`, which the caller
+        holds."""
+        loop = asyncio.get_running_loop()
+        browser = self.browser
+
+        async def adjust_in_browser(ids: list[str]) -> list[str]:
+            await browser.open_org()  # the home page on the current week; the Time Entry tab
+            return await browser.adjust_approved(ids)
+
+        def adjust(ids: list[str]) -> list[str]:
+            future = asyncio.run_coroutine_threadsafe(adjust_in_browser(ids), loop)
+            try:
+                return future.result(timeout=ADJUST_TIMEOUT_S + 60 * len(ids))
+            except concurrent.futures.TimeoutError:
+                future.cancel()
+                raise PassError("adjusting the Approved timecards in the browser took too long") from None
+            except (ToolError, SetupError) as exc:
+                raise PassError(str(exc)) from None
+
+        if hasattr(browser, "adjust_requests"):
+            browser.adjust_requests.clear()  # this pass's POSTs only
+        self.passes.adjust = adjust
 
     async def _pass_step(self, step):
         """A blocking sf step (language, cleanup) in a thread. A PassError is a SetupError at the start."""
@@ -586,6 +626,7 @@ class Session:
         if passes is None or passes.current is None:
             raise Refused(self.texts.msg("no_passes"))
         previous = list(passes.current.checkpoints)
+        self._wire_adjust()
         try:
             record = await asyncio.to_thread(passes.next_pass)
         except PassError as exc:
@@ -596,12 +637,16 @@ class Session:
             await self._check_language(record.pair)
         except SetupError as exc:
             raise ToolError(str(exc)) from None
-        text = self.texts.msg("pass_2_started", total=TOTAL_PASSES, lang=record.pair, deleted=len(record.deleted))
+        text = self.texts.msg("pass_2_started", total=TOTAL_PASSES, lang=record.pair,
+                              **self._cleanup_counts(record))
         text += "\n" + self.texts.msg("opened_org", url=final, role=self.info.role, title=title)
         text += "\n" + self.texts.msg("pass_checkpoints", names=", ".join(previous) or "none")
         if self.info.usecase is not None:
             text += "\n\n" + self._usecase_text()
-        return [_text(text)], {"cleanup": {"pass": record.number, "deleted": record.deleted}}
+        extra: dict[str, Any] = {"cleanup": self._cleanup_event(record)}
+        if getattr(self.browser, "adjust_requests", None):
+            extra["adjust_requests"] = list(self.browser.adjust_requests)
+        return [_text(text)], extra
 
     async def _report_finding(self, args, seq):
         reply = self.store.report(args, seq)

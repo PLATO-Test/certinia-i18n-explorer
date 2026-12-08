@@ -13,32 +13,73 @@ from certinia_i18n_explorer import server as server_module
 from certinia_i18n_explorer.browser import Org, SetupError
 from certinia_i18n_explorer.findings import load_schema
 from certinia_i18n_explorer.options import OptionsError, parse
-from certinia_i18n_explorer.passes import PassError, Passes, lang_matches
+from certinia_i18n_explorer.passes import PassError, PassRecord, Passes, lang_matches
 from certinia_i18n_explorer.server import Explorer
 from certinia_i18n_explorer.session import RunInfo, Session
 from certinia_i18n_explorer.budget import Limits
+from certinia_i18n_explorer.sf_auth import Role
 from certinia_i18n_explorer.sf_lang import Pair
 from certinia_i18n_explorer.texts import load_texts
 from test_sf_lang import ROLE, USER_ID, FakeOrg
 
 CONTACT_ID = "003FAKE0000001"
+MANAGER = Role("manager", "ts-manager", "manager@example.com.test")
+MANAGER_ID = "005FAKE0000002"
+OTHER_ID = "005FAKE0000003"
+WORKITEM = "04iFAKE00000001"
 
 
 def timecard(record_id, status="Saved"):
-    return {"Id": record_id, "pse__Status__c": status}
+    return {"Id": record_id, "pse__Status__c": status, "pse__Submitted__c": status in ("Submitted", "Approved")}
 
 
 class PsaOrg(FakeOrg):
-    """FakeOrg plus the resource Contact, the week's timecard headers and the delete."""
+    """FakeOrg plus the resource Contact, the week's timecard headers (Id, status, Submitted), the delete,
+    the Manager, the approval workitems and the manager's alias (user lookup and the REST Reject)."""
 
-    def __init__(self, timecards=(), contacts=1, fail_delete=None, **kw):
+    def __init__(self, timecards=(), contacts=1, fail_delete=None, manager=MANAGER.username, manager_alias_user=None,
+                 workitem_status="Pending", workitem_actor=MANAGER_ID, workitems=None, reject_ok=True,
+                 manager_logged_in=True, **kw):
         super().__init__(**kw)
         self.timecards = list(timecards)
         self.contacts = contacts
         self.fail_delete = fail_delete
-        self.deleted = []
+        self.manager = manager  # the Username of staff's User.Manager
+        self.manager_alias_user = manager_alias_user or MANAGER.username
+        self.workitem_status, self.workitem_actor, self.workitems = workitem_status, workitem_actor, workitems
+        self.reject_ok = reject_ok
+        self.manager_logged_in = manager_logged_in
+        self.deleted, self.rejects, self.log = [], [], []
+
+    def _manager_call(self, args):
+        assert args[-3:] == ["--target-org", MANAGER.alias, "--json"]
+        self.calls.append(args)
+        self.log.append("manager:" + " ".join(args[:2]))
+        if not self.manager_logged_in:
+            return 1, {"name": "NamedOrgNotFoundError", "message": "No authorization information found"}
+        if args[:2] == ["org", "display"]:
+            return 0, {"result": {"username": self.manager_alias_user}}
+        if args[:2] == ["data", "query"]:
+            return 0, {"result": {"records": [{"Id": MANAGER_ID, "Username": self.manager_alias_user}]}}
+        if args[:3] == ["api", "request", "rest"]:
+            assert args[3] == "/services/data/v68.0/process/approvals/" and args[args.index("--method") + 1] == "POST"
+            body_arg = args[args.index("--body") + 1]
+            assert body_arg.startswith("@")
+            body = json.loads(open(body_arg[1:], encoding="utf-8").read())  # the file exists during the call
+            request = body["requests"][0]
+            assert request["actionType"] == "Reject" and request["comments"]
+            self.rejects.append(request["contextId"])
+            if not self.reject_ok:
+                return 0, {"result": {"statusCode": 400, "headers": {"x": "secret"}, "body": [{"success": False}]}}
+            target = next(t for t in self.timecards if t.get("_workitem", WORKITEM) == request["contextId"])
+            target["pse__Status__c"], target["pse__Submitted__c"] = "Rejected", False
+            return 0, {"result": {"statusCode": 200, "headers": {"x": "secret"},
+                                  "body": [{"success": True, "instanceStatus": "Rejected"}]}}
+        raise AssertionError(f"unexpected manager call {args}")
 
     def __call__(self, args):
+        if args[-2:-1] == [MANAGER.alias]:
+            return self._manager_call(args)
         if args[:2] == ["data", "query"]:
             soql = args[args.index("--query") + 1]
             if "FROM Contact" in soql:
@@ -49,13 +90,28 @@ class PsaOrg(FakeOrg):
                 assert f"pse__Resource__c = '{CONTACT_ID}'" in soql
                 assert "pse__Start_Date__c <= TODAY AND pse__End_Date__c >= TODAY" in soql
                 self.calls.append(args)
-                return 0, {"result": {"records": list(self.timecards)}}
+                self.log.append("scan")
+                return 0, {"result": {"records": [{k: v for k, v in t.items() if not k.startswith("_")}
+                                                  for t in self.timecards]}}
+            if "FROM User WHERE Id" in soql and "Manager.Username" in soql:
+                self.calls.append(args)
+                manager = ({"Username": self.manager} if self.manager else None)
+                return 0, {"result": {"records": [{"ManagerId": MANAGER_ID if self.manager else None,
+                                                   "Manager": manager}]}}
+            if "FROM ProcessInstanceWorkitem" in soql:
+                self.calls.append(args)
+                self.log.append("workitems")
+                rows = [{"Id": t.get("_workitem", WORKITEM), "ActorId": self.workitem_actor,
+                         "ProcessInstance": {"Status": self.workitem_status, "TargetObjectId": t["Id"]}}
+                        for t in self.timecards if t["pse__Status__c"] == "Submitted"]
+                return 0, {"result": {"records": rows if self.workitems is None else self.workitems}}
         if args[:3] == ["data", "delete", "record"]:
             self.calls.append(args)
             assert args[args.index("--sobject") + 1] == "pse__Timecard_Header__c"
             record_id = args[args.index("--record-id") + 1]
             if self.fail_delete == record_id:
                 return 1, {"name": "SfError", "message": "ENTITY_IS_LOCKED"}
+            self.log.append(f"delete:{record_id}")
             self.deleted.append(record_id)
             self.timecards = [t for t in self.timecards if t["Id"] != record_id]
             return 0, {"result": {"id": record_id, "success": True}}
@@ -63,11 +119,28 @@ class PsaOrg(FakeOrg):
 
     @property
     def writes(self):
-        return [c for c in self.calls if c[:2] in (["data", "update"], ["data", "delete"])]
+        return [c for c in self.calls if c[:2] in (["data", "update"], ["data", "delete"])
+                or c[:3] == ["api", "request", "rest"]]
 
 
-def passes(org, target="fr:fr_CA"):
-    return Passes(ROLE, org, "https://example.my.salesforce.com", target)
+class Adjuster:
+    """The injected adjust: records its calls, and cancels the Approved timecards like the page would."""
+
+    def __init__(self, org, cancel=True):
+        self.org, self.cancel, self.calls = org, cancel, []
+
+    def __call__(self, ids):
+        self.calls.append((list(ids), str(self.org.pair)))  # the user's language when it ran
+        self.org.log.append("adjust")
+        if self.cancel:
+            for t in self.org.timecards:
+                if t["Id"] in ids:
+                    t["pse__Status__c"], t["pse__Submitted__c"] = "Canceled", False
+        return list(ids)
+
+
+def passes(org, target="fr:fr_CA", adjust=None, roles=(ROLE, MANAGER)):
+    return Passes(ROLE, org, "https://example.my.salesforce.com", target, roles=roles, adjust=adjust)
 
 
 # --- --lang ---------------------------------------------------------------------------------
@@ -96,44 +169,184 @@ def test_the_browser_language_check(html, ok):
 
 # --- the cleanup ----------------------------------------------------------------------------
 
-def test_the_cleanup_deletes_only_saved_timecards_of_the_week_by_id():
-    org = PsaOrg([timecard("a0X000000000001"), timecard("a0X000000000002")])
-    assert passes(org).scan() == ["a0X000000000001", "a0X000000000002"]
-    assert org.writes == []  # a scan writes nothing
-    assert passes(org).clean() == ["a0X000000000001", "a0X000000000002"]
-    assert org.deleted == ["a0X000000000001", "a0X000000000002"]
+A1, A2, A3, A4, A5 = ("a0X00000000000%d" % i for i in range(1, 6))
 
 
-def test_nothing_to_delete():
-    org = PsaOrg()
-    assert passes(org).clean() == []
+def test_the_scan_writes_nothing():
+    org = PsaOrg([timecard(A1), timecard(A2, "Approved")])
+    rows = passes(org).scan()
+    assert [(r["Id"], r["pse__Status__c"]) for r in rows] == [(A1, "Saved"), (A2, "Approved")]
     assert org.writes == []
 
 
-def test_another_status_stops_the_pass_and_deletes_nothing():
-    org = PsaOrg([timecard("a0X000000000001"), timecard("a0X000000000002", "Submitted")])
-    with pytest.raises(PassError, match=r"a0X000000000002 \(Submitted\).*nothing was deleted"):
-        passes(org).clean()
-    assert org.deleted == [] and org.writes == []
+def test_saved_and_rejected_are_deleted_by_id_and_canceled_is_skipped_and_listed():
+    org = PsaOrg([timecard(A1), timecard(A2, "Rejected"), timecard(A3, "Canceled")])
+    record = passes(org).begin()
+    assert record.deleted == [A1, A2] and org.deleted == [A1, A2]
+    assert record.canceled == [A3] and record.rejected == [] and record.adjusted == []
+    assert [t["Id"] for t in org.timecards] == [A3]
+    assert [c[:3] for c in org.writes if c[:2] == ["data", "delete"]] == [["data", "delete", "record"]] * 2
+    assert not any(c[:3] == ["api", "request", "rest"] for c in org.calls)  # no manager call, no workitem read
+    assert not any("ProcessInstanceWorkitem" in " ".join(c) for c in org.calls)
+
+
+def test_nothing_to_clean():
+    org = PsaOrg()
+    record = passes(org).begin()
+    assert (record.deleted, record.rejected, record.adjusted, record.canceled) == ([], [], [], [])
+    assert org.deleted == [] and org.rejects == []
+
+
+def test_a_submitted_timecard_is_rejected_by_the_manager_then_deleted_by_staff():
+    org = PsaOrg([timecard(A1), timecard(A2, "Submitted")])
+    record = passes(org).begin()
+    assert (record.deleted, record.rejected) == ([A1, A2], [A2]) and org.rejects == [WORKITEM]
+    assert org.timecards == []
+    # the order: the workitem is read and the approver checked before any write; Saved first; then the
+    # Reject as the manager, the re-read of the header, the delete as staff
+    log = org.log
+    assert log.index("workitems") < log.index(f"delete:{A1}") < log.index("manager:api request")
+    assert log.index("manager:api request") < log.index("scan", log.index("manager:api request")) < log.index(f"delete:{A2}")
+    assert any("--target-org" in c and c[c.index("--target-org") + 1] == "ts-manager" for c in org.calls)
+
+
+@pytest.mark.parametrize("org_args, message", [
+    ({"workitem_actor": OTHER_ID}, "not Pending for the Manager"),
+    ({"workitem_status": "Removed"}, "not Pending for the Manager"),
+    ({"workitems": []}, "has 0 approval workitems"),
+    ({"workitems": [{"Id": WORKITEM, "ActorId": MANAGER_ID, "ProcessInstance": {"Status": "Pending", "TargetObjectId": A2}}] * 2},
+     "has 2 approval workitems"),
+    ({"manager": None}, "has no Manager"),
+    ({"manager": "someone@else.test"}, "not a role of the run config"),
+    ({"manager_alias_user": "other@example.com.test"}, "is other@example.com.test, expected"),
+])
+def test_a_submitted_timecard_that_cannot_be_rejected_stops_before_any_write(org_args, message):
+    org = PsaOrg([timecard(A1), timecard(A2, "Submitted")], **org_args)
+    with pytest.raises(PassError, match=message):
+        passes(org).begin()
+    assert org.writes == [] and org.deleted == [] and org.rejects == []  # not even the Saved one
+    assert org.pair == Pair("en_US", "en_CA")
+
+
+def test_a_submitted_timecard_with_no_manager_role_in_the_config_stops_before_any_write():
+    org = PsaOrg([timecard(A1), timecard(A2, "Submitted")])
+    with pytest.raises(PassError, match="not a role of the run config"):
+        passes(org, roles=(ROLE,)).begin()
+    assert org.writes == []
+
+
+def test_the_managers_sf_failure_is_a_pass_error_with_the_fix():
+    org = PsaOrg([timecard(A2, "Submitted")], manager_logged_in=False)
+    with pytest.raises(PassError, match=r"manager.*fix: .*org login web"):
+        passes(org).begin()
+    assert org.writes == []
+
+
+def test_a_reject_that_is_not_accepted_deletes_nothing_more_and_hides_the_headers():
+    org = PsaOrg([timecard(A1), timecard(A2, "Submitted")], reject_ok=False)
+    with pytest.raises(PassError) as caught:
+        passes(org).begin()
+    assert "not accepted" in str(caught.value) and f"deleted {A1}" in str(caught.value)
+    assert "secret" not in str(caught.value)
+    assert [t["Id"] for t in org.timecards] == [A2]
+
+
+def test_unknown_status_stops_before_any_write():
+    org = PsaOrg([timecard(A1), timecard(A2, "Draft")])
+    with pytest.raises(PassError, match=rf"{A2} \(Draft\).*nothing was written"):
+        passes(org).begin()
+    assert org.writes == [] and org.pair == Pair("en_US", "en_CA")
+
+
+def test_an_approved_timecard_without_a_browser_stops_before_any_write():
+    org = PsaOrg([timecard(A1), timecard(A2, "Approved")])
+    with pytest.raises(PassError, match="no browser"):
+        passes(org).begin()
+    assert org.writes == []
+
+
+def test_approved_timecards_are_adjusted_once_in_the_baseline_language_in_pass_one():
+    org = PsaOrg([timecard(A1), timecard(A2, "Approved"), timecard(A3, "Approved")], language="de", locale="de_DE")
+    adjust = Adjuster(org)
+    p = passes(org, adjust=adjust)
+    record = p.begin()
+    assert adjust.calls == [([A2, A3], "en_US:en_CA")]  # once, with exactly these Ids, after the switch to the baseline
+    assert (record.deleted, record.adjusted, record.canceled) == ([A1], [A2, A3], [])
+    assert org.pair == Pair("en_US", "en_CA")
+
+
+def test_approved_timecards_are_adjusted_before_the_switch_to_the_target_in_pass_two():
+    org = PsaOrg(language="de", locale="de_DE")
+    adjust = Adjuster(org)
+    p = passes(org, adjust=adjust)
+    p.begin()
+    org.timecards = [timecard(A1, "Approved")]
+    record = p.next_pass()
+    assert adjust.calls == [([A1], "en_US:en_CA")] and record.adjusted == [A1]
+    assert org.pair == Pair("fr", "fr_CA")
+
+
+def test_an_adjust_that_leaves_a_timecard_not_canceled_stops_the_pass_and_the_target_is_not_set():
+    org = PsaOrg(language="de", locale="de_DE")
+    p = passes(org, adjust=Adjuster(org, cancel=False))
+    p.begin()
+    org.timecards = [timecard(A1, "Approved")]
+    with pytest.raises(PassError, match=rf"not Canceled: {A1} \(Approved\).*adjusted {A1}"):
+        p.next_pass()
+    assert org.pair == Pair("en_US", "en_CA") and len(p.records) == 1
+
+
+def test_an_adjust_that_raises_is_a_pass_error_naming_what_was_done():
+    org = PsaOrg([timecard(A1), timecard(A2, "Approved")])
+
+    def broken(ids):
+        raise RuntimeError("the grid row was gone")
+
+    with pytest.raises(PassError, match=rf"the grid row was gone.*deleted {A1}"):
+        passes(org, adjust=broken).begin()
+
+
+def test_an_adjust_that_returns_other_ids_stops():
+    org = PsaOrg([timecard(A2, "Approved")])
+    with pytest.raises(PassError, match="the browser adjusted"):
+        passes(org, adjust=lambda ids: []).begin()
+
+
+def test_a_final_scan_with_anything_but_canceled_stops_the_pass():
+    org = PsaOrg()
+    p = passes(org)
+    real = p.scan
+    seen = []
+
+    def scan():
+        rows = real()
+        seen.append(rows)
+        if len(seen) == 2:  # the final scan: something appeared in the week meanwhile
+            rows = rows + [timecard(A5, "Saved")]
+        return rows
+
+    p.scan = scan
+    with pytest.raises(PassError, match=rf"still holds: {A5} \(Saved\)"):
+        p.begin()
 
 
 def test_no_unique_resource_contact_stops_the_cleanup():
-    org = PsaOrg([timecard("a0X000000000001")], contacts=2)
+    org = PsaOrg([timecard(A1)], contacts=2)
     with pytest.raises(PassError, match="expected one resource Contact"):
-        passes(org).clean()
+        passes(org).begin()
     assert org.writes == []
 
 
-def test_a_failed_delete_names_what_was_deleted_before():
-    org = PsaOrg([timecard("a0X000000000001"), timecard("a0X000000000002")], fail_delete="a0X000000000002")
-    with pytest.raises(PassError, match=r"ENTITY_IS_LOCKED.*deleted before the failure: a0X000000000001"):
-        passes(org).clean()
+def test_a_failed_delete_names_what_was_done_before():
+    org = PsaOrg([timecard(A1), timecard(A2)], fail_delete=A2)
+    with pytest.raises(PassError, match=rf"ENTITY_IS_LOCKED.*done before the failure: deleted {A1}"):
+        passes(org).begin()
 
 
 def test_a_value_that_is_not_a_record_id_is_never_deleted():
     org = PsaOrg()
     with pytest.raises(PassError, match="not a record Id"):
-        passes(org)._delete(["a0X0' OR Id != '"])
+        passes(org)._delete(["a0X0' OR Id != '"], PassRecord(1, Pair("en_US", "en_CA")))
     assert org.writes == []
 
 
@@ -145,15 +358,15 @@ def test_begin_saves_the_original_cleans_and_sets_en_us():
     record = p.begin()
     assert (record.number, str(record.pair), record.deleted) == (1, "en_US:en_CA", ["a0X000000000001"])
     assert p.original == Pair("de", "de_DE") and org.pair == Pair("en_US", "en_CA")
-    # every read of the scan comes before the first write
+    # the scan comes before the first write (later reads are the re-reads that confirm the result)
     first_write = next(i for i, c in enumerate(org.calls) if c[:2] in (["data", "update"], ["data", "delete"]))
-    assert not any("FROM pse__Timecard_Header__c" in " ".join(c) for c in org.calls[first_write:])
+    assert any("FROM pse__Timecard_Header__c" in " ".join(c) for c in org.calls[:first_write])
 
 
 def test_a_blocked_week_stops_begin_before_any_write():
-    org = PsaOrg([timecard("a0X000000000001", "Approved")])
+    org = PsaOrg([timecard("a0X000000000001", "Draft")])
     p = passes(org)
-    with pytest.raises(PassError, match="not Saved"):
+    with pytest.raises(PassError, match="does not handle"):
         p.begin()
     assert org.writes == [] and org.pair == Pair("en_US", "en_CA")
     assert p.restore() and org.writes == []  # nothing to put back
@@ -179,8 +392,8 @@ def test_a_blocked_week_in_pass_two_keeps_pass_one_and_allows_a_retry():
     org = PsaOrg()
     p = passes(org)
     p.begin()
-    org.timecards = [timecard("a0X000000000009", "Submitted")]
-    with pytest.raises(PassError, match="not Saved"):
+    org.timecards = [timecard("a0X000000000009", "Draft")]
+    with pytest.raises(PassError, match="does not handle"):
         p.next_pass()
     assert org.pair == Pair("en_US", "en_CA") and len(p.records) == 1
     org.timecards = []
@@ -263,6 +476,14 @@ class FakeBrowser:
     async def open_org(self):
         self.opened += 1
         return self.page.url, "Home"
+
+    async def adjust_approved(self, ids):
+        """The page's Adjust: cancels the Approved timecards in the mocked org."""
+        self.adjusted_in = str(self.sf.pair)
+        for t in self.sf.timecards:
+            if t["Id"] in ids:
+                t["pse__Status__c"], t["pse__Submitted__c"] = "Canceled", False
+        return list(ids)
 
     async def state(self):
         language = self.shows or self.sf.pair.language
@@ -400,9 +621,9 @@ def test_a_blocked_week_refuses_next_pass_and_the_run_goes_on(tmp_path):
     org = PsaOrg(language="de", locale="de_DE")
     session = make_session(tmp_path, org)
     run(session.start("x"))
-    org.timecards = [timecard("a0X000000000009", "Approved")]
+    org.timecards = [timecard("a0X000000000009", "Draft")]
     result = run(session.call("next_pass", {}))
-    assert "not Saved" in text_of(result) and org.pair == Pair("en_US", "en_CA")
+    assert "does not handle" in text_of(result) and org.pair == Pair("en_US", "en_CA")
     run(session.close())
     assert org.pair == Pair("de", "de_DE")
 
@@ -426,7 +647,7 @@ def test_a_failed_restore_reaches_the_agent_and_blocks_the_next_run(tmp_path, mo
 
 def test_a_blocked_start_closes_the_session_and_restores(tmp_path, monkeypatch):
     """A SetupError at the start (here: a blocked week) is an error result, with the language untouched."""
-    org = PsaOrg([timecard("a0X000000000001", "Submitted")], language="de", locale="de_DE")
+    org = PsaOrg([timecard("a0X000000000001", "Draft")], language="de", locale="de_DE")
     monkeypatch.setenv("I18N_EXPLORER_PROJECT_DIR", str(tmp_path))
     monkeypatch.setattr(server_module, "salesforce",
                         lambda opts: ("https://example.my.salesforce.com/lightning/page/home",
@@ -444,7 +665,7 @@ def test_a_blocked_start_closes_the_session_and_restores(tmp_path, monkeypatch):
         return await explorer.start_run("--role staff --lang fr:fr_CA")
 
     result = run(go())
-    assert result.is_error and "not Saved" in result.content[0].text
+    assert result.is_error and "does not handle" in result.content[0].text
     assert org.pair == Pair("de", "de_DE") and org.writes == []
 
 
@@ -527,3 +748,42 @@ def test_record_agent_restores_the_language_whatever_it_can_read(tmp_path, argum
     assert org.pair == Pair("de", "de_DE")
     document = json.loads((tmp_path / "run" / "findings.json").read_text("utf-8"))
     assert document["run"]["language_restored"] is True
+
+
+def test_a_run_cleans_every_status_and_says_so(tmp_path):
+    """Through the session: the adjust runs in the browser (event loop) while the sf thread waits."""
+    org = PsaOrg([timecard(A1), timecard(A2, "Submitted"), timecard(A3, "Approved"), timecard(A4, "Canceled")],
+                 language="de", locale="de_DE")
+    session = make_session(tmp_path, org)
+    started = run(session.start("--role staff --lang fr:fr_CA"))
+    assert "2 timecards deleted (of them 1 rejected first), 1 Approved adjusted to Canceled, 1 Canceled left" in started
+    assert session.browser.adjusted_in == "en_US:en_CA" and org.rejects == [WORKITEM]
+    org.timecards.append(timecard(A5, "Approved"))
+    second = text_of(run(session.call("next_pass", {})))
+    assert "1 Approved adjusted to Canceled" in second and session.browser.adjusted_in == "en_US:en_CA"
+    assert org.pair == Pair("fr", "fr_CA")
+    run(session.call("finish", {"summary": "s"}))
+    document = json.loads((tmp_path / "run" / "findings.json").read_text("utf-8"))
+    first = document["run"]["passes"][0]
+    assert (first["deleted_timecards"], first["rejected_timecards"], first["adjusted_timecards"],
+            first["canceled_timecards"]) == ([A1, A2], [A2], [A3], [A4])
+    report = (tmp_path / "run" / "report.md").read_text("utf-8")
+    assert "2 timecards deleted, 1 of them rejected first, 1 adjusted to Canceled, 1 Canceled left before it" in report
+    events = [json.loads(line) for line in (tmp_path / "run" / "trajectory.jsonl").read_text("utf-8").splitlines()]
+    assert events[0]["cleanup"] == {"pass": 1, "deleted": [A1, A2], "rejected": [A2], "adjusted": [A3],
+                                    "canceled": [A4]}
+    assert org.pair == Pair("de", "de_DE")
+
+
+def test_a_failed_adjust_at_the_start_is_a_setup_error_and_restores(tmp_path):
+    org = PsaOrg([timecard(A1, "Approved")], language="de", locale="de_DE")
+    session = make_session(tmp_path, org)
+
+    async def broken(ids):
+        raise server_module.ToolError("no Approved row") if hasattr(server_module, "ToolError") else RuntimeError("x")
+
+    session.browser.adjust_approved = broken
+    with pytest.raises(SetupError, match="no Approved row|failed"):
+        run(session.start("x"))
+    run(session.close())
+    assert org.pair == Pair("de", "de_DE")

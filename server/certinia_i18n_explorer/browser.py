@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import parse_qsl, urljoin, urlsplit
+from urllib.parse import parse_qsl, unquote_plus, urljoin, urlsplit
 
 if TYPE_CHECKING:  # imported in start(): the server answers Claude Code before it loads Playwright
     from playwright.async_api import Browser, BrowserContext, Locator, Page, Playwright
@@ -252,6 +252,48 @@ def effective_origin(base_url: str, landed_url: str | None) -> str:
     return origin_of(base_url)
 
 
+ADJUST_REASON = "i18n explorer cleanup"
+ADJUST_METHOD = "adjustTimecard"
+
+
+TIMECARD_ID = re.compile(r"aHW[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?")  # pse__Timecard_Header__c's key prefix
+
+
+def adjust_request_ids(post_data: str) -> list[str] | None:
+    """Every timecard Id in an Aura POST that mentions adjustTimecard; None when it does not mention it.
+
+    The Ids are searched for in the whole decoded body, not read from one JSON shape: the live page
+    sent more than one POST that names the method (run 20261208-144121 and after), and the guard must not
+    depend on how each is laid out. A POST that names the method and holds no timecard Id adjusts nothing
+    and the caller lets it through; any Id outside the scan makes the caller abort it."""
+    if ADJUST_METHOD not in post_data:
+        return None
+    return sorted(set(TIMECARD_ID.findall(unquote_plus(post_data))))
+
+
+SECRET_AURA_FIELDS = ("aura.token", "aura.context", "sid")
+
+
+def redact_aura_post(post_data: str, limit: int = 1500) -> str:
+    """An Aura POST body for a log: the form fields with the token, the context and any sid left out, each
+    value cut to `limit` characters. Never log the raw body."""
+    fields = []
+    for key, value in parse_qsl(post_data or "", keep_blank_values=True):
+        shown = f"<{len(value)} chars left out>" if key.lower() in SECRET_AURA_FIELDS else value[:limit]
+        fields.append(f"{key}={shown}")
+    return "&".join(fields) or f"<{len(post_data or '')} chars, not a form>"
+
+
+def aura_succeeded(text: str) -> bool:
+    """Did every action of an Aura response end in state SUCCESS? (The body may start with `while(1);`.)"""
+    body = re.sub(r"^\s*while\s*\(\s*1\s*\)\s*;\s*", "", text or "")
+    try:
+        actions = json.loads(body).get("actions")
+    except (ValueError, AttributeError):
+        return False
+    return bool(actions) and all(isinstance(a, dict) and a.get("state") == "SUCCESS" for a in actions)
+
+
 @dataclass
 class ActionResult:
     url: str
@@ -286,6 +328,7 @@ class BrowserSession:
     opener: Callable[[], str] | None = None
     settle_cap_s: float = SETTLE_CAP_S
     last_settle: dict[str, Any] | None = None  # the last settle of the current call, for the trajectory
+    adjust_requests: list[dict[str, Any]] = field(default_factory=list)  # POSTs naming adjustTimecard, redacted
     _pw: Playwright | None = None
     _browser: Browser | None = None
     _context: BrowserContext | None = None
@@ -688,6 +731,108 @@ class BrowserSession:
         if off_site := await self._return_if_off_site(url_before):
             raise Refused(self.redirected_text(off_site))
         return self.page.url, (response.status if response else None), await self.page.title()
+
+    # -- the cleanup of Approved timecards (Salesforce runs only) ----------
+    async def _approved_rows(self) -> list[str]:
+        """A CSS selector per grid record whose Status cell reads Approved (Bryntum draws each record
+        twice, with the same data-id and aria-rowindex; the selector matches both rows)."""
+        rows = self.page.get_by_role("row").filter(has=self.page.get_by_text("Approved", exact=True))
+        selectors: list[str] = []
+        for i in range(await rows.count()):
+            row = rows.nth(i)
+            if data_id := await row.get_attribute("data-id"):
+                selector = f'[role=row][data-id="{data_id}"]'
+            elif index := await row.get_attribute("aria-rowindex"):
+                selector = f'[role=row][aria-rowindex="{index}"]'
+            else:
+                raise ToolError(self.messages.msg("error", message="an Approved row has no data-id or aria-rowindex"))
+            if selector not in selectors:
+                selectors.append(selector)
+        return selectors
+
+    async def adjust_approved(self, ids: list[str], reason: str = ADJUST_REASON) -> list[str]:
+        """Adjust the Approved timecards of the page's week to Canceled (Timesheet Entry's own Adjust).
+        The page is the home page's Time Entry tab on the current week, in English. One row at a time:
+        its row menu, Adjust Timecard, the reason, Adjust. A route guard aborts any Aura call that would
+        adjust a timecard not in `ids`. Never presses Save. Returns the Ids adjusted; raises ToolError."""
+        if self.org is None:
+            raise ToolError("adjust_approved is for Salesforce runs")
+        page, allowed, adjusted, violations = self.page, set(ids), [], []
+        self.adjust_requests.clear()
+        def failed(why: str) -> ToolError:
+            if self.adjust_requests:  # what the page sent, redacted: the evidence for a guard that refused
+                why += "; POSTs that named adjustTimecard: " + json.dumps(self.adjust_requests, ensure_ascii=False)[:3000]
+            return ToolError(self.messages.msg("error", message=redact(why, self._secrets)))
+
+        async def guard(route) -> None:
+            request = route.request
+            post = request.post_data if request.method == "POST" else None
+            found = adjust_request_ids(post) if post else None
+            if found is not None:  # every POST that names the method, kept for diagnosis (redacted)
+                self.adjust_requests.append({"timecard_ids": found, "body": redact_aura_post(post)})
+            if found and not set(found) <= allowed:
+                violations.append(f"an adjust request for {', '.join(sorted(set(found) - allowed))}")
+                await route.abort()
+                return
+            await route.fallback()
+
+        is_aura = lambda url: "/aura" in url  # noqa: E731
+        await page.route(is_aura, guard)
+        try:
+            keys = await self._approved_rows()
+            for _ in range(60):  # the grid can fill in after the page settled: wait for the rows, up to 30 s
+                if len(keys) >= len(ids):
+                    break
+                await asyncio.sleep(0.5)
+                keys = await self._approved_rows()
+            if len(keys) != len(ids):
+                raise failed(f"the page shows {len(keys)} Approved rows, the scan found {len(ids)} Approved "
+                             "timecards; nothing was adjusted")
+            await self.take_toasts()
+            for _ in ids:
+                keys = await self._approved_rows()
+                if not keys:
+                    break
+                twin = page.locator(keys[0]).filter(has=page.get_by_role("button", name="View Additional Actions"))
+                try:
+                    await twin.first.get_by_role("button", name="View Additional Actions").click(timeout=ACTION_TIMEOUT_MS)
+                    await page.get_by_role("menuitem", name="Adjust Timecard").first.click(timeout=ACTION_TIMEOUT_MS)
+                    dialog = page.get_by_role("dialog")
+                    await dialog.get_by_label("Adjustment Reason").fill(reason, timeout=ACTION_TIMEOUT_MS)
+                    async with page.expect_response(
+                            lambda r: "/aura" in r.url and r.request.method == "POST"
+                            and bool(adjust_request_ids(r.request.post_data or "")), timeout=NAV_TIMEOUT_MS) as waiting:
+                        await dialog.get_by_role("button", name="Adjust", exact=True).click(timeout=ACTION_TIMEOUT_MS)
+                    response = await waiting.value
+                    request_ids = adjust_request_ids(response.request.post_data or "") or []
+                    request_ids = [i for i in request_ids if i in allowed]
+                    ok = aura_succeeded(await response.text())
+                except Exception as exc:
+                    if violations:
+                        raise failed(f"stopped: {violations[-1]} was refused by the guard; adjusted so far: "
+                                     f"{', '.join(adjusted) or 'none'}") from None
+                    raise failed(f"{_short(exc)}; adjusted so far: {', '.join(adjusted) or 'none'}") from None
+                await self._settle()
+                if not ok:
+                    raise failed(f"the Aura response of the adjustment of {', '.join(request_ids)} was not SUCCESS; "
+                                 f"adjusted so far: {', '.join(adjusted) or 'none'}")
+                adjusted.extend(request_ids)
+                errors = [t for t in await self.take_toasts() if t.get("kind") == "error"]
+                if errors:
+                    raise failed(f"an error toast after the adjustment: {errors[0].get('message') or errors[0].get('title')}")
+            if violations:
+                raise failed(f"the guard refused {violations[-1]}")
+        finally:
+            try:
+                await page.unroute(is_aura, guard)
+            except Exception:
+                pass
+        if sorted(adjusted) != sorted(ids):
+            raise failed(f"adjusted {', '.join(adjusted) or 'nothing'}, expected {', '.join(ids)}")
+        await self.open_org()  # a reload: drops the page's Unsaved copy; Save is never pressed
+        if await page.get_by_text("Unsaved", exact=True).count():
+            raise failed("an Unsaved row is still on the page after the reload; do not Save it")
+        return adjusted
 
     async def _selected_rows(self) -> list[str] | None:
         try:

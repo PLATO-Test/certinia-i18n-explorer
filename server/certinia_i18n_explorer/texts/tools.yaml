@@ -113,9 +113,9 @@ messages:
   screenshot_saved: "screenshot {k}/{max} saved"
   read_page_header: "URL: {url} · title \"{title}\" · {chars} chars"
   read_page_truncated: "[truncated at {cap} of {chars} chars]"
-  pass_1_started: "pass 1 of {total} · language {lang} (the English baseline) · deleted {deleted} Saved timecards of the week.
+  pass_1_started: "pass 1 of {total} · language {lang} (the English baseline) · cleanup of the week: {deleted} timecards deleted (of them {rejected} rejected first), {adjusted} Approved adjusted to Canceled, {canceled} Canceled left as they are.
 Explore, and call checkpoint(name) at the states worth comparing (an empty timecard, a dialog, a validation message, a saved timecard). When you have covered it, call next_pass: the same application then opens in the target language and the checkpoints return what you saw here. Report findings in the pass where you see them; pass the checkpoint name to report_finding when you made the finding at one."
-  pass_2_started: "pass 2 of {total} · language {lang} (the target language) · deleted {deleted} Saved timecards of the week.
+  pass_2_started: "pass 2 of {total} · language {lang} (the target language) · cleanup of the week: {deleted} timecards deleted (of them {rejected} rejected first), {adjusted} Approved adjusted to Canceled, {canceled} Canceled left as they are (they are hidden in Timesheet Entry).
 Repeat what you did in pass 1 and compare. A checkpoint with a name from pass 1 returns the English text of that state. Call finish when you are done; there is no third pass."
   pass_checkpoints: "checkpoints of pass 1: {names}"
   language_not_shown: "the browser shows <html lang=\"{shown}\"> but the pass runs in {lang}. The page is not in the pass's language, so nothing it shows can be judged. Call finish and tell the user."

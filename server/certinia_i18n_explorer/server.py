@@ -89,7 +89,7 @@ def passes_for(opts: options.RunOptions) -> Passes | None:
         return None
     instance_url, sf_command, roles = sf_auth.load_config(sf_auth.default_config())
     role = next(r for r in roles if r.name == opts.role)  # salesforce() has checked it
-    return Passes(role, sf_auth.make_runner(sf_command), instance_url, opts.lang)
+    return Passes(role, sf_auth.make_runner(sf_command), instance_url, opts.lang, roles=roles)
 
 
 def _content(block: dict[str, Any]) -> types.TextContent | types.ImageContent:

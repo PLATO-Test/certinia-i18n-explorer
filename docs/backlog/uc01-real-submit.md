@@ -2,13 +2,15 @@
 worth: yes
 added: 2026-12-08
 ---
-# UC-01 stops before Submit: a Submitted timecard cannot be cleaned yet
+# UC-01 stops before Submit
 
 The team's UC-01 (`../project/timesheet-localization-use-cases.md`, steps 1-2-4-6-7) ends with a real Submit
 and checks the confirmation and the Submitted status. For now UC-01 runs without Submit (decision 2026-12-08).
 
-Why: a run has two passes in the same week. After the EN pass the week would hold a Submitted timecard, and the
-cleanup before the FR pass only deletes Saved ones (`passes.py`).
+Why it was blocked: a run has two passes in the same week, and the cleanup before the FR pass only deleted Saved
+ones. Since 0.8.0 (brief 13) the cleanup handles every status (a Submitted one is rejected and deleted, an Approved
+one adjusted to Canceled), so the cleanup is no longer the blocker. Whether UC-01 itself submits stays the user's
+decision; each Submit leaves an email to the approver and each cleaned Approved one a Canceled record for good.
 
 ## How Submit works in this org (read and tested 2026-12-08, brief 11)
 
@@ -76,8 +78,8 @@ approved timecard: `Approved`, `pse__Approved__c = true`, `pse__Include_In_Finan
 
 ## Next
 
-The user decided (2026-12-08, after brief 12): before each pass the server cleans staff's week in every status.
+Built in 0.8.0 (brief 13). The user decided (2026-12-08, after brief 12): before each pass the server cleans staff's week in every status.
 Saved and Rejected → delete; Submitted → the manager rejects through REST (option c), then staff deletes;
 Approved → the server runs Adjust in the UI (Canceled is fine); Canceled → skip; anything else → stop. The
-implementation is brief 13 (`../project/briefs/13-cleanup-all-statuses.md`); this item is done when UC-01 submits.
+implementation is brief 13 (`../project/briefs/13-cleanup-all-statuses.md`); this item stays until UC-01 submits (the user's decision).
 For a precondition (a Submitted timecard for UC-09/UC-11) the server can create and submit through the API as above.

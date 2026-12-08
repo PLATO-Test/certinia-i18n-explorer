@@ -121,12 +121,24 @@ def _count(n: int, noun: str) -> str:
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
 
+def _cleanup(p: dict[str, Any]) -> str:
+    """What the cleanup before a pass did to the week's timecards."""
+    parts = [f"{_count(len(p['deleted_timecards']), 'timecard')} deleted"]
+    if p.get("rejected_timecards"):
+        parts.append(f"{len(p['rejected_timecards'])} of them rejected first")
+    if p.get("adjusted_timecards"):
+        parts.append(f"{len(p['adjusted_timecards'])} adjusted to Canceled")
+    if p.get("canceled_timecards"):
+        parts.append(f"{len(p['canceled_timecards'])} Canceled left")
+    return ", ".join(parts)
+
+
 def _passes(run: dict[str, Any]) -> list[tuple[str, str]]:
     """A run with two passes: the language of each, what was cleaned before it, and the restore."""
     if not run.get("passes"):
         return []
     rows = [(f"Pass {p['pass']}", f"{code(p['pass_lang'])} · {_count(len(p['checkpoints']), 'checkpoint')} · "
-                                  f"{_count(len(p['deleted_timecards']), 'Saved timecard')} deleted before it")
+                                  f"{_cleanup(p)} before it")
             for p in run["passes"]]
     restored = run.get("language_restored")
     state = {True: "restored", False: "NOT restored: set it back by hand", None: "not restored yet"}[restored]

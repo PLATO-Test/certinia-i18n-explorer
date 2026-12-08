@@ -45,13 +45,19 @@ def test_run_metadata():
 
 
 def test_the_pass_rows_count_in_the_singular_and_the_plural():
-    passes = [{"pass": 1, "pass_lang": "en_US:en_CA", "checkpoints": ["a"], "deleted_timecards": []},
-              {"pass": 2, "pass_lang": "fr:fr_CA", "checkpoints": ["a", "b"], "deleted_timecards": ["aHW1"]}]
+    passes = [{"pass": 1, "pass_lang": "en_US:en_CA", "checkpoints": ["a"], "deleted_timecards": [], "rejected_timecards": [], "adjusted_timecards": [],
+               "canceled_timecards": []},
+              {"pass": 2, "pass_lang": "fr:fr_CA", "checkpoints": ["a", "b"], "deleted_timecards": ["aHW1", "aHW2"], "rejected_timecards": ["aHW2"],
+               "adjusted_timecards": ["aHW3"], "canceled_timecards": ["aHW4"]}]
     document = {**DOCUMENT, "run": {**DOCUMENT["run"], "passes": passes,
                                     "language_original": "en_US:en_CA", "language_restored": True}}
     text = render(document, coverage.build(EVENTS))
-    assert "| Pass 1 | `en_US:en_CA` · 1 checkpoint · 0 Saved timecards deleted before it |" in text
-    assert "| Pass 2 | `fr:fr_CA` · 2 checkpoints · 1 Saved timecard deleted before it |" in text
+    assert "| Pass 1 | `en_US:en_CA` · 1 checkpoint · 0 timecards deleted before it |" in text
+    assert ("| Pass 2 | `fr:fr_CA` · 2 checkpoints · 2 timecards deleted, 1 of them rejected first, "
+            "1 adjusted to Canceled, 1 Canceled left before it |") in text
+    one = {**passes[1], "deleted_timecards": ["aHW1"], "rejected_timecards": []}
+    assert "1 timecard deleted, 1 adjusted" in render({**document, "run": {**document["run"], "passes": [one]}},
+                                                     coverage.build(EVENTS))
 
 
 def test_human_review_note():

@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-08
+
+### Changed
+
+- **Breaking:** the roles are renamed: `resource` is now `staff`, `approver` is now `manager`. The role keys of
+  the run config (`config/run.yaml`, `examples/run.yaml`), `start_run --role` and the `role` of a use case
+  (`usecases/*.md`) take the new names. Rename the keys under `roles:` in your run config: with the old keys,
+  `--usecase UC-01` (role `staff`) is refused as not in the run config. The sf CLI aliases (`certinia-staff`, `certinia-manager`) do not change. Certinia's own words
+  (a timecard's resource, `pse__Resource__c`, the approver of a timecard) are not role names and stay.
+
 ## [0.5.0] - 2026-12-08
 
 ### Changed

@@ -4,9 +4,9 @@
 instance_url: https://<org>.sandbox.my.salesforce.com
 # sf_command: [sf]    # default: pwsh -NoProfile -File <working folder>/.tools/sf.ps1
 roles:
-  resource:             # staff: enters and submits the timesheet
+  staff:                # enters and submits the timesheet
     alias: certinia-staff
     username: staff.user@example.com.test
-  approver:             # manager: approves the staff's timesheet
+  manager:              # approves the staff's timesheet
     alias: certinia-manager
     username: manager.user@example.com.test

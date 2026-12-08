@@ -98,14 +98,14 @@ def test_redact_drops_login_urls_and_secrets():
 
 
 def test_the_role_option():
-    opts = parse("--role resource --max-tool-calls 5")
-    assert (opts.role, opts.base_url, opts.limits.max_tool_calls) == ("resource", "", 5)
+    opts = parse("--role staff --max-tool-calls 5")
+    assert (opts.role, opts.base_url, opts.limits.max_tool_calls) == ("staff", "", 5)
 
 
 @pytest.mark.parametrize("arguments, message", [
-    ("--role resource https://site.example", "leave out the URL"),
+    ("--role staff https://site.example", "leave out the URL"),
     ("--role ''", "--role must not be empty"),
-    ("--role resource --start /lightning/page/home", "unknown option --start"),  # a run always starts on home
+    ("--role staff --start /lightning/page/home", "unknown option --start"),  # a run always starts on home
     ("https://site.example --lang fr:fr_CA", "--lang needs --role"),
 ])
 def test_invalid_role_options(arguments, message):
@@ -197,7 +197,7 @@ def test_a_salesforce_run_settles_collects_toasts_refuses_setup_and_hides_the_fr
 
     async def scenario():
         explorer = Explorer()
-        r = {"start": await explorer.call("start_run", {"arguments": "--role resource --max-tool-calls 30"})}
+        r = {"start": await explorer.call("start_run", {"arguments": "--role staff --max-tool-calls 30"})}
         r["read"] = await explorer.call("read_page", {})
         r["today"] = await explorer.call("click", {"target": {"role": "button", "name": "Today"}})
         r["fill"] = await explorer.call("fill", {"target": {"role": "textbox", "name": "Hours"}, "value": "8"})
@@ -215,7 +215,7 @@ def test_a_salesforce_run_settles_collects_toasts_refuses_setup_and_hides_the_fr
     r = asyncio.run(scenario())
     home = f"{site}/lightning/page/home"
     assert not r["start"].is_error, text_of(r["start"])
-    assert f'opened {home} as role resource · title "Home | Salesforce"' in text_of(r["start"])
+    assert f'opened {home} as role staff · title "Home | Salesforce"' in text_of(r["start"])
     # settle waited for the slow request: the content is there at once
     assert "Nothing to see here yet" in text_of(r["read"])
     assert "Loading..." not in text_of(r["read"])

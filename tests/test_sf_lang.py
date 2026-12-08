@@ -8,7 +8,7 @@ from certinia_i18n_explorer.sf_auth import Role
 from certinia_i18n_explorer.sf_lang import LangError, LanguageSwitcher, Pair, load_languages, parse_pair
 
 FIXTURE = Path(__file__).parent / "fixtures" / "user_locale_describe.json"
-ROLE = Role("resource", "ts-resource", "staff@example.com.test")
+ROLE = Role("staff", "ts-staff", "staff@example.com.test")
 USER_ID = "005FAKE0000001"
 FAKE_TOKEN = "00DFAKE!fake-access-token"
 
@@ -192,12 +192,12 @@ def test_failed_restore_keeps_the_original_error():
         with switcher(org) as sw:
             sw.switch("fr")
             raise RuntimeError("agent crashed")
-    assert any("could not restore resource" in n and "en_US:en_CA" in n for n in info.value.__notes__)
+    assert any("could not restore staff" in n and "en_US:en_CA" in n for n in info.value.__notes__)
 
 
 def test_failed_restore_without_an_error_raises():
     org = FakeOrg("en_US", "en_CA", fail_update=lambda v: "en_CA" in v)
-    with pytest.raises(LangError, match="could not restore resource .* to en_US:en_CA"):
+    with pytest.raises(LangError, match="could not restore staff .* to en_US:en_CA"):
         with switcher(org) as sw:
             sw.switch("fr")
 

@@ -131,7 +131,7 @@ def calls(steps):
     """Run (tool, arguments) steps in one run; return the result texts and whether each was an error."""
     async def scenario():
         explorer = Explorer()
-        started = await explorer.call("start_run", {"arguments": "--role resource --max-tool-calls 150"})
+        started = await explorer.call("start_run", {"arguments": "--role staff --max-tool-calls 150"})
         assert not started.is_error, text_of(started)
         out = []
         for tool, args in steps:

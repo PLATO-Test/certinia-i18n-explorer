@@ -38,7 +38,7 @@ def test_all_options_in_both_spellings():
     ("runs#1", "runs#1"),
 ])
 def test_a_windows_path_keeps_its_backslashes(value, expected):
-    assert parse(f"--role resource --output-dir {value}").output_dir == expected
+    assert parse(f"--role staff --output-dir {value}").output_dir == expected
 
 
 def test_options_may_come_before_the_url():

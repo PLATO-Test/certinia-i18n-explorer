@@ -73,16 +73,16 @@ def passes(org, target="fr:fr_CA"):
 # --- --lang ---------------------------------------------------------------------------------
 
 def test_the_lang_option():
-    assert parse("--role resource --lang fr:fr_CA").lang == "fr:fr_CA"
-    assert parse("--role resource --lang fr").lang == "fr:fr_CA"  # the default locale of languages.yaml
-    assert parse("--role resource").lang is None
+    assert parse("--role staff --lang fr:fr_CA").lang == "fr:fr_CA"
+    assert parse("--role staff --lang fr").lang == "fr:fr_CA"  # the default locale of languages.yaml
+    assert parse("--role staff").lang is None
 
 
 @pytest.mark.parametrize("arguments, message", [
     ("https://site.example --lang fr:fr_CA", "--lang needs --role"),
-    ("--role resource --lang xx:xx_XX", "not in languages.yaml"),
-    ("--role resource --lang en_US", "baseline"),
-    ("--role resource --lang :fr_CA", "expected <language>"),
+    ("--role staff --lang xx:xx_XX", "not in languages.yaml"),
+    ("--role staff --lang en_US", "baseline"),
+    ("--role staff --lang :fr_CA", "expected <language>"),
 ])
 def test_invalid_lang_options(arguments, message):
     with pytest.raises(OptionsError, match=message):
@@ -289,7 +289,7 @@ class FakeBrowser:
 def make_session(tmp_path, org, target="fr:fr_CA", shows=None):
     info = RunInfo(run_id="run", base_url="https://example.my.salesforce.com/lightning/page/home",
                    plugin_version="0", preset="default", model_configured="m", effort_configured="high",
-                   run_dir=tmp_path / "run", display_dir="run", role="resource")
+                   run_dir=tmp_path / "run", display_dir="run", role="staff")
     browser = FakeBrowser(org, shows)
     return Session(info=info, texts=load_texts(), limits=Limits(), browser=browser, schema=load_schema(),
                    passes=passes(org, target))
@@ -304,7 +304,7 @@ def text_of(result):
 
 
 async def two_passes(session):
-    await session.start("--role resource --lang fr:fr_CA")
+    await session.start("--role staff --lang fr:fr_CA")
     first = await session.call("checkpoint", {"name": "timecard-empty"})
     second = await session.call("next_pass", {})
     ref = await session.call("checkpoint", {"name": "timecard-empty"})
@@ -355,7 +355,7 @@ def test_the_tools_are_refused_without_passes(tmp_path):
     org = PsaOrg()
     session = make_session(tmp_path, org)
     session.passes = None
-    run(session.start("--role resource"))
+    run(session.start("--role staff"))
     for tool, args in (("checkpoint", {"name": "x"}), ("next_pass", {})):
         result = run(session.call(tool, args))
         assert "no passes" in text_of(result)
@@ -420,7 +420,7 @@ def test_a_failed_restore_reaches_the_agent_and_blocks_the_next_run(tmp_path, mo
     assert explorer.unrestored and "de:de_DE" in explorer.unrestored
     monkeypatch.setattr(server_module, "salesforce", lambda opts: ("https://x.my.salesforce.com/", None, None))
     monkeypatch.setattr(server_module, "passes_for", lambda opts: None)
-    refused = run(explorer.start_run("--role resource --lang fr:fr_CA"))
+    refused = run(explorer.start_run("--role staff --lang fr:fr_CA"))
     assert refused.is_error and "could not restore" in refused.content[0].text
 
 
@@ -441,7 +441,7 @@ def test_a_blocked_start_closes_the_session_and_restores(tmp_path, monkeypatch):
                 super().__init__(org)
 
         monkeypatch.setattr(server_module, "BrowserSession", Stub)
-        return await explorer.start_run("--role resource --lang fr:fr_CA")
+        return await explorer.start_run("--role staff --lang fr:fr_CA")
 
     result = run(go())
     assert result.is_error and "not Saved" in result.content[0].text

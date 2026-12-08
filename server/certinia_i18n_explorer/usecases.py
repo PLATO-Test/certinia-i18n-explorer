@@ -6,7 +6,7 @@ the agent follows. A run always starts on the home page, the language is the run
 and the agent always checks every kind of localization problem, so none of that is in the file.
 
     ---
-    role: resource
+    role: staff
     ---
     # UC-01 Create a timecard for the current week from an assignment
 

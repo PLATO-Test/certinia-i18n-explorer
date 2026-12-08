@@ -8,7 +8,7 @@ from certinia_i18n_explorer.sf_auth import Role, check_role, main
 
 URL = "https://example--test.sandbox.my.salesforce.com"
 FAKE_TOKEN = "00DFAKE!fake-access-token"
-ROLE = Role("resource", "ts-resource", "staff@example.com.test")
+ROLE = Role("staff", "ts-staff", "staff@example.com.test")
 
 
 def display_ok(username="staff@example.com.test"):
@@ -46,7 +46,7 @@ def test_ok():
 def test_missing_alias_prints_login_command():
     r = check_role(ROLE, URL, runner(error("NamedOrgNotFoundError", "No authorization information found", 2)))
     assert r.status == "not-logged-in"
-    assert r.fix == f".tools/sf.ps1 org login web --instance-url {URL} --alias ts-resource"
+    assert r.fix == f".tools/sf.ps1 org login web --instance-url {URL} --alias ts-staff"
 
 
 @pytest.mark.parametrize("message", [
@@ -109,7 +109,7 @@ def write_config(tmp_path: Path, text: str) -> Path:
 CONFIG = f"""
 instance_url: {URL}
 roles:
-  resource: {{alias: ts-resource, username: staff@example.com.test}}
+  staff: {{alias: ts-staff, username: staff@example.com.test}}
 """
 
 
@@ -131,14 +131,14 @@ def test_config_rejects_same_username(tmp_path):
     cfg = write_config(tmp_path, f"""
 instance_url: {URL}
 roles:
-  resource: {{alias: a, username: same@example.com}}
-  approver: {{alias: b, username: SAME@example.com}}
+  staff: {{alias: a, username: same@example.com}}
+  manager: {{alias: b, username: SAME@example.com}}
 """)
     assert main(["check", "--config", str(cfg)], run=runner(display_ok())) == 2
 
 
 def test_config_requires_fields(tmp_path):
-    cfg = write_config(tmp_path, "roles: {resource: {alias: a}}")
+    cfg = write_config(tmp_path, "roles: {staff: {alias: a}}")
     assert main(["check", "--config", str(cfg)], run=runner(display_ok())) == 2
 
 
@@ -206,7 +206,7 @@ def no_sleep(_s):
 def test_frontdoor_ok_opens_the_path():
     run = script(display=display_ok(), query=query_ok(), open=org_open_ok())
     assert sf_auth.frontdoor_url(ROLE, URL, run, "/lightning/n/pse__Timesheet_Entry") == FAKE_URL
-    assert run.calls[-1] == ["org", "open", "--url-only", "--target-org", "ts-resource",
+    assert run.calls[-1] == ["org", "open", "--url-only", "--target-org", "ts-staff",
                              "--path", "/lightning/n/pse__Timesheet_Entry", "--json"]
 
 
@@ -298,7 +298,7 @@ def test_interactive_login_warns_waits_and_runs_login_web(capsys):
     login = sf_auth.interactive_login(login_run, browser="chrome", ask=asked.append)
     r = sf_auth.Result(ROLE.name, ROLE.alias, "not-logged-in", "never logged in")
     login(ROLE, r, URL)
-    assert calls == [["org", "login", "web", "--instance-url", URL, "--alias", "ts-resource",
+    assert calls == [["org", "login", "web", "--instance-url", URL, "--alias", "ts-staff",
                       "--browser", "chrome", "--json"]]
     out = capsys.readouterr().out
     assert asked and "log out of Salesforce" in out and ROLE.username in out

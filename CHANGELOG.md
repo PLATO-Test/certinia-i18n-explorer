@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.1] - 2026-12-08
+
+### Fixed
+
+- The report's pass rows count in the singular and the plural: "1 Saved timecard deleted before it",
+  "1 checkpoint" (they said "1 Saved timecards").
+
 ## [0.6.0] - 2026-12-08
 
 ### Changed

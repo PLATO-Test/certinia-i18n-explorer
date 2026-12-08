@@ -45,9 +45,39 @@ What each working option needs:
   out).
 - Each Submit probably emails the approver (Ellery); it matters if UC-01 submits in every pass.
 
+## Approved: no delete, but Adjust cancels and hides it (tested 2026-12-08, brief 12)
+
+Tested live with the user's OK in a future week inside the assignment (2027-06-20 – 06-26), staff's own timecard,
+approved by the manager through REST (`/process/approvals`, `actionType: Approve`, the workitem as contextId). The
+approved timecard: `Approved`, `pse__Approved__c = true`, `pse__Include_In_Financials__c = true`, locked.
+
+| Try | Result |
+|---|---|
+| staff deletes it | blocked: `ENTITY_IS_LOCKED` |
+| the manager deletes it | blocked: `INSUFFICIENT_ACCESS_OR_READONLY` |
+| staff, then the manager, updates it back to `Saved` (`Approved`/`Submitted` false) | blocked: `ENTITY_IS_LOCKED` (both) |
+| unlock through anonymous Apex (`Approval.isLocked`/`unlock`) | blocked: "Apex approval lock/unlock api preference not enabled" (an admin setting) |
+| **Adjust** in Timesheet Entry (row menu `View Additional Actions` → `Adjust Timecard`, a required `Adjustment Reason`, `Adjust`) | **works**: the original becomes `Canceled` (`Approved`/`Submitted` false, `Include_In_Financials` false) and a `pse__Timecard_Adjustment__c` (`TA-…`, Original = it, New = empty) is created at once, before any Save. The page then shows an `Unsaved` copy; after a reload the week shows "Nothing to see here yet", tiles as an empty week |
+| staff deletes the `Canceled` one | blocked: `ENTITY_IS_LOCKED` (the approval lock stays) |
+
+- Adjust is UI only: the page calls `pse.TMTE_AdjustmentsController.adjustTimecard(timecardId, adjustmentReason)`
+  (an Aura action); anonymous Apex cannot call it ("Type is not visible"). The managed package's only global
+  timecard API (`pse.PSATimecardService`: `submit`, `save`) has no adjust, recall or unapprove.
+- The page's config for staff: `canAdjustTimecards: true`, `timecardStatusesForAdjustments: ["Approved"]`,
+  `timecardEditStatusValues: ["saved", "rejected"]`, `showRecallOnTimecards: true`. Adjust was offered on a future
+  week (the guide's "until next Monday" was not enforced there).
+- Certinia's docs (2026.1, "Timesheet Entry: edit timecards"): an adjustment cancels the existing timecard;
+  canceled timecards are not displayed in Timesheet Entry.
+- A new Saved timecard (header + task time, API) can be created and deleted in a week that holds a Canceled one.
+  Not tested: Save of the adjusted copy (the new timecard's status), and the UI's own Save next to a Canceled one.
+- Left in the org for good (hidden in the UI): `TCH-12-08-2026-058842` (`aHWAq0000001pZxOAI`, Canceled, week
+  2027-06-20), `TA-00000094`, its Approved `ProcessInstance` `04gAq00000269ibIAA`. The cleanup in `passes.py` as it
+  is would stop on it when that week is current; the new cleanup skips Canceled.
+
 ## Next
 
-The user decided (2026-12-08) to keep `passes.py` as it is for now: no code until the team answers the question in
-`../project/team-questions.md` (Author Apex for the test users, or b vs c). Then the cleanup becomes: scan the week;
-Saved and Rejected → delete; Submitted → recall (b) or reject (c), re-read, delete; Approved or anything else → stop.
+The user decided (2026-12-08, after brief 12): before each pass the server cleans staff's week in every status.
+Saved and Rejected → delete; Submitted → the manager rejects through REST (option c), then staff deletes;
+Approved → the server runs Adjust in the UI (Canceled is fine); Canceled → skip; anything else → stop. The
+implementation is brief 13 (`../project/briefs/13-cleanup-all-statuses.md`); this item is done when UC-01 submits.
 For a precondition (a Submitted timecard for UC-09/UC-11) the server can create and submit through the API as above.

@@ -2,14 +2,15 @@
 
 `findings.json` in every run folder follows the JSON Schema
 [`server/certinia_i18n_explorer/schema/findings.schema.json`](../server/certinia_i18n_explorer/schema/findings.schema.json)
-(draft 2020-12, `$id` `urn:i18n-explorer:findings:2.0.0`).
+(draft 2020-12, `$id` `urn:i18n-explorer:findings:2.1.0`).
 
-**Current version: 2.0.0.** The version is in `run.schema_version`. It follows semantic
+**Current version: 2.1.0.** The version is in `run.schema_version`. It follows semantic
 versioning: a new optional field is a minor version; a removed, renamed or retyped field,
 or a new required one, is a major version. Changes are listed in the [changelog](../CHANGELOG.md).
 
 | Version | Plugin | Change |
 |---|---|---|
+| 2.1.0 | 0.7.0 | New optional finding field `checkpoint_pass` (set by the server). `checkpoint` of a finding about the English version (`locale` `en`) is a checkpoint of pass 1, also when the finding is reported in pass 2. Existing fields are unchanged. |
 | 2.0.0 | 0.5.0 | `run.charter` is renamed `run.usecase` (charters are now use cases, `--usecase`). A document with `run.charter` does not validate against 2.0.0. Other fields are unchanged. |
 | 1.6.0 | 0.4.0 | A run with a charter (`--charter`): new optional `run` field `charter`. Existing fields are unchanged. |
 | 1.5.0 | 0.3.0 | A run with two passes (`--lang`): new optional `run` fields `language_original`, `language_restored`, `passes`; new optional finding fields `pass`, `pass_lang` (set by the server) and `checkpoint` (given by the agent). Existing fields are unchanged. |
@@ -106,10 +107,11 @@ The agent reports every field except `id` and `evidence`, which the server adds.
 | `en_text` | string or null | The same on the English page. Required when `locale` is `en`. |
 | `suggested_fix` | string or null | What it should be: corrected text or format. |
 | `description` | string | What is wrong, in English. |
-| `evidence` | string[] | Paths relative to the run folder: the latest screenshot of the page, if any, then the trajectory entry, as `trajectory.jsonl#seq=N` (the line whose `seq` is N). |
+| `evidence` | string[] | Paths relative to the run folder: the latest screenshot of the page, if any, then the trajectory entry, as `trajectory.jsonl#seq=N` (the line whose `seq` is N). With a checkpoint: the checkpoint's screenshot and its trajectory entry. In a run with two passes, from the pass of the version the finding is about (`locale` `en`: pass 1). |
 | `pass` | integer | Since 1.5.0, only in a run with two passes. Set by the server: the pass the finding was reported in. |
 | `pass_lang` | string | Since 1.5.0. Set by the server: `<LanguageLocaleKey>:<LocaleSidKey>` of that pass. |
-| `checkpoint` | string or null | Since 1.5.0. Given by the agent: the checkpoint of that pass the finding was made at. |
+| `checkpoint` | string or null | Since 1.5.0. Given by the agent: the checkpoint the finding was made at. Since 2.1.0 a checkpoint of `checkpoint_pass`. |
+| `checkpoint_pass` | integer or null | Since 2.1.0, only in a run with two passes. Set by the server: the pass of `checkpoint` (null without one). A finding about the English version (`locale` `en`) names a checkpoint of pass 1, the English pass, even when reported in pass 2; any other finding one of the pass it was reported in. |
 
 A report that does not validate is not recorded. The agent receives every field-level
 error in one message and reports again.

@@ -4,6 +4,45 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-12-08
+
+### Changed
+
+- `fill` on a grid cell (`row` + `column`) enters the value in one call: it clicks the cell, opens its editor
+  with Enter, types, commits with Enter, closes the editor Bryntum then opens in the next row of the same column
+  (Escape), and returns the cell's new value and the texts of its row. If the editor it opened stays open after
+  Enter (the value was refused), it cancels the edit and says so; if the field did not take the value as typed
+  (Bryntum's number field ignores letters), the result says what it held; a cell that opens no editor is an error. In
+  run 20261208-105117 a cell took 5 calls (click, Enter, press "8", Enter, Escape), 50 per run. The `press`
+  text no longer teaches the step-by-step flow.
+- The result of a click lists the selected grid rows when the click changed them, and always after a click on a
+  checkbox: `selected rows now (1): "Design and Execution"`. Language independent (`aria-selected`), one entry
+  per record.
+- `read_page` marks Bryntum's second row element of a record (the right subgrid, same `data-id` and
+  `aria-rowindex`): `row selected (continues row "Design and Execution")`, so a selected record no longer reads
+  as two selected rows.
+- `report_finding`: a finding about the English version (`locale: en`) names a checkpoint of pass 1, the
+  English pass, also when it is reported in pass 2 (it was refused, run 20261208-105117). A finding about the
+  target language still names a checkpoint of its own pass. Its evidence comes from that pass: the checkpoint's
+  own screenshot and trajectory entry. The report says "checkpoint `submit-dialog` (pass 1)".
+- A Salesforce run refuses Certinia's old Time Entry page (`/lightning/n/pse__Time_Entry`, a navigation item of
+  the app), like Setup: `navigate` to it is refused, and a click that leads there (a link, or Lightning's in-page
+  routing) is reported and the browser goes back. The message says that the timesheet is the Time Entry tab on the
+  home page. Cause, run 20261208-114450 (stopped in pass 1): right after `start_run` and `page_info`, without a
+  `read_page`, the agent called `navigate("/lightning/n/pse__Time_Entry")`, a URL it knew of Certinia (the
+  standard PSA tab), because UC-01 said only "Open Time Entry". That page is not used in this org; nothing was
+  saved there (SOQL). Three causes, three changes: this refusal; `navigate`'s text and the agent prompt (all four
+  agents) now say to start with `read_page` on the current page, move by clicking what it shows and use
+  `navigate` only for a URL seen in a result, never a guessed one; UC-01 and UC-07 (working folder) say "Open
+  the Time Entry tab" (a run always starts on the home page, so the use case does not say it).
+- `read_page` (and a checkpoint's text) is capped at 16,000 characters (was 12,000): in run
+  20261208-115134 the Notes dialog over a filled grid was 13,433 characters in French.
+- Findings schema 2.1.0: new optional finding field `checkpoint_pass`, set by the server (see
+  `docs/findings-schema.md`).
+- The agent prompt (all four agents), besides the start above, two lines, because the tools changed: before Delete the agent checks the
+  selection in the click result (it used to check in `read_page`, and in the run it did so only after the
+  dialog had opened); an English problem noticed in pass 2 names its pass 1 checkpoint.
+
 ## [0.6.1] - 2026-12-08
 
 ### Fixed

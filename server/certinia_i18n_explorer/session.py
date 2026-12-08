@@ -29,7 +29,7 @@ from .passes import TOTAL_PASSES, Checkpoint, PassError, Passes, lang_matches
 from .texts import Texts
 from .usecases import UseCase
 
-READ_PAGE_CAP = 12000
+READ_PAGE_CAP = 16000  # 12,000 cut the French notes dialog over a filled grid (13,433), run 20261208-115134
 # After a limit reaches 100%, unreported findings must not be lost: report_finding is
 # still accepted this many more times, and finish once; every other tool is refused.
 GRACE_REPORTS = 25
@@ -138,7 +138,7 @@ class Session:
         self.browser_info: dict[str, Any] | None = None  # set once the browser has started
         self.finished_at: datetime | None = None
         self.screenshots: list[dict[str, Any]] = []
-        self.path_events: list[tuple[int, str]] = []  # (seq, page path) after each browser call
+        self.path_events: list[tuple[int, str, int | None]] = []  # (seq, page path, pass) after each browser call
         self.last_lang: str | None = None
         self.store = FindingStore(self.schema, self.texts, self._evidence_for, self._pass_context)
         self.run_dir = self.info.run_dir
@@ -366,7 +366,8 @@ class Session:
         record = self.passes.current if self.passes else None
         if record is None:
             return None
-        return {"pass": record.number, "pass_lang": str(record.pair), "checkpoints": list(record.checkpoints)}
+        return {"pass": record.number, "pass_lang": str(record.pair), "checkpoints": list(record.checkpoints),
+                "english_checkpoints": list(self.passes.records[0].checkpoints)}
 
     async def _pass_step(self, step):
         """A blocking sf step (language, cleanup) in a thread. A PassError is a SetupError at the start."""
@@ -426,7 +427,7 @@ class Session:
         state = await self.browser.state()
         path = state.get("path")
         if path:
-            self.path_events.append((seq, path))
+            self.path_events.append((seq, path, self._pass_number()))
         self.last_lang = state.get("lang")
         return state
 
@@ -444,17 +445,24 @@ class Session:
             event["native_dialogs"] = list(self.browser.native_dialogs)
             self.browser.native_dialogs.clear()
 
-    def _evidence_for(self, url: str | None, seq: int) -> list[str]:
-        """The latest screenshot of the page, then its latest trajectory entry."""
+    def _evidence_for(self, url: str | None, seq: int, in_pass: int | None = None,
+                      checkpoint: str | None = None) -> list[str]:
+        """The checkpoint's screenshot and trajectory entry, else the latest screenshot of the page, then
+        its latest trajectory entry. In a run with passes, only those of `in_pass` (default: this pass)."""
         want = norm_path(urlsplit(url).path) if url else None
         evidence: list[str] = []
-        # the URLs of a Salesforce page are the same in both languages: only this pass's screenshots count
-        current = self._pass_number()
+        # the URLs of a Salesforce page are the same in both languages: only that pass's evidence counts
+        current = in_pass if in_pass is not None else self._pass_number()
+        if checkpoint is not None and current is not None:
+            file = f"screenshots/checkpoint-p{current}-{checkpoint}.png"
+            if shot := next((s for s in self.screenshots if s["file"] == file), None):
+                return [shot["file"], f"trajectory.jsonl#seq={shot['seq']}"]
         shot = next((s for s in reversed(self.screenshots)
                      if want and norm_path(s["path"]) == want and s.get("pass") == current), None)
         if shot:
             evidence.append(shot["file"])
-        at = next((s for s, path in reversed(self.path_events) if want and norm_path(path) == want), seq)
+        at = next((s for s, path, p in reversed(self.path_events)
+                   if want and norm_path(path) == want and p == current), seq)
         evidence.append(f"trajectory.jsonl#seq={at}")
         return evidence
 
@@ -465,6 +473,10 @@ class Session:
                               dialog=m["yes"] if result.dialog_open else m["no"], **kw)
         if result.redirected:
             text += "\n" + self.browser.redirected_text(result.redirected)
+        if result.selection is not None:
+            rows = ", ".join(json.dumps(r, ensure_ascii=False) for r in result.selection)
+            text += "\n" + (self.texts.msg("selected_rows", count=len(result.selection), rows=rows)
+                            if rows else self.texts.msg("selected_rows_none"))
         return text
 
     @staticmethod
@@ -476,6 +488,8 @@ class Session:
             extra["popup"] = result.popup
         if result.redirected:
             extra["redirected"] = result.redirected
+        if result.selection is not None:
+            extra["selection"] = result.selection
         return extra
 
     async def _navigate(self, args, seq):
@@ -511,6 +525,17 @@ class Session:
 
     async def _fill(self, args, seq):
         target = Target.from_args(args.get("target"))
+        if target.cell:
+            asked = str(args.get("value", ""))
+            done = await self.browser.fill_cell(target, asked)
+            row = " · ".join(json.dumps(t, ensure_ascii=False) for t in done.row)
+            # a number field can ignore what it does not accept (Bryntum kept 8.00 for "abc"): say so
+            template = ("cell_not_accepted" if not done.accepted
+                        else "filled_cell" if done.typed == asked else "filled_cell_other")
+            text = self.texts.msg(template, target=target.describe(), asked=asked, typed=done.typed,
+                                  value=done.cell, row=row)
+            return [_text(text)], {"cell": {"asked": asked, "typed": done.typed, "accepted": done.accepted,
+                                            "value": done.cell}}
         value = await self.browser.fill(target, str(args.get("value", "")))
         return [_text(self.texts.msg("filled", field=target.describe(), value=value))], {}
 

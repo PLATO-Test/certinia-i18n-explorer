@@ -69,9 +69,11 @@ def test_the_org_lock(url, allowed):
     ("https://x.sandbox.lightning.force.com/lightning/page/home", False),
     ("https://x.sandbox.lightning.force.com/lightning/setupassistant", False),
     ("https://x.sandbox.lightning.force.com/lightning/n/pse__Timesheet_Entry", False),
+    ("https://x.sandbox.lightning.force.com/lightning/n/pse__Time_Entry", True),
+    ("https://x.sandbox.lightning.force.com/lightning/n/PSE__TIME_ENTRY?c__week=1", True),
     ("javascript:void(0);", False),
 ])
-def test_setup_and_log_out_are_off_limits(url, blocked):
+def test_setup_log_out_and_the_old_time_entry_page_are_off_limits(url, blocked):
     assert off_limits(url) is blocked
 
 
@@ -84,6 +86,9 @@ def test_a_setup_url_gets_its_own_refusal():
         browser.check_navigation("https://pqatesting.sharepoint.com/x")
     assert browser.check_navigation("/lightning/n/pse__Timesheet_Entry") == \
         SANDBOX + "/lightning/n/pse__Timesheet_Entry"
+    with pytest.raises(Refused, match="is the old Time Entry page, which this org does not use .* the Time Entry "
+                                      "tab on the home page"):
+        browser.check_navigation("/lightning/n/pse__Time_Entry")
 
 
 def test_redact_drops_login_urls_and_secrets():
@@ -128,7 +133,11 @@ fetch('/aura?r=1').then(() => {
     '<label>Hours <input id=hours></label>' +
     '<a href="/lightning/setup/SetupOneHome/home">Setup</a>' +
     '<a href="/lightning/setup/SetupOneHome/home" target="_blank">Setup tab</a>' +
+    '<a href="/lightning/n/pse__Time_Entry">Time Entry</a>' +
+    '<button id=oldui>Time Entry menu</button>' +
     '<a href="https://elsewhere.example/x">Elsewhere</a>');
+  // Lightning's navigation items route in the page (no request): like the app menu's Time Entry item
+  document.getElementById('oldui').onclick = () => history.pushState({}, '', '/lightning/n/pse__Time_Entry');
   document.getElementById('today').onclick = () => {
     document.body.insertAdjacentHTML('beforeend',
       '<div id=toast class="forceToastMessage slds-notify--toast slds-theme--info">' +
@@ -205,6 +214,9 @@ def test_a_salesforce_run_settles_collects_toasts_refuses_setup_and_hides_the_fr
         r["setup_tab"] = await explorer.call("click", {"target": {"role": "link", "name": "Setup tab"}})
         r["elsewhere"] = await explorer.call("click", {"target": {"role": "link", "name": "Elsewhere"}})
         r["nav_setup"] = await explorer.call("navigate", {"url": "/lightning/setup/SetupOneHome/home"})
+        r["old_link"] = await explorer.call("click", {"target": {"role": "link", "name": "Time Entry"}})
+        r["old_menu"] = await explorer.call("click", {"target": {"role": "button", "name": "Time Entry menu"}})
+        r["nav_old"] = await explorer.call("navigate", {"url": "/lightning/n/pse__Time_Entry"})
         r["nav_off"] = await explorer.call("navigate", {"url": "https://elsewhere.example/x"})
         explorer.session.browser.settle_cap_s = 1.5
         r["empty"] = await explorer.call("navigate", {"url": "/lightning/page/empty"})
@@ -228,6 +240,13 @@ def test_a_salesforce_run_settles_collects_toasts_refuses_setup_and_hides_the_fr
     assert ("refused: the action led out of the Salesforce org to https://elsewhere.example/x. "
             f"The browser is back on {home}.") in text_of(r["elsewhere"])
     assert "refused: /lightning/setup/SetupOneHome/home is Setup or log out" in text_of(r["nav_setup"])
+    for name in ("old_link", "old_menu"):
+        assert (f"refused: the action led to {site}/lightning/n/pse__Time_Entry, the old Time Entry page, which "
+                f"this org does not use and this run does not test. The browser is back on {home}. The timesheet "
+                "is the Time Entry tab on the home page.") in text_of(r[name]), (name, text_of(r[name]))
+    assert ("refused: /lightning/n/pse__Time_Entry is the old Time Entry page, which this org does not use and "
+            "this run does not test. The timesheet is the Time Entry tab on the home page (/lightning/page/home).") \
+        in text_of(r["nav_old"])
     assert "refused: https://elsewhere.example/x is not in the Salesforce org (127.0.0.1)" in text_of(r["nav_off"])
     assert ("note: the page was still loading after 1.5 s (waiting for: content)."
             in text_of(r["empty"])), text_of(r["empty"])

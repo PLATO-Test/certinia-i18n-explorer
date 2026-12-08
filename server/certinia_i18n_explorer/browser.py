@@ -37,10 +37,13 @@ if TYPE_CHECKING:  # imported in start(): the server answers Claude Code before 
     from playwright.async_api import Browser, BrowserContext, Locator, Page, Playwright
 
 from .options import DEFAULT_VIEWPORT
-from .page_js import (CELL_POSITION_JS, INSPECT_JS, ORG_INIT_JS, PAGE_INFO_JS, PAGE_STATE_JS, READ_PAGE_JS,
-                      SETTLE_JS, SUBMIT_INFO_JS, TAKE_TOASTS_JS)
+from .page_js import (CELL_EDITOR_FOCUS_JS, CELL_POSITION_JS, INSPECT_JS, ORG_INIT_JS, PAGE_INFO_JS, PAGE_STATE_JS,
+                      READ_PAGE_JS, ROW_TEXTS_JS, SELECTED_ROWS_JS, SETTLE_JS, SUBMIT_INFO_JS, TAKE_TOASTS_JS)
 
 ACTION_TIMEOUT_MS = 5000
+# A grid cell's editor: what Enter opens inside the cell (Bryntum: an <input> of a number field).
+CELL_EDITOR = ("input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=button])"
+               ":not([type=submit]), textarea, [contenteditable=''], [contenteditable='true']")
 NAV_TIMEOUT_MS = 30000
 MAX_SCREENSHOT_HEIGHT = 7900  # the model's image input refuses a side above 8000 px
 
@@ -177,6 +180,9 @@ def allowed_url(url: str, origin: str) -> bool:
 ORG_HOST_KINDS = ("my.salesforce.com", "lightning.force.com", "file.force.com")
 SETUP_HOST_SUFFIX = ".salesforce-setup.com"  # /lightning/setup/ on the app host redirects there
 OFF_LIMITS_PATHS = ("/lightning/setup/", "/setup/", "/ui/setup/", "/secur/logout.jsp")
+# Certinia's old Time Entry page, a navigation item of the app: not used in this org, so not tested. The
+# timesheet is the Time Entry tab on the home page (the LWC Timesheet Entry). Run 20261208-114450 went there.
+OLD_UI_PATHS = ("/lightning/n/pse__time_entry/",)
 SETTLE_CAP_S = 30.0
 SETTLE_QUIET_S = 0.5
 SETTLE_POLL_S = 0.1
@@ -213,12 +219,22 @@ class Org:
                 and parts[1] in self.hosts and not off_limits(url))
 
 
-def off_limits(url: str) -> bool:
-    """Setup (it changes the org's configuration) and logging out (it ends the run's session)."""
+def off_limits_kind(url: str) -> str | None:
+    """Why a URL of the org is off limits: "setup" for Setup (it changes the org's configuration) and logging
+    out (it ends the run's session), "old_ui" for the old Time Entry page; None if it is not."""
     parts = origin_parts(url)
     if parts is None:
-        return False
-    return parts[1].endswith(SETUP_HOST_SUFFIX) or f"{urlsplit(url).path.lower()}/".startswith(OFF_LIMITS_PATHS)
+        return None
+    path = f"{urlsplit(url).path.lower()}/"
+    if parts[1].endswith(SETUP_HOST_SUFFIX) or path.startswith(OFF_LIMITS_PATHS):
+        return "setup"
+    if path.startswith(OLD_UI_PATHS):
+        return "old_ui"
+    return None
+
+
+def off_limits(url: str) -> bool:
+    return off_limits_kind(url) is not None
 
 
 def redact(text: str, secrets: tuple[str, ...] = ()) -> str:
@@ -244,6 +260,16 @@ class ActionResult:
     submit: dict[str, Any] | None = None
     popup: str | None = None
     redirected: str | None = None  # the other site a redirect ended on; the browser went back
+    selection: list[str] | None = None  # the selected grid rows, when the action changed them
+
+
+@dataclass
+class CellFill:
+    """fill on a grid cell: what was typed, whether Enter committed it, the cell and its row after."""
+    typed: str
+    accepted: bool
+    cell: str
+    row: list[str]
 
 
 @dataclass
@@ -380,8 +406,8 @@ class BrowserSession:
     def check_navigation(self, url: str) -> str:
         """The absolute URL navigate() would open, or Refused if it is off the origin."""
         absolute = self.resolve(url)
-        if self.org and off_limits(absolute):
-            raise Refused(self.messages.msg("off_limits", url=url))
+        if self.org and (kind := off_limits_kind(absolute)):
+            raise Refused(self.messages.msg("off_limits" if kind == "setup" else "old_ui", url=url))
         if self.org and not self.same_origin(absolute):
             raise Refused(self.messages.msg("refused_org", url=url, hosts=", ".join(sorted(self.org.hosts))))
         if not self.same_origin(absolute):
@@ -410,8 +436,9 @@ class BrowserSession:
         return off_site
 
     def redirected_text(self, off_site: str) -> str:
-        if self.org and off_limits(off_site):
-            return self.messages.msg("off_limits_left", target=off_site, url=self.page.url)
+        if self.org and (kind := off_limits_kind(off_site)):
+            return self.messages.msg("off_limits_left" if kind == "setup" else "old_ui_left",
+                                     target=off_site, url=self.page.url)
         if self.org:
             return self.messages.msg("redirected_off_org", target=off_site, url=self.page.url)
         return self.messages.msg("redirected_off_site", target=off_site, origin=self.origin, url=self.page.url)
@@ -662,9 +689,18 @@ class BrowserSession:
             raise Refused(self.redirected_text(off_site))
         return self.page.url, (response.status if response else None), await self.page.title()
 
-    async def _act(self, loc_or_none: Locator | None, action, *, key: str | None = None) -> ActionResult:
+    async def _selected_rows(self) -> list[str] | None:
+        try:
+            return await self.page.evaluate(SELECTED_ROWS_JS)
+        except Exception:
+            return None
+
+    async def _act(self, loc_or_none: Locator | None, action, *, key: str | None = None,
+                   show_selection: bool = False) -> ActionResult:
+        """show_selection: report the selected grid rows even if the action did not change them."""
         page = self.page
         submit = None
+        selected_before = await self._selected_rows()
         try:
             if loc_or_none is not None:
                 submit = await loc_or_none.evaluate(SUBMIT_INFO_JS, key)
@@ -687,18 +723,57 @@ class BrowserSession:
             navigated = page.url != url_before
         else:
             navigated = self._nav_count != navs_before or page.url != url_before
+        selected = await self._selected_rows()
         return ActionResult(url=page.url, navigated=navigated, dialog_open=await self.dialog_open(),
-                            submit=submit, popup=popup, redirected=redirected)
+                            submit=submit, popup=popup, redirected=redirected,
+                            selection=selected if selected is not None and (show_selection or selected != selected_before)
+                            else None)
 
     async def click(self, target: Target) -> ActionResult:
         loc = await self.locate(target)
-        return await self._act(loc, lambda: click_control(loc, target.role))
+        # a click on a checkbox may select rows: always say which rows are selected after it
+        return await self._act(loc, lambda: click_control(loc, target.role), show_selection=target.role == "checkbox")
 
     async def press(self, key: str, target: Target | None) -> ActionResult:
         if target is not None and target.addressed:
             loc = await self.locate(target)
             return await self._act(loc, lambda: loc.press(key, timeout=ACTION_TIMEOUT_MS), key=key)
         return await self._act(None, lambda: self.page.keyboard.press(key), key=key)
+
+    async def fill_cell(self, target: Target, value: str) -> CellFill:
+        """Enter a value in a grid cell as a person does: click the cell, Enter opens its editor, type,
+        Enter commits. Bryntum then opens the editor of the same column in the next row: Escape
+        closes it. If the editor it opened stays in the cell (the value was refused), Escape cancels
+        the edit. A cell that already shows a field (no editor to open) only gets fill and Enter."""
+        cell = await self._locate_cell(target)
+        editor = cell.locator(CELL_EDITOR).filter(visible=True)
+        try:
+            opened = await editor.count() == 0
+            if opened:
+                await cell.click(timeout=ACTION_TIMEOUT_MS)
+                if await editor.count() == 0:
+                    await cell.press("Enter", timeout=ACTION_TIMEOUT_MS)
+                try:
+                    await editor.first.wait_for(state="visible", timeout=ACTION_TIMEOUT_MS)
+                except Exception:
+                    raise ToolError(self.messages.msg("cell_no_editor", target=target.describe())) from None
+            field = editor.first
+            await field.fill(value, timeout=ACTION_TIMEOUT_MS)
+            typed = await field.evaluate("(e) => 'value' in e ? e.value : e.textContent")
+            await field.press("Enter", timeout=ACTION_TIMEOUT_MS)
+            await self._settle()
+            focus = await cell.evaluate(CELL_EDITOR_FOCUS_JS)
+            refused = opened and focus == "in_cell"
+            if refused or focus == "same_column":  # Escape goes to the editor that has focus now
+                await self.page.keyboard.press("Escape")
+                await self._settle()
+            text = " ".join((await cell.inner_text(timeout=ACTION_TIMEOUT_MS)).split())
+            row = await cell.evaluate(ROW_TEXTS_JS)
+        except ToolError:
+            raise
+        except Exception as exc:
+            raise ToolError(self.messages.msg("error", message=_short(exc))) from None
+        return CellFill(typed=typed, accepted=not refused, cell=text, row=row)
 
     async def fill(self, target: Target, value: str) -> str:
         loc = await self.locate(target)

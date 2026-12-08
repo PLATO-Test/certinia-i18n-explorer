@@ -464,6 +464,54 @@ def test_a_finding_in_pass_two_does_not_get_pass_one_evidence(tmp_path):
     assert "checkpoint-p2-home.png" in " ".join(session.store.findings[1]["evidence"])
 
 
+def test_an_english_finding_in_pass_two_names_its_pass_one_checkpoint(tmp_path):
+    """Run 20261208-105117: in pass 2 the agent saw an English problem at a state it checkpointed only in
+    pass 1 (submit-dialog), and report_finding refused the name."""
+    session = make_session(tmp_path, PsaOrg())
+    run(session.start("--role staff --lang fr:fr_CA"))
+    run(session.call("checkpoint", {"name": "home"}))
+    run(session.call("checkpoint", {"name": "submit-dialog"}))
+    run(session.call("next_pass", {}))
+    run(session.call("checkpoint", {"name": "home"}))
+    url = session.browser.page.url
+    english = {"category": "plural", "severity": "low", "locale": "en", "fr_url": None, "en_url": url,
+               "element": None, "fr_text": None, "en_text": "1 Saved timecards", "suggested_fix": None,
+               "description": "d", "checkpoint": "submit-dialog"}
+    french = dict(english, locale="fr", fr_url=url, en_url=None, fr_text="1 cartes", en_text=None)
+    assert "recorded (finding 1)" in text_of(run(session.call("report_finding", english)))
+    assert "recorded (finding 2)" in text_of(run(session.call("report_finding", dict(english, checkpoint="home"))))
+    assert "recorded (finding 3)" in text_of(run(session.call("report_finding", dict(english, checkpoint=None))))
+    refused = text_of(run(session.call("report_finding", french)))  # a French finding: its own pass only
+    assert "'submit-dialog' is not a checkpoint of this pass (checkpoints: home)" in refused, refused
+    assert "recorded (finding 4)" in text_of(run(session.call("report_finding", dict(french, checkpoint="home"))))
+    run(session.call("finish", {"summary": "done"}))
+
+    findings = json.loads((tmp_path / "run" / "findings.json").read_text("utf-8"))["findings"]
+    assert [(f["pass"], f["checkpoint"], f["checkpoint_pass"]) for f in findings] == [
+        (2, "submit-dialog", 1), (2, "home", 1), (2, None, None), (2, "home", 2)]
+    # the evidence of an English finding is from the English pass: the checkpoint's own screenshot
+    assert findings[0]["evidence"][0] == "screenshots/checkpoint-p1-submit-dialog.png"
+    assert findings[1]["evidence"][0] == "screenshots/checkpoint-p1-home.png"
+    assert all("-p2-" not in e for e in findings[2]["evidence"])
+    assert findings[3]["evidence"][0] == "screenshots/checkpoint-p2-home.png"
+    report = (tmp_path / "run" / "report.md").read_text("utf-8")
+    assert "- **Pass:** 2 (`fr:fr_CA`) · checkpoint `submit-dialog` (pass 1)" in report
+    assert "- **Pass:** 2 (`fr:fr_CA`) · checkpoint `home`\n" in report
+
+
+def test_in_pass_two_an_english_finding_cannot_name_a_checkpoint_of_pass_two_only(tmp_path):
+    session = make_session(tmp_path, PsaOrg())
+    run(session.start("--role staff --lang fr:fr_CA"))
+    run(session.call("next_pass", {}))
+    run(session.call("checkpoint", {"name": "only-in-two"}))
+    finding = {"category": "plural", "severity": "low", "locale": "en", "fr_url": None,
+               "en_url": session.browser.page.url, "element": None, "fr_text": None, "en_text": "x",
+               "suggested_fix": None, "description": "d", "checkpoint": "only-in-two"}
+    text = text_of(run(session.call("report_finding", finding)))
+    assert "is not a checkpoint of pass 1 (a finding with locale en names a checkpoint of the English pass)" \
+        " (checkpoints: none)" in text, text
+
+
 @pytest.mark.parametrize("arguments", [{}, {"agent_type": "certinia-i18n-explorer:explorer",
                                             "agent_transcript_path": "does-not-exist.jsonl"}])
 def test_record_agent_restores_the_language_whatever_it_can_read(tmp_path, arguments):

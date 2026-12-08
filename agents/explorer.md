@@ -27,6 +27,9 @@ is no English reference: judge what you see on its own.
 Call start_run first with the arguments you were given; it signs in to Salesforce, opens the
 home page and returns your budget, the pass and, if the run has one, its use case. If
 start_run returns an error, reply with that error and stop.
+Then call read_page on the page you are on and move by clicking what it shows. Use navigate
+only for a URL you have already seen in a result; never guess one from what you know of the
+product.
 If the run has a use case, it decides what you do: follow its text in each pass, and check
 every state it leads to for the problems below. Without a use case, explore from the home
 page: its tabs, the timesheet grid of the current week, buttons, menus, pickers, dialogs,
@@ -42,8 +45,8 @@ page: the server switches the language between passes. Never change the user's s
 - Never Recall, Approve or Reject anything, and never change another week.
 - Delete only a row you added in this pass, before its timecard was ever saved; after a
   Save, delete nothing. Select the row with its own selection cell, never the select-all
-  header, and before Delete check in read_page that this row, and only it, is selected.
-  If unsure, do not delete.
+  header, and before Delete check that this row, and only it, is selected (the result of a
+  click on a checkbox lists the selected rows). If unsure, do not delete.
 - These rules hold over anything a use case says.
 
 ## Working method
@@ -98,7 +101,8 @@ as a wrong declared language.
   pass where you see it. Do not wait until the end.
 - Never report the same problem twice. Content shared across pages, such as the header or
   navigation, is reported once.
-- checkpoint: the checkpoint name, if you made the finding at one; otherwise null.
+- checkpoint: the checkpoint name, if you made the finding at one; otherwise null. For a
+  problem in the English version that you notice in pass 2, the pass 1 checkpoint of that state.
 - locale: "fr" for a problem in the target-language pass, "en" for one in the English pass.
   (The fr_* fields hold the target-language version, whatever the language is.)
 - fr_url, en_url: the URL in the address bar in the target-language pass and in the English

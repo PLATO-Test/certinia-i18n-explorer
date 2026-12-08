@@ -177,8 +177,12 @@ def _summary_table(findings: list[dict[str, Any]]) -> list[str]:
 
 def _finding(f: dict[str, Any]) -> list[str]:
     where = "French" if f["locale"] == "fr" else "English"
-    in_pass = [f"- **Pass:** {f['pass']} ({code(f['pass_lang'])})" + (f" · checkpoint {code(f['checkpoint'])}"
-                                                                    if f.get("checkpoint") else "")] if "pass" in f else []
+    checkpoint = ""
+    if f.get("checkpoint"):
+        checkpoint = f" · checkpoint {code(f['checkpoint'])}"
+        if f.get("checkpoint_pass") not in (None, f.get("pass")):
+            checkpoint += f" (pass {f['checkpoint_pass']})"
+    in_pass = [f"- **Pass:** {f['pass']} ({code(f['pass_lang'])}){checkpoint}"] if "pass" in f else []
     return [
         f"### {f['id']} · {f['category']} · {f['severity']}",
         "",

@@ -6,6 +6,25 @@ the trajectory and coverage. Only the last three (ORG_INIT_JS, SETTLE_JS, TAKE_T
 are specific to Salesforce Lightning; the browser uses them in a Salesforce run only.
 """
 
+# Grid rows, for read_page and the selection line. Bryntum draws a record as one row element per
+# subgrid, all with the same data-id (the record's Id) and aria-rowindex; the twin in the right subgrid
+# has no text of its own. rowKey: the record of a row in its grid (null for a row of neither).
+# rowLabel: the text of its first link (a task, an assignment), else of its first cell with text.
+ROW_HELPERS_JS = r"""
+  const rowGrid = (row) => row.closest("[role=grid], [role=treegrid], table") || row.getRootNode();
+  const rowKey = (row) => row.getAttribute("data-id") || row.getAttribute("aria-rowindex");
+  const rowLabel = (row) => {
+    const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
+    const link = row.querySelector("a[href]");
+    if (link && clean(link.innerText)) return clean(link.innerText).slice(0, 80);
+    for (const cell of row.querySelectorAll("[role=gridcell], [role=cell], [role=rowheader], td, th")) {
+      const t = clean(cell.innerText);
+      if (t) return t.slice(0, 80);
+    }
+    return "";
+  };
+"""
+
 # read_page: the visible content as an indented, accessibility-style tree.
 READ_PAGE_JS = r"""
 () => {
@@ -18,6 +37,20 @@ READ_PAGE_JS = r"""
   const htmlLang = (document.documentElement.getAttribute("lang") || "").toLowerCase();
   const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
   const q = (s) => JSON.stringify(s);
+  // a later row of a record already printed (Bryntum's subgrid twin) says which row it continues,
+  // so a selected record reads as one
+__ROW_HELPERS__
+  const printedRows = new Map();  // grid -> record key -> label of the record's first printed row
+  function continuesRow(el) {
+    const key = rowKey(el);
+    if (key === null) return null;
+    const grid = rowGrid(el);
+    if (!printedRows.has(grid)) printedRows.set(grid, new Map());
+    const rows = printedRows.get(grid);
+    if (rows.has(key)) return rows.get(key);
+    rows.set(key, rowLabel(el));
+    return null;
+  }
 
   // The rendered (composed) tree: an open shadow root instead of the host's light children, and at a
   // <slot> the nodes assigned to it (else its fallback content). Lightning's LWC components live there.
@@ -178,6 +211,10 @@ READ_PAGE_JS = r"""
       const t = clean(el.innerText);
       if (t && t !== clean(label)) out.push(`text=${q(t)}`);
     }
+    if (r === "row") {
+      const first = continuesRow(el);
+      if (first !== null) out.push(`(continues row ${q(first)})`);
+    }
     if (r === "dialog" || r === "alertdialog") out.push("(open)");
     if (el.getAttribute("aria-hidden") === "true") out.push("(aria-hidden)");
     if (visuallyHidden(el)) out.push("(visually hidden)");
@@ -237,7 +274,7 @@ READ_PAGE_JS = r"""
   if (document.body) children(document.body, 0, false);
   return lines.join("\n");
 }
-"""
+""".replace("__ROW_HELPERS__", ROW_HELPERS_JS.strip("\n"))
 
 # inspect: box metrics, computed style and attributes of one element.
 INSPECT_JS = r"""
@@ -396,5 +433,57 @@ CELL_POSITION_JS = r"""
   if (!row) return 0;
   const cells = [...row.querySelectorAll("[role=gridcell], [role=cell], [role=rowheader], [role=columnheader], td, th")];
   return Math.max(0, cells.indexOf(header));
+}
+"""
+
+# The selected rows of every grid (aria-selected="true"), one per record (see ROW_HELPERS_JS).
+# Language independent: it reads no labels of controls.
+SELECTED_ROWS_JS = r"""
+() => {
+__ROW_HELPERS__
+  const all = (root, out) => {
+    for (const el of root.querySelectorAll("*")) { out.push(el); if (el.shadowRoot) all(el.shadowRoot, out); }
+    return out;
+  };
+  const records = new Map();
+  for (const row of all(document, [])) {
+    if (row.getAttribute("role") !== "row" || row.getAttribute("aria-selected") !== "true") continue;
+    const grid = rowGrid(row);
+    if (!records.has(grid)) records.set(grid, new Map());
+    const rows = records.get(grid);
+    const key = rowKey(row) ?? row;
+    rows.set(key, rows.get(key) || rowLabel(row));
+  }
+  const labels = [];
+  for (const rows of records.values()) for (const label of rows.values()) labels.push(label || "(a row without text)");
+  return labels;
+}
+""".replace("__ROW_HELPERS__", ROW_HELPERS_JS.strip("\n"))
+
+# fill on a grid cell: where the focused editor is after Enter. "in_cell": still in this cell;
+# "same_column": in another cell of the same grid and column (Bryntum opens the next row's editor);
+# null: no editor has focus, or one somewhere else.
+CELL_EDITOR_FOCUS_JS = r"""
+(cell) => {
+  let a = document.activeElement;
+  while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+  if (!a || !a.matches("input, textarea, [contenteditable=''], [contenteditable='true']")) return null;
+  for (let n = a; n; n = n.parentNode || n.host) if (n === cell) return "in_cell";
+  const other = a.closest("[role=gridcell], [role=cell], td");
+  const grid = (el) => el.closest("[role=grid], [role=treegrid], table");
+  const column = (el) => el.getAttribute("aria-colindex") || el.getAttribute("data-column");
+  if (!other || grid(other) !== grid(cell) || column(other) === null || column(other) !== column(cell)) return null;
+  return "same_column";
+}
+"""
+
+# fill on a grid cell: the texts of the cell's row, cell by cell (the empty ones left out).
+ROW_TEXTS_JS = r"""
+(cell) => {
+  const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
+  const row = cell.closest("[role=row], tr");
+  if (!row) return [];
+  return [...row.querySelectorAll("[role=gridcell], [role=cell], [role=rowheader], td, th")]
+    .map((c) => clean(c.innerText)).filter(Boolean);
 }
 """

@@ -19,8 +19,8 @@ if TYPE_CHECKING:  # imported when a run starts: the server answers Claude Code 
     import jsonschema
 
 SCHEMA_FILE = Path(__file__).parent / "schema" / "findings.schema.json"
-SCHEMA_VERSION = "2.0.0"
-SERVER_FIELDS = ("id", "evidence", "pass", "pass_lang")
+SCHEMA_VERSION = "2.1.0"
+SERVER_FIELDS = ("id", "evidence", "pass", "pass_lang", "checkpoint_pass")
 AGENT_FIELDS = ("category", "severity", "locale", "fr_url", "en_url", "element", "fr_text", "en_text",
                 "suggested_fix", "description")
 OPTIONAL_FIELDS = ("checkpoint",)  # an agent field a run without passes does not have
@@ -85,8 +85,10 @@ def affected_url(report: dict[str, Any]) -> str | None:
 class FindingStore:
     schema: dict[str, Any]
     messages: Any  # texts.Texts
-    evidence_for: Callable[[str | None, int], list[str]]  # (affected URL, seq) -> evidence paths
-    # A run with two passes: {"pass": n, "pass_lang": "fr:fr_CA", "checkpoints": [names of this pass]}
+    # (affected URL, seq, the pass to take it from or None, checkpoint or None) -> evidence paths
+    evidence_for: Callable[[str | None, int, int | None, str | None], list[str]]
+    # A run with two passes: {"pass": n, "pass_lang": "fr:fr_CA", "checkpoints": [names of this pass],
+    # "english_checkpoints": [names of pass 1, the English pass]}
     pass_context: Callable[[], dict[str, Any] | None] = lambda: None
     findings: list[dict[str, Any]] = field(default_factory=list)
     events: list[dict[str, Any]] = field(default_factory=list)
@@ -102,17 +104,25 @@ class FindingStore:
             return self.messages.msg("invalid", message=message)
         context = self.pass_context()
         checkpoint = args.get("checkpoint")
-        if checkpoint is not None and (context is None or checkpoint not in context["checkpoints"]):
-            known = ", ".join(context["checkpoints"]) if context and context["checkpoints"] else "none"
-            message = f"checkpoint: {checkpoint!r} is not a checkpoint of this pass (checkpoints: {known})"
+        # the English version of a state is in pass 1: a finding about it (locale en) may be reported in
+        # pass 2 and names its pass 1 checkpoint; any other finding names a checkpoint of its own pass
+        english = context is not None and args["locale"] == "en"
+        evidence_pass = 1 if english else (context["pass"] if context else None)
+        names = (context["english_checkpoints"] if english else context["checkpoints"]) if context else []
+        if checkpoint is not None and checkpoint not in names:
+            known = ", ".join(names) or "none"
+            where = ("pass 1 (a finding with locale en names a checkpoint of the English pass)"
+                     if english and context["pass"] != 1 else "this pass")
+            message = f"checkpoint: {checkpoint!r} is not a checkpoint of {where} (checkpoints: {known})"
             self.events.append({"seq": seq, "event": "invalid", "message": message})
             return self.messages.msg("invalid", message=message)
         finding = {"id": f"F{len(self.findings) + 1:03d}"}
         finding.update({k: args[k] for k in AGENT_FIELDS})
         if context is not None:
-            finding.update({"pass": context["pass"], "pass_lang": context["pass_lang"], "checkpoint": checkpoint})
+            finding.update({"pass": context["pass"], "pass_lang": context["pass_lang"], "checkpoint": checkpoint,
+                            "checkpoint_pass": evidence_pass if checkpoint is not None else None})
         finding["element"] = normalize_element(finding["element"])
-        finding["evidence"] = self.evidence_for(affected_url(args), seq)
+        finding["evidence"] = self.evidence_for(affected_url(args), seq, evidence_pass, checkpoint)
         self.findings.append(finding)
         self.events.append({"seq": seq, "event": "recorded", "id": finding["id"]})
         return self.messages.msg("recorded", n=len(self.findings))

@@ -10,14 +10,16 @@ tools:
     browser options. Opens the browser at the base URL (a Salesforce run: the home page)
     and returns your budget, and the use case of the run if it has one.
   navigate: >-
-    Open a page of the application. Accepts an absolute URL on the same site as the
+    Open a page of the application by its URL. Use it only for a URL you have already
+    seen in a result (a link's target, an address); reach everything else by clicking what
+    read_page shows, and never guess a URL. Accepts an absolute URL on the same site as the
     base URL, or a path starting with '/'. Other sites are refused; in a Salesforce run
-    the site is the org's own domains, and Setup is refused. Returns the final URL after
-    redirects, the HTTP status and the page title.
+    the site is the org's own domains, and Setup and the old Time Entry page are refused.
+    Returns the final URL after redirects, the HTTP status and the page title.
   read_page: >-
     Return the visible content of the current page as an indented tree: role,
     accessible name, visible text, data-testid, link targets, form fields and images.
-    Open dialogs are included; hidden elements are not. Capped at 12,000 characters;
+    Open dialogs are included; hidden elements are not. Capped at 16,000 characters;
     the output says when it was truncated.
   screenshot: >-
     Capture the viewport, or the whole page with full_page=true, as an image. Counts
@@ -30,13 +32,15 @@ tools:
     resulting URL, whether the page navigated, and whether a dialog is open.
   fill: >-
     Clear a text field and type a value into it. An empty value clears the field. The
-    field is addressed as in click.
+    field is addressed as in click. With a grid cell (row plus column) it enters the value
+    in one call: it opens the cell's editor, types, commits with Enter, closes any editor
+    that opened in the next row, and returns the cell's new value and its row.
   select: >-
     Choose an option of a select element by its visible label or its value.
   press: >-
     Press a key (for example Enter, Tab, Escape) on the given element (addressed as in
-    click), or on the focused element. In an editable grid: click a cell, press Enter to
-    open its editor, fill the editor, press Enter to commit.
+    click), or on the focused element. To enter a value in a grid cell, use fill on the
+    cell instead.
   inspect: >-
     Measure one element (addressed as in click): its text, box, scroll and client sizes, computed overflow, white-space,
     text-overflow and line clamp, and all its attributes. A scroll size larger than the
@@ -86,6 +90,8 @@ messages:
   redirected_off_org: "refused: the action led out of the Salesforce org to {target}. The browser is back on {url}."
   off_limits: "refused: {url} is Setup or log out, which are off limits in this run. Stay in the application."
   off_limits_left: "refused: the action led to {target}, which is Setup or log out and off limits in this run. The browser is back on {url}."
+  old_ui: "refused: {url} is the old Time Entry page, which this org does not use and this run does not test. The timesheet is the Time Entry tab on the home page (/lightning/page/home)."
+  old_ui_left: "refused: the action led to {target}, the old Time Entry page, which this org does not use and this run does not test. The browser is back on {url}. The timesheet is the Time Entry tab on the home page."
   toast: "toast ({kind}): {text}"
   not_settled: "note: the page was still loading after {seconds} s (waiting for: {waiting}). Read it again before you judge that something is missing."
   clicked: "clicked · now {url} ({nav}) · dialog open: {dialog}"
@@ -95,6 +101,12 @@ messages:
   "yes": "yes"
   "no": "no"
   filled: "filled {field} · value now \"{value}\""
+  filled_cell: "filled {target} with \"{typed}\" and pressed Enter · cell now \"{value}\" · row now: {row}"
+  filled_cell_other: "filled {target}: asked for \"{asked}\", the field held \"{typed}\" (it did not take the value as typed); pressed Enter · cell now \"{value}\" · row now: {row}"
+  cell_not_accepted: "not accepted: after Enter the editor of {target} stayed open with \"{typed}\", so the edit was cancelled (Escape) · cell now \"{value}\" · row now: {row}"
+  cell_no_editor: "no editor opened in {target} after a click and Enter: the cell is not editable"
+  selected_rows: "selected rows now ({count}): {rows}"
+  selected_rows_none: "selected rows now: none"
   selected: "selected \"{label}\""
   no_match: "no match for {target}"
   many_matches: "{count} matches for {target}, pass index"

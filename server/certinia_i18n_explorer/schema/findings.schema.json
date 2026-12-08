@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:i18n-explorer:findings:2.0.0",
+  "$id": "urn:i18n-explorer:findings:2.1.0",
   "title": "i18n-explorer findings",
   "description": "The findings.json file written by one i18n-explorer run: run metadata and the localization problems the agent reported.",
   "type": "object",
@@ -33,7 +33,7 @@
         "finish_summary"
       ],
       "properties": {
-        "schema_version": { "const": "2.0.0" },
+        "schema_version": { "const": "2.1.0" },
         "run_id": {
           "type": "string",
           "minLength": 1,
@@ -290,7 +290,8 @@
         },
         "pass": { "type": "integer", "minimum": 1, "description": "Added in 1.5.0, by the server, in a run with two passes: the pass the finding was reported in." },
         "pass_lang": { "type": "string", "pattern": "^[A-Za-z_]+:[A-Za-z_]+$", "description": "Added in 1.5.0, by the server: <LanguageLocaleKey>:<LocaleSidKey> of that pass." },
-        "checkpoint": { "type": ["string", "null"], "description": "Added in 1.5.0. The checkpoint of that pass the finding was made at, if any." }
+        "checkpoint": { "type": ["string", "null"], "description": "Added in 1.5.0. The checkpoint the finding was made at, if any. Since 2.1.0 it is a checkpoint of checkpoint_pass: for a finding about the English version (locale en) the English pass (1), even when reported in pass 2; otherwise the pass it was reported in." },
+        "checkpoint_pass": { "type": ["integer", "null"], "minimum": 1, "description": "Added in 2.1.0, by the server, in a run with two passes: the pass of the checkpoint, null without one." }
       },
       "allOf": [
         {

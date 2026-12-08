@@ -24,7 +24,7 @@ VALID = {
 
 @pytest.fixture
 def store():
-    return FindingStore(load_schema(), load_texts(), lambda url, seq: [f"trajectory.jsonl#seq={seq}"])
+    return FindingStore(load_schema(), load_texts(), lambda url, seq, in_pass, checkpoint: [f"trajectory.jsonl#seq={seq}"])
 
 
 def test_a_valid_report_is_recorded_with_id_and_evidence(store):
@@ -145,7 +145,7 @@ def test_an_invalid_browser_is_rejected(change):
         validate_document(_document_with(dict(BROWSER, **change)), load_schema())
 
 
-def test_the_schema_version_is_2_0_0():
+def test_the_schema_version_is_2_1_0():
     document = _document_with(None)
-    assert document["run"]["schema_version"] == "2.0.0"
-    assert load_schema()["$id"] == "urn:i18n-explorer:findings:2.0.0"
+    assert document["run"]["schema_version"] == "2.1.0"
+    assert load_schema()["$id"] == "urn:i18n-explorer:findings:2.1.0"

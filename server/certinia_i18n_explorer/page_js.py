@@ -19,8 +19,49 @@ READ_PAGE_JS = r"""
   const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
   const q = (s) => JSON.stringify(s);
 
+  // The rendered (composed) tree: an open shadow root instead of the host's light children, and at a
+  // <slot> the nodes assigned to it (else its fallback content). Lightning's LWC components live there.
+  function kids(el) {
+    if (el.shadowRoot) return [...el.shadowRoot.childNodes];
+    if (el.tagName === "SLOT") {
+      const assigned = el.assignedNodes({flatten: true});
+      return assigned.length ? assigned : [...el.childNodes];
+    }
+    return [...el.childNodes];
+  }
+  // Does the rendered subtree hold a notable element? (querySelector stops at shadow roots.)
+  const deepCache = new Map();
+  function hasNotable(el) {
+    if (deepCache.has(el)) return deepCache.get(el);
+    let found = false;
+    for (const node of kids(el)) {
+      if (node.nodeType === Node.ELEMENT_NODE && (node.matches(NOTABLE_SELECTOR) || hasNotable(node))) {
+        found = true;
+        break;
+      }
+    }
+    deepCache.set(el, found);
+    return found;
+  }
+  // The element with this id in the element's own tree, else in the trees of its hosts, up to the
+  // document: so read_page names a control as Playwright's get_by_role does (a Lightning datatable
+  // checkbox is labelled by its cell and by the column header of the datatable's own shadow root).
+  // Not getElementById: Lightning's synthetic shadow root throws 'Disallowed method "getElementById"'.
+  function byId(el, id) {
+    for (let root = el.getRootNode(); root; root = root.host ? root.host.getRootNode() : null) {
+      if (root === document) return document.getElementById(id);
+      try {
+        const found = root.querySelector(`[id="${CSS.escape(id)}"]`);
+        if (found) return found;
+      } catch (e) { /* try the next tree up */ }
+    }
+    return document.getElementById(id);
+  }
+
   function visible(el) {
     if (el.tagName === "DIALOG" && !el.open) return false;
+    // a component host or slot without a box of its own (display: contents) shows its content
+    if (getComputedStyle(el).display === "contents") return true;
     if (typeof el.checkVisibility === "function" &&
         !el.checkVisibility({visibilityProperty: true, opacityProperty: true})) return false;
     const cs = getComputedStyle(el);
@@ -29,8 +70,12 @@ READ_PAGE_JS = r"""
     return true;
   }
   function visuallyHidden(el) {
+    // the assistive-text pattern (1 px, clipped); an inline component host has no box of its own
     const r = el.getBoundingClientRect();
-    return r.width <= 1 && r.height <= 1;
+    if (r.width > 1 || r.height > 1) return false;
+    const cs = getComputedStyle(el);
+    return cs.display !== "contents" && (cs.position === "absolute" || cs.position === "fixed" ||
+      cs.overflow === "hidden" || cs.clip !== "auto" || cs.clipPath !== "none");
   }
   function role(el) {
     const explicit = clean(el.getAttribute("role")).split(" ")[0];
@@ -65,7 +110,7 @@ READ_PAGE_JS = r"""
     if (label) return clean(label);
     const by = el.getAttribute("aria-labelledby");
     if (by) {
-      const txt = by.split(/\s+/).map((id) => document.getElementById(id))
+      const txt = by.split(/\s+/).map((id) => byId(el, id))
         .filter(Boolean).map((n) => clean(n.innerText || n.textContent)).join(" ");
       if (txt) return txt;
     }
@@ -108,7 +153,7 @@ READ_PAGE_JS = r"""
       if (el.getAttribute("aria-invalid") === "true") out.push("invalid");
       const desc = el.getAttribute("aria-describedby");
       if (desc) {
-        const d = desc.split(/\s+/).map((id) => document.getElementById(id))
+        const d = desc.split(/\s+/).map((id) => byId(el, id))
           .filter((n) => n && visible(n)).map((n) => clean(n.innerText)).filter(Boolean).join(" ");
         if (d) out.push(`description=${q(d)}`);
       }
@@ -123,7 +168,7 @@ READ_PAGE_JS = r"""
     if (title && el.tagName !== "IMG") out.push(`title=${q(title)}`);
     if (el.getAttribute("aria-expanded")) out.push(`expanded=${el.getAttribute("aria-expanded")}`);
     const label = el.getAttribute("aria-label");
-    if (label && !el.querySelector(NOTABLE_SELECTOR) && !["INPUT","SELECT","TEXTAREA","IMG"].includes(el.tagName)) {
+    if (label && !hasNotable(el) && !["INPUT","SELECT","TEXTAREA","IMG"].includes(el.tagName)) {
       // the accessible name overrides the visible text; show both
       const t = clean(el.innerText);
       if (t && t !== clean(label)) out.push(`text=${q(t)}`);
@@ -151,18 +196,18 @@ READ_PAGE_JS = r"""
     if (notable(el)) {
       const r = role(el);
       let n = name(el, r);
-      const leaf = !el.querySelector(NOTABLE_SELECTOR);
+      const leaf = !hasNotable(el);
       // an element notable only for its testid, lang or label: show its own text inline
       const inline = !n && leaf && !["INPUT","SELECT","TEXTAREA","IMG","IFRAME","SVG"].includes(tag);
       if (inline) n = clean(el.innerText);
       const head = [r || tag.toLowerCase(), n ? q(n) : "", attrs(el, r)].filter(Boolean).join(" ");
       emit(depth, head);
       if (inline || ["INPUT","SELECT","TEXTAREA","IMG","IFRAME","SVG"].includes(tag)) return;
-      if (NAME_FROM_CONTENT.has(r) && !el.querySelector(NOTABLE_SELECTOR)) return;
+      if (NAME_FROM_CONTENT.has(r) && !hasNotable(el)) return;
       children(el, depth + 1, NAME_FROM_CONTENT.has(r));
       return;
     }
-    if (!el.querySelector(NOTABLE_SELECTOR)) {
+    if (!hasNotable(el)) {
       const t = clean(el.innerText);
       if (t) emit(depth, `text ${q(t)}` + (visuallyHidden(el) ? " (visually hidden)" : ""));
       return;
@@ -170,7 +215,7 @@ READ_PAGE_JS = r"""
     children(el, depth, false);
   }
   function children(el, depth, textInName) {
-    for (const node of el.childNodes) {
+    for (const node of kids(el)) {
       if (node.nodeType === Node.TEXT_NODE) {
         const t = clean(node.textContent);
         if (t && !textInName) emit(depth, `text ${q(t)}`);
@@ -223,7 +268,13 @@ PAGE_STATE_JS = r"""
     if (typeof el.checkVisibility === "function") return el.checkVisibility({visibilityProperty: true});
     const cs = getComputedStyle(el); return cs.display !== "none" && cs.visibility !== "hidden";
   };
-  const dialogs = [...document.querySelectorAll("dialog[open],[role='dialog'],[role='alertdialog'],[aria-modal='true']")]
+  // into open shadow roots too: a Lightning modal is inside its component's shadow root
+  const deepAll = (root, sel, out = []) => {
+    root.querySelectorAll(sel).forEach((e) => out.push(e));
+    for (const el of root.querySelectorAll("*")) if (el.shadowRoot) deepAll(el.shadowRoot, sel, out);
+    return out;
+  };
+  const dialogs = deepAll(document, "dialog[open],[role='dialog'],[role='alertdialog'],[aria-modal='true']")
     .filter(vis);
   return {
     testids: [...new Set([...document.querySelectorAll("[data-testid]")].map((e) => e.getAttribute("data-testid")))],

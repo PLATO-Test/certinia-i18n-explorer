@@ -49,6 +49,22 @@ TIMEZONE_ID = "America/Toronto"
 ACCEPT_LANGUAGE = "fr-CA"
 
 
+async def click_control(loc: Locator, role: str | None) -> None:
+    """Click; a checkbox or radio that Playwright cannot click is clicked through its label.
+
+    Lightning (SLDS) draws a checkbox or radio as a styled label and keeps the real input as a
+    1-px clipped element, so a pointer click on the input times out (another element takes the
+    pointer). The page's own click() on its label (else on the input) toggles it as a person's
+    click would. Playwright's dispatch_event timed out on the live datatable checkbox.
+    """
+    try:
+        await loc.click(timeout=ACTION_TIMEOUT_MS)
+    except Exception as exc:
+        if role not in ("checkbox", "radio") or "Timeout" not in type(exc).__name__:
+            raise
+        await loc.evaluate("(e) => (e.labels && e.labels[0] ? e.labels[0] : e).click()", timeout=ACTION_TIMEOUT_MS)
+
+
 def install_command() -> str:
     """The command that installs the Chromium build this Playwright version drives."""
     return f"uvx --from playwright=={version('playwright')} playwright install --no-shell chromium"
@@ -484,6 +500,13 @@ class BrowserSession:
             raise ToolError(self.messages.msg("no_match", target=target.describe()))
         try:
             count = await loc.count()  # an unknown role fails here
+            if count == 0 and target.role and target.name:
+                # read_page and Playwright can name a control differently (a Lightning datatable checkbox
+                # is "Select Item 1" in read_page, "Select Item 1 Choose a Row" for Playwright): fall back
+                # to the name as a part of the accessible name; several matches still need an index
+                loose = page.get_by_role(target.role, name=target.name)
+                if (loose_count := await loose.count()) > 0:
+                    loc, count = loose, loose_count
         except Exception as exc:
             raise ToolError(self.messages.msg("error", message=_short(exc))) from None
         if count == 0:
@@ -592,7 +615,7 @@ class BrowserSession:
 
     async def click(self, target: Target) -> ActionResult:
         loc = await self.locate(target)
-        return await self._act(loc, lambda: loc.click(timeout=ACTION_TIMEOUT_MS))
+        return await self._act(loc, lambda: click_control(loc, target.role))
 
     async def press(self, key: str, target: Target | None) -> ActionResult:
         if target is not None and (target.testid or target.role):

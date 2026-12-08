@@ -48,6 +48,10 @@ Claude Code plugin: an agent explores Certinia PSA in Salesforce (an English pas
   MCP), so a login problem raises `AuthError` pointing to `check --fix`, which needs a real console.
   `sf_lang.py` (`LanguageSwitcher`): switches a role's own User language/locale for the passes and restores it;
   `languages.yaml` (default locale, `expect` per language) ships with the package.
+  `charters.py`: `charters/<ID>.yaml` of the working folder, read and validated for `start_run --charter ID`
+  (it sets role and start; the agent gets its text at `start_run` and `next_pass`); `... -m certinia_i18n_explorer.charters check`.
+  `page_js.py`: `read_page` walks open shadow roots and slots (Lightning's LWC components are behind them);
+  `tests/test_lightning_dom.py` checks it in a local Chromium.
   `passes.py` (`Passes`): the two passes of a run with `--lang` (EN baseline, then the target language): the
   Saved-timecard cleanup, `next_pass`, the checkpoints and the restore. `session.py` drives it; every exit of a run
   ends in `Session._restore_language`.

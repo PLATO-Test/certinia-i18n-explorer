@@ -4,6 +4,60 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-07
+
+### Added
+
+- Charters: one scenario per file, `charters/<ID>.yaml` in the working folder, with the fields `id`, `title`,
+  `role`, `start`, `goal`, `focus`, `out_of_scope` (`goal`, `focus` and `out_of_scope` are a text or a list of
+  items). `start_run --charter ID` reads it and takes `role` and `start` from it; an explicit `--role` or
+  `--start` that differs from the charter, or a base URL, is an error. The agent gets the charter's text in the
+  results of `start_run` and `next_pass` (template `charter` in `texts/tools.yaml`). A charter is validated
+  when it is read; every error names the file and the field (a list item that YAML reads as a mapping, because
+  it contains `: `, says so). Check all charters with
+  `uv run --project certinia-i18n-explorer python -m certinia_i18n_explorer.charters check`. A run without
+  `--charter` is unchanged.
+- `findings.json`: `run.charter` (`id`, `title`); `report.md` has a Charter row. Findings schema 1.6.0
+  (optional field only; see `docs/findings-schema.md`).
+
+### Fixed
+
+Found by the first run through the plugin (Claude Code, `claude -p`, `--plugin-dir`), whose agent could not see
+the Lightning web components:
+
+- `read_page` stopped at a shadow host, so a whole LWC component (the Timesheet Entry grid, the
+  "Create from Global Projects" dialog) came out as one line of text with no roles to address. It now walks
+  open shadow roots and slots, finds `aria-labelledby` / `aria-describedby` ids in the element's own tree and
+  its hosts' trees (Lightning's synthetic shadow root refuses `getElementById`), treats a
+  `display: contents` host as visible, and marks text as visually hidden only for the clipped assistive-text
+  pattern, not for an inline component host without a box.
+- "dialog open" in action results (and `dialogs` in the trajectory) missed a Lightning modal inside a shadow
+  root; it now searches open shadow roots.
+- A checkbox or radio drawn by SLDS (the real input is a 1-px clipped element under a styled label) timed out on
+  `click`; after the timeout the server clicks its label in the page.
+- A target's role + name that matches nothing exactly now falls back to the name as a part of the accessible
+  name (Playwright named the datatable checkbox "Select Item 1 Choose a Row" where `read_page` showed
+  "Select Item 1"); several matches still ask for an index.
+
+### Verified
+
+- `uv run pytest` (charters, options, outputs; `tests/test_lightning_dom.py` runs a local Chromium on shadow-DOM
+  pages and is skipped without one) and `claude plugin validate .`.
+- Live, first run through the plugin (`/certinia-i18n-explorer:i18n-explore --charter TS-01 --lang fr:fr_CA
+  --max-tool-calls 120 --max-minutes 30`, headless, from the working folder): the server connected (the session listed its
+  15 tools) and the forked explorer used them; both passes ran (6 checkpoints each, pass 2 got the pass 1 references); `finish`
+  restored `en_US:en_CA` (read back); the `SubagentStop` hook recorded the model and effort level; no frontdoor
+  URL, `otp`, `sid` or session id in the run folder. The agent did not enter hours: `read_page` gave it no grid
+  structure (the bug above); it clicked hour cells by index and typed, and reported the project row's cells as
+  read-only (a lock icon). Whether that row is editable, or hours go on task rows ("Add Task", as the user guide
+  shows), is not verified. Nothing was Saved, so the cleanup deleted nothing, and the week was empty after the
+  run. Its `submit-dialog` checkpoint is the "Unsaved changes" dialog (the agent chose "Continue Editing"), not
+  the Submit dialog. That run used 0.4.0 before the fixes above.
+- Live, after the fixes, driving the server's `Explorer` (role `resource`, no `--lang`, nothing saved):
+  `read_page` shows the dialog (searchbox, datatable rows, checkboxes, Cancel / Create) and the Timesheet Entry
+  tree grid (column headers, hour cells, "View Additional Actions"); "dialog open" is yes while the modal is
+  open; the datatable checkbox is checked by `click` with the name `read_page` shows.
+
 ## [0.3.0] - 2026-12-07
 
 ### Added

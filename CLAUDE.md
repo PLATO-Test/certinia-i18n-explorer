@@ -1,7 +1,7 @@
 # certinia-i18n-explorer
 
-Fork of i18n-explorer 0.6.2 (remote `upstream`, push disabled), being adapted to Certinia PSA on a
-Salesforce sandbox. This repo is the plugin only. It sits inside the working folder (`..`), which holds
+Started from i18n-explorer 0.6.2 (its base-URL mode for a public site is still in the code); nothing is taken
+from it any more. Adapted to Certinia PSA on a Salesforce sandbox. This repo is the plugin only. It sits inside the working folder (`..`), which holds
 the design and decisions (`../project/`: `design.md`, `brainstorm.md`, `team-questions.md`), the run config
 (`../config/run.yaml`) and the project-local sf CLI (`../.tools/sf.ps1`; its install and auth are not in any
 repo). Never print or commit tokens or frontdoor URLs. Until the adaptation is done, the docs below and

@@ -56,11 +56,10 @@ tools:
     see. A name is 1-60 characters (letters, digits, '.', '_', '-') and is used once per pass.
     Does not count against the screenshot budget.
   next_pass: >-
-    Only in a run with --lang. Ends the English pass and starts the second pass: deletes the
-    Saved timecards of the current week, switches the user to the target language, opens the
-    home page again and returns the checkpoint names of the first pass. Call it once, when
-    you have covered the first pass. It is refused when the week holds timecards that are not
-    Saved.
+    Only in a run with --lang. Ends the English pass and starts the second pass: cleans the
+    user's timecards of the current week (whatever their status), switches the user to the
+    target language, opens the home page again and returns the checkpoint names of the first
+    pass. Call it once, when you have covered the first pass.
   report_finding: >-
     Record one confirmed problem. Fields as described in your instructions.
   finish: >-

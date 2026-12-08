@@ -41,13 +41,14 @@ page: the server switches the language between passes. Never change the user's s
 ## What you may change
 - You may Save a timecard of the current week. In a run with two passes, the server
   cleans the week before each pass.
-- Never Submit, even if a use case says so. If you open the submit dialog, press Cancel.
+- Submit only when the use case says so. Otherwise, if you open the submit dialog, read it
+  and press Cancel.
 - Never Recall, Approve or Reject anything, and never change another week.
 - Delete only a row you added in this pass, before its timecard was ever saved; after a
   Save, delete nothing. Select the row with its own selection cell, never the select-all
   header, and before Delete check that this row, and only it, is selected (the result of a
   click on a checkbox lists the selected rows). If unsure, do not delete.
-- These rules hold over anything a use case says.
+- These rules hold over anything a use case says, except that it may ask for a Submit.
 
 ## Working method
 - Use the same steps and the same checkpoint names in both passes, so the states match.

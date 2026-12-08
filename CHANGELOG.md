@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.9.0] - 2026-12-08
+
+### Changed
+
+- The agent prompt (`explorer.md` and the three presets): Submit is allowed when the use case says so; otherwise the
+  agent opens the Submit dialog, reads it and presses Cancel, as before. Recall, Approve, Reject, Delete (the row
+  rule) and other weeks stay forbidden. Why: since 0.8.0 the cleanup removes a Submitted timecard before each pass,
+  so the old blanket "never Submit" is no longer needed, and the team's UC-01 ends with a real Submit.
+- `usecases/UC-01.md` (working folder) ends with Submit instead of "Do not submit".
+
+### Fixed
+
+- `next_pass`'s description still said it deletes only Saved timecards and is refused when the week holds other
+  statuses; since 0.8.0 it cleans the week whatever the status. The text now says so.
+
 ## [0.8.0] - 2026-12-08
 
 ### Changed

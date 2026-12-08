@@ -57,6 +57,11 @@ the Lightning web components:
   `read_page` shows the dialog (searchbox, datatable rows, checkboxes, Cancel / Create) and the Timesheet Entry
   tree grid (column headers, hour cells, "View Additional Actions"); "dialog open" is yes while the modal is
   open; the datatable checkbox is checked by `click` with the name `read_page` shows.
+- Live, a second run through the plugin with the fixes (`--charter TS-01 --lang fr:fr_CA --headed`, default
+  budget): both passes, 8 checkpoints each, language restored, `observed` recorded, no secret in the run folder;
+  the agent added the row in 10 calls without a screenshot (the first run: 26) and opened the row menu and
+  "Add Tasks". It could not enter hours: the project has no task the staff user can see (a data problem of the
+  sandbox), so nothing was Saved and the real cleanup delete is still only covered by mocked tests.
 
 ## [0.3.0] - 2026-12-07
 

@@ -4,6 +4,71 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-08
+
+### Changed
+
+- Charters are now use cases (the team's name, decisions D13 and D14). One Markdown file per use case,
+  `usecases/<ID>.md` in the working folder: a front matter with only `role`, a heading `# <ID> <title>`, then
+  free text that says what to do. `role` takes one role or a list; a list of more than one role is refused
+  for now (it needs `act_as`). The id is the file name. Files written on Windows (BOM, CRLF) read the same.
+  `start_run --usecase ID` reads it and takes the role from it (a different `--role`, or a base URL, is an
+  error); the agent gets the text in the results of `start_run` and `next_pass` (template `usecase` in
+  `texts/tools.yaml`). Check all use cases with
+  `uv run --project certinia-i18n-explorer python -m certinia_i18n_explorer.usecases check`.
+  `--charter`, `charters/*.yaml` and `charters.py` are gone.
+- `--start` is gone: a Salesforce run always starts on the home page. A run with `--role` and no use case is
+  otherwise unchanged.
+- `findings.json`: `run.charter` is renamed `run.usecase`; `report.md` has a "Use case" row. Findings schema
+  2.0.0 (a renamed field; see `docs/findings-schema.md`).
+- `agents/*.md` (all four, the same body): the use case decides what the agent does; without one it explores
+  as before. The submit dialog is no longer a default checkpoint (a use case asks for it, as UC-07 does). The
+  rules on changes stay and hold over a use case: never Submit, never Recall, Approve or Reject, never delete a
+  saved record, never another week. Deleting is allowed only for a row the agent added in the pass, before its
+  timecard was ever saved (after a Save, nothing), selected with the row's own selection cell (never the
+  select-all header), after checking in `read_page` that this row and only it is selected; if unsure, nothing.
+  UC-01 removes the empty task row this way. Why: the run now follows the team's use cases instead of the agent's
+  own plan, and the old rule "never Delete anything" forbade a step of UC-01; the selection check follows a review
+  by Codex (deleting the wrong row was possible because `read_page` did not show the selection). The cleanup
+  sentence now says it happens only in a run with two passes. The `pass_1_started` text no longer asks for the
+  submit dialog.
+- `read_page` drops a role="presentation" (or "none") wrapper that has no name, text, state or tabindex and shows
+  its content in its place. On the Timesheet Entry page with three rows: 12,205 -> 9,459 characters, so the
+  12,000 cap holds (it cut that page before). A presentation with text ("Mon 7"), empty grid cells and rows stay.
+
+### Added
+
+- A grid cell as a target of `click`, `press`, `fill` and `inspect`: `row` (text in the row, for example the
+  task name) plus `column` (the visible text of the column header, for example "Mon 7"; else its accessible
+  name, exact or a part). The cell is the row's element with the header's `aria-colindex`, else the cell at the
+  header's position (a plain table). Several matching rows need `index`. Why: an hour cell of the Timesheet
+  Entry grid (Bryntum) has no accessible name until it has focus, and `read_page` shows every hour cell as
+  `gridcell "0.00"`, so role + name could only reach it by a count of all cells. The editor that Enter opens is
+  `textbox "Mon 7"`, which `fill` already reaches.
+- `read_page` shows `selected` for `aria-selected="true"` (Bryntum marks a selected grid row only this way) and
+  `checked` / `unchecked` / `mixed` for `aria-checked` on an element that is not an `<input>`.
+
+### Fixed
+
+- A Windows path in `--output-dir` (`C:\Users\me\runs`) lost its backslashes: the arguments were split with
+  `shlex.split`, where a backslash escapes. Quotes still group words; a backslash is now an ordinary character.
+
+### Verified
+
+- `uv run pytest` (362 passed): use case reading and validation, options, outputs; `tests/test_grid_cell.py`
+  runs a local imitation of the grid (shadow root, `aria-colindex`, unnamed cells, an editor that Enter opens
+  and commits, read-only sums, a footer row) through `Explorer.call` and enters 8 hours Monday to Friday with
+  click (row + column), press Enter, fill, press Enter. `claude plugin validate .` (the one warning, CLAUDE.md
+  at the plugin root, is as before). `usecases check` on the working folder: UC-01 and UC-07 ok.
+- Live, read only (driving the server's `Explorer`, role `resource` through `--usecase UC-01`, no `--lang`):
+  `start_run` returned the use case text; Time Entry → Create from Assignments → AI Test Tool Pilot → Create;
+  `click {row: "Analysis", column: "Mon 7"}`, `press Enter` opened `textbox "Mon 7"`, `fill` 8, `press Escape`;
+  `inspect` of that cell read 0.00 again. In a second session, `click {row: "Design and Execution", column:
+  "Toggle selection of entire dataset"}` (the selection column, matched by its accessible name) turned the
+  toolbar's `Delete` from disabled to enabled (Delete was not pressed). After the `selected` change, the same
+  step showed that row (in both subgrids) and only it as `row expanded=true selected`, and the page's `read_page`
+  was 9,459 characters, not cut. Not saved; a SOQL query afterwards found no timecard of staff in the week.
+
 ## [0.4.0] - 2026-12-07
 
 ### Added

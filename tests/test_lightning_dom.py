@@ -164,3 +164,38 @@ def test_a_name_that_is_part_of_the_accessible_name_still_locates():
     exact, loose, several, none = asyncio.run(run())
     assert (exact, loose) == ("Select Item 1 Choose a Row", "Select Item 10 Choose a Row")
     assert several.startswith("2 matches for checkbox") and none.startswith("no match for button")
+
+
+# Bryntum's tree grid, as seen live on 2026-12-08: layers of unnamed role="presentation" wrappers, a header
+# whose visible text sits in a named presentation, and a selected row marked only by aria-selected.
+BRYNTUM = """<!DOCTYPE html><html><body>
+<div role="treegrid"><div role="presentation"><div role="presentation">
+  <div role="row"><div role="columnheader" aria-label="Monday, December 7 column.">
+    <div role="presentation">Mon 7</div><div role="presentation"></div></div></div>
+  <div role="presentation"><div role="rowgroup">
+    <div role="row"><div role="gridcell">Analysis</div><div role="gridcell"></div></div>
+    <div role="row" aria-selected="true"><div role="gridcell">Design and Execution</div></div>
+  </div></div>
+  <div role="presentation" tabindex="0"></div>
+</div></div></div>
+<div role="checkbox" aria-checked="mixed" aria-label="Toggle selection of entire dataset"></div>
+<div role="checkbox" aria-checked="false" aria-label="Toggle row"></div>
+</body></html>"""
+
+
+def test_read_page_drops_empty_wrappers_and_shows_the_selected_row():
+    assert read_page_of(BRYNTUM).splitlines() == [
+        "- treegrid",  # two empty wrappers gone, their content in their place
+        "  - row",
+        '    - columnheader "Monday, December 7 column."',
+        '      - presentation "Mon 7"',  # a wrapper with text stays; the empty one next to it is gone
+        "  - rowgroup",
+        "    - row",
+        '      - gridcell "Analysis"',
+        "      - gridcell",  # an empty cell stays
+        "    - row selected",
+        '      - gridcell "Design and Execution"',
+        "  - presentation",  # focusable: kept
+        '- checkbox "Toggle selection of entire dataset" mixed',
+        '- checkbox "Toggle row" unchecked',
+    ]

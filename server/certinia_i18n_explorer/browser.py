@@ -37,8 +37,8 @@ if TYPE_CHECKING:  # imported in start(): the server answers Claude Code before 
     from playwright.async_api import Browser, BrowserContext, Locator, Page, Playwright
 
 from .options import DEFAULT_VIEWPORT
-from .page_js import (INSPECT_JS, ORG_INIT_JS, PAGE_INFO_JS, PAGE_STATE_JS, READ_PAGE_JS, SETTLE_JS,
-                      SUBMIT_INFO_JS, TAKE_TOASTS_JS)
+from .page_js import (CELL_POSITION_JS, INSPECT_JS, ORG_INIT_JS, PAGE_INFO_JS, PAGE_STATE_JS, READ_PAGE_JS,
+                      SETTLE_JS, SUBMIT_INFO_JS, TAKE_TOASTS_JS)
 
 ACTION_TIMEOUT_MS = 5000
 NAV_TIMEOUT_MS = 30000
@@ -84,6 +84,10 @@ class Target:
     role: str | None = None
     name: str | None = None
     index: int | None = None
+    # A cell of a grid or table: text of its row (for example a task name) and the visible text of its
+    # column header (for example "Mon 7"). Lightning's hour cells have no name of their own to target.
+    row: str | None = None
+    column: str | None = None
 
     @classmethod
     def from_args(cls, args: dict[str, Any] | None) -> Target:
@@ -94,10 +98,22 @@ class Target:
             role=args.get("role") or None,
             name=args.get("name"),
             index=int(index) if index is not None else None,
+            row=args.get("row") or None,
+            column=args.get("column") or None,
         )
 
+    @property
+    def cell(self) -> bool:
+        return self.row is not None or self.column is not None
+
+    @property
+    def addressed(self) -> bool:
+        return bool(self.testid or self.role or self.cell)
+
     def describe(self) -> str:
-        if self.testid:
+        if self.cell:
+            text = f'cell row "{self.row or ""}" column "{self.column or ""}"'
+        elif self.testid:
             text = f"testid={self.testid}"
         elif self.role:
             text = f'{self.role} "{self.name}"' if self.name is not None else self.role
@@ -489,6 +505,8 @@ class BrowserSession:
 
     async def locate(self, target: Target) -> Locator:
         page = self.page
+        if target.cell:
+            return await self._locate_cell(target)
         if target.testid:
             loc = page.get_by_test_id(target.testid)
         elif target.role:
@@ -521,6 +539,65 @@ class BrowserSession:
                 return visible.first
             raise ToolError(self.messages.msg("many_matches", count=count, target=target.describe()))
         return loc.first
+
+    async def _locate_cell(self, target: Target) -> Locator:
+        """The cell where the row that contains `target.row` meets the column whose header reads
+        `target.column`. Rows and headers are ARIA rows and column headers (Bryntum's tree grid in
+        Certinia, a plain table); the cell is the row's element with the header's aria-colindex, else
+        the row's cell at the header's position. `index` picks one of several matching rows."""
+        page = self.page
+        if not (target.row and target.column):
+            raise ToolError(self.messages.msg("cell_needs_both", target=target.describe()))
+        try:
+            rows = page.get_by_role("row").filter(has_text=target.row)
+            count = await rows.count()
+            if count > 1:  # prefer the rows where some element reads exactly the row text
+                exact = rows.filter(has=page.get_by_text(target.row, exact=True))
+                if (exact_count := await exact.count()) > 0:
+                    rows, count = exact, exact_count
+            if count == 0:
+                raise ToolError(self.messages.msg("no_match", target=f'row "{target.row}"'))
+            if target.index is not None:
+                if not 0 <= target.index < count:
+                    raise ToolError(self.messages.msg("no_match", target=target.describe()))
+                row = rows.nth(target.index)
+            elif count > 1:
+                raise ToolError(self.messages.msg("many_matches", count=count, target=f'row "{target.row}"'))
+            else:
+                row = rows.first
+            header = await self._column_header(target.column)
+            colindex = await header.get_attribute("aria-colindex", timeout=ACTION_TIMEOUT_MS)
+            if colindex:
+                cell = row.locator(f'[aria-colindex="{colindex}"]')
+            else:
+                position = await header.evaluate(CELL_POSITION_JS, timeout=ACTION_TIMEOUT_MS)
+                cells = row.locator("[role=gridcell], [role=cell], [role=rowheader], [role=columnheader], td, th")
+                cell = cells.nth(position)
+            if await cell.count() == 0:
+                raise ToolError(self.messages.msg("no_match", target=target.describe()))
+            return cell.first
+        except ToolError:
+            raise
+        except Exception as exc:
+            raise ToolError(self.messages.msg("error", message=_short(exc))) from None
+
+    async def _column_header(self, column: str) -> Locator:
+        """The one column header whose visible text is `column`, else whose accessible name is,
+        else whose accessible name contains it."""
+        page = self.page
+        headers = page.get_by_role("columnheader")
+        candidates = (
+            headers.filter(has_text=re.compile(rf"^\s*{re.escape(column)}\s*$")),
+            page.get_by_role("columnheader", name=column, exact=True),
+            page.get_by_role("columnheader", name=column),
+        )
+        for loc in candidates:
+            count = await loc.count()
+            if count == 1:
+                return loc.first
+            if count > 1:
+                raise ToolError(self.messages.msg("many_matches", count=count, target=f'column "{column}"'))
+        raise ToolError(self.messages.msg("no_match", target=f'column "{column}"'))
 
     # -- state -------------------------------------------------------------
     async def state(self) -> dict[str, Any]:
@@ -618,7 +695,7 @@ class BrowserSession:
         return await self._act(loc, lambda: click_control(loc, target.role))
 
     async def press(self, key: str, target: Target | None) -> ActionResult:
-        if target is not None and (target.testid or target.role):
+        if target is not None and target.addressed:
             loc = await self.locate(target)
             return await self._act(loc, lambda: loc.press(key, timeout=ACTION_TIMEOUT_MS), key=key)
         return await self._act(None, lambda: self.page.keyboard.press(key), key=key)

@@ -134,7 +134,7 @@ def _metadata(run: dict[str, Any], count: int) -> list[str]:
     exhausted = f" · limit reached: {LIMIT_NAMES.get(used['exhausted'], used['exhausted'])}" if used["exhausted"] else ""
     rows = [
         ("Target", link(run["base_url"])),
-        *([("Charter", f"{run['charter']['id']}: {run['charter']['title']}")] if run.get("charter") else []),
+        *([("Use case", f"{run['usecase']['id']}: {run['usecase']['title']}")] if run.get("usecase") else []),
         *_site(run),
         ("Status", STATUS_TEXT.get(run["status"], run["status"])),
         ("Started", _when(run["started_at"])),

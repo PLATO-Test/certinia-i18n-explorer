@@ -12,20 +12,20 @@ from dataclasses import dataclass
 from typing import Callable
 from urllib.parse import urlsplit
 
-from . import charters
+from . import usecases
 from .budget import Limits
 from .passes import BASELINE
 from .sf_lang import LangError, load_languages, parse_pair
 
 DEFAULT_OUTPUT_DIR = "i18n-explorer-runs"
-USAGE = ("/i18n-explore[-quick|-opus-low|-opus-medium] <base-url> | --charter ID | --role ROLE [--start PATH] "
+USAGE = ("/i18n-explore[-quick|-opus-low|-opus-medium] <base-url> | --usecase ID | --role ROLE "
          "[--lang LANGUAGE:LOCALE] [--max-tool-calls N] [--max-screenshots N] [--max-minutes N] [--output-dir DIR] [--headed] "
          "[--viewport WIDTHxHEIGHT]")
 FLAGS = ("--max-tool-calls", "--max-screenshots", "--max-minutes", "--output-dir", "--headed", "--viewport",
-         "--role", "--start", "--lang", "--charter")
+         "--role", "--lang", "--usecase")
 BOOLEAN_FLAGS = ("--headed",)
 DEFAULT_VIEWPORT = (1920, 1080)
-DEFAULT_START = "/lightning/page/home"  # a Salesforce run (--role) starts here
+HOME = "/lightning/page/home"  # a Salesforce run (--role, --usecase) always starts here
 VIEWPORT_MIN = (320, 240)
 VIEWPORT_MAX = (3840, 2160)  # screenshots of a larger viewport cost the model too much
 
@@ -60,15 +60,14 @@ class RunOptions:
     preset: str = DEFAULT_PRESET
     headed: bool = False
     viewport: tuple[int, int] = DEFAULT_VIEWPORT
-    # A Salesforce run: the role of the run config (config/run.yaml) and the path it starts at.
+    # A Salesforce run: the role of the run config (config/run.yaml); it starts on HOME.
     # base_url is then empty; the server builds it from the run config's instance URL.
     role: str | None = None
-    start_path: str = DEFAULT_START
     # Two passes (EN baseline, then this language), as <LanguageLocaleKey>:<LocaleSidKey>, e.g. fr:fr_CA.
     # None: one pass, the user's language untouched.
     lang: str | None = None
-    # The charter of the run (charters/<ID>.yaml in the working folder); it sets role and start_path.
-    charter: charters.Charter | None = None
+    # The use case of the run (usecases/<ID>.md in the working folder); it sets role.
+    usecase: usecases.UseCase | None = None
 
 
 def _positive_int(flag: str, value: str) -> int:
@@ -123,16 +122,26 @@ def check_base_url(url: str) -> str:
     return url
 
 
-def _charter(charter_id: str, load: Callable[[str], charters.Charter]) -> charters.Charter:
+def _usecase(usecase_id: str, load: Callable[[str], usecases.UseCase]) -> usecases.UseCase:
     try:
-        return load(charter_id)
-    except charters.CharterError as exc:
-        raise OptionsError(f"--charter: {exc}") from None
+        return load(usecase_id)
+    except usecases.UseCaseError as exc:
+        raise OptionsError(f"--usecase: {exc}") from None
 
 
-def parse(arguments: str, load_charter: Callable[[str], charters.Charter] = charters.load) -> RunOptions:
+def split_arguments(arguments: str) -> list[str]:
+    r"""Split like a shell, with quotes grouping words, but a backslash is an ordinary character:
+    `--output-dir C:\Users\me\runs` keeps its Windows path (shlex.split would drop the backslashes)."""
+    lexer = shlex.shlex(arguments, posix=True, punctuation_chars=False)
+    lexer.whitespace_split = True
+    lexer.escape = ""
+    lexer.commenters = ""
+    return list(lexer)
+
+
+def parse(arguments: str, load_usecase: Callable[[str], usecases.UseCase] = usecases.load) -> RunOptions:
     try:
-        tokens = shlex.split(arguments or "")
+        tokens = split_arguments(arguments or "")
     except ValueError as exc:
         raise OptionsError(f"cannot parse the arguments: {exc}") from None
     defaults = Limits()
@@ -163,27 +172,23 @@ def parse(arguments: str, load_charter: Callable[[str], charters.Charter] = char
             positional.append(token)
         i += 1
     role = values.get("--role")
-    charter = _charter(values["--charter"], load_charter) if "--charter" in values else None
-    if charter is not None:
+    usecase = _usecase(values["--usecase"], load_usecase) if "--usecase" in values else None
+    if usecase is not None:
         if positional:
-            raise OptionsError(f"--charter opens Salesforce from the run config; leave out the URL {positional[0]}")
-        for flag, given, own in (("--role", role, charter.role), ("--start", values.get("--start"), charter.start)):
-            if given is not None and given.strip() != own:
-                raise OptionsError(f"{flag} {given} conflicts with charter {charter.id}, which sets {own}; "
-                                   f"leave out {flag}")
-        role = charter.role
+            raise OptionsError(f"--usecase opens Salesforce from the run config; leave out the URL {positional[0]}")
+        if role is not None and role.strip() != usecase.role:
+            raise OptionsError(f"--role {role} conflicts with use case {usecase.id}, which sets {usecase.role}; "
+                               "leave out --role")
+        role = usecase.role
     if role is not None:
         if not role.strip():
             raise OptionsError("--role must not be empty")
         if positional:
             raise OptionsError(f"--role opens Salesforce from the run config; leave out the URL {positional[0]}")
-    elif "--start" in values or "--lang" in values:
-        raise OptionsError(f"{'--start' if '--start' in values else '--lang'} needs --role or --charter")
+    elif "--lang" in values:
+        raise OptionsError("--lang needs --role or --usecase")
     elif not positional:
         raise OptionsError("the base URL is missing (or pass --role ROLE for a Salesforce run)")
-    start_path = values.get("--start", charter.start if charter else DEFAULT_START)
-    if not start_path.startswith("/"):
-        raise OptionsError(f"--start expects a path starting with '/', got {start_path!r}")
     if len(positional) > 1:
         raise OptionsError(f"expected one base URL, got {len(positional)}: {' '.join(positional)}")
     limits = Limits(
@@ -203,5 +208,5 @@ def parse(arguments: str, load_charter: Callable[[str], charters.Charter] = char
     return RunOptions(base_url=check_base_url(positional[0]) if role is None else "", limits=limits,
                       output_dir=output_dir, preset=preset, headed="--headed" in values,
                       viewport=_viewport(values["--viewport"]) if "--viewport" in values else DEFAULT_VIEWPORT,
-                      role=role.strip() if role is not None else None, start_path=start_path,
-                      lang=check_lang(values["--lang"]) if "--lang" in values else None, charter=charter)
+                      role=role.strip() if role is not None else None,
+                      lang=check_lang(values["--lang"]) if "--lang" in values else None, usecase=usecase)

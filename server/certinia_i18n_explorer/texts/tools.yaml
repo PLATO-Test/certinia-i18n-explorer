@@ -5,10 +5,10 @@
 tools:
   start_run: >-
     Start a run. Pass the arguments you were given, verbatim, as one string: the base
-    URL (or --charter or --role for a Salesforce run, with --lang <language>:<locale> for a
+    URL (or --usecase or --role for a Salesforce run, with --lang <language>:<locale> for a
     run in two passes: English, then that language), optionally followed by budget and
-    browser options. Opens the browser at the base URL and returns your budget, and the
-    charter of the run if it has one.
+    browser options. Opens the browser at the base URL (a Salesforce run: the home page)
+    and returns your budget, and the use case of the run if it has one.
   navigate: >-
     Open a page of the application. Accepts an absolute URL on the same site as the
     base URL, or a path starting with '/'. Other sites are refused; in a Salesforce run
@@ -24,17 +24,21 @@ tools:
     against the screenshot budget. Use it when visual evidence matters.
   click: >-
     Click one element, addressed by data-testid, or by ARIA role plus exact accessible
-    name. If several elements match, pass index (0-based). Returns the resulting URL,
-    whether the page navigated, and whether a dialog is open.
+    name, or (a cell of a grid or table) by row plus column: row is text in that row (for
+    example a task name), column is the visible text of the column header (for example
+    "Mon 7"). If several elements or rows match, pass index (0-based). Returns the
+    resulting URL, whether the page navigated, and whether a dialog is open.
   fill: >-
-    Clear a text field and type a value into it. An empty value clears the field.
+    Clear a text field and type a value into it. An empty value clears the field. The
+    field is addressed as in click.
   select: >-
     Choose an option of a select element by its visible label or its value.
   press: >-
-    Press a key (for example Enter, Tab, Escape) on the given element, or on the
-    focused element.
+    Press a key (for example Enter, Tab, Escape) on the given element (addressed as in
+    click), or on the focused element. In an editable grid: click a cell, press Enter to
+    open its editor, fill the editor, press Enter to commit.
   inspect: >-
-    Measure one element: box, scroll and client sizes, computed overflow, white-space,
+    Measure one element (addressed as in click): its text, box, scroll and client sizes, computed overflow, white-space,
     text-overflow and line clamp, and all its attributes. A scroll size larger than the
     client size with hidden or clipped overflow means content is cut off.
   page_info: >-
@@ -50,7 +54,7 @@ tools:
   next_pass: >-
     Only in a run with --lang. Ends the English pass and starts the second pass: deletes the
     Saved timecards of the current week, switches the user to the target language, opens the
-    start page again and returns the checkpoint names of the first pass. Call it once, when
+    home page again and returns the checkpoint names of the first pass. Call it once, when
     you have covered the first pass. It is refused when the week holds timecards that are not
     Saved.
   report_finding: >-
@@ -98,13 +102,14 @@ messages:
   read_page_header: "URL: {url} · title \"{title}\" · {chars} chars"
   read_page_truncated: "[truncated at {cap} of {chars} chars]"
   pass_1_started: "pass 1 of {total} · language {lang} (the English baseline) · deleted {deleted} Saved timecards of the week.
-Explore, and call checkpoint(name) at the states worth comparing (an empty timecard, a validation message, a saved timecard, the submit dialog: open it, then Cancel). When you have covered it, call next_pass: the same application then opens in the target language and the checkpoints return what you saw here. Report findings in the pass where you see them; pass the checkpoint name to report_finding when you made the finding at one."
+Explore, and call checkpoint(name) at the states worth comparing (an empty timecard, a dialog, a validation message, a saved timecard). When you have covered it, call next_pass: the same application then opens in the target language and the checkpoints return what you saw here. Report findings in the pass where you see them; pass the checkpoint name to report_finding when you made the finding at one."
   pass_2_started: "pass 2 of {total} · language {lang} (the target language) · deleted {deleted} Saved timecards of the week.
 Repeat what you did in pass 1 and compare. A checkpoint with a name from pass 1 returns the English text of that state. Call finish when you are done; there is no third pass."
   pass_checkpoints: "checkpoints of pass 1: {names}"
   language_not_shown: "the browser shows <html lang=\"{shown}\"> but the pass runs in {lang}. The page is not in the pass's language, so nothing it shows can be judged. Call finish and tell the user."
   no_passes: "refused: this run has no passes. Start it with --lang <language>:<locale> (for example --lang fr:fr_CA)."
-  charter: "Charter {id}: {title}\nThis charter is the frame of the run: do what its goal says, in every pass, and stay inside it. Role {role} · start page {start}.\nGoal:\n{goal}\nFocus (what to look at):\n{focus}\nOut of scope (do not do or open):\n{out_of_scope}"
+  usecase: "Use case {id}: {title} (role {role})\nThis use case decides what you do in this run: follow it in every pass, with the same steps and the same checkpoint names. Your rules on what you may change still apply.\n\n{body}"
+  cell_needs_both: "a cell is addressed by row and column together, got {target}"
   checkpoint_refused: "refused: {message}"
   checkpoint_saved: "checkpoint {name} saved · pass {n} of {total} ({lang}) · {url}"
   checkpoint_no_reference: "no reference: pass 1 has no checkpoint named {name}. Judge this state on its own."

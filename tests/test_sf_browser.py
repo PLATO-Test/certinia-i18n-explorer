@@ -16,7 +16,7 @@ import pytest
 
 from certinia_i18n_explorer import server as server_module
 from certinia_i18n_explorer.browser import BrowserSession, Org, Refused, off_limits, redact
-from certinia_i18n_explorer.options import OptionsError, parse
+from certinia_i18n_explorer.options import HOME as HOME_PATH, OptionsError, parse
 from certinia_i18n_explorer.server import Explorer
 from certinia_i18n_explorer.texts import load_texts
 
@@ -99,17 +99,14 @@ def test_redact_drops_login_urls_and_secrets():
 
 def test_the_role_option():
     opts = parse("--role resource --max-tool-calls 5")
-    assert (opts.role, opts.start_path, opts.base_url, opts.limits.max_tool_calls) == \
-        ("resource", "/lightning/page/home", "", 5)
-    assert parse("--role resource --start /lightning/n/pse__Timesheet_Entry").start_path == \
-        "/lightning/n/pse__Timesheet_Entry"
+    assert (opts.role, opts.base_url, opts.limits.max_tool_calls) == ("resource", "", 5)
 
 
 @pytest.mark.parametrize("arguments, message", [
     ("--role resource https://site.example", "leave out the URL"),
     ("--role ''", "--role must not be empty"),
-    ("--role resource --start lightning/page/home", "path starting with '/'"),
-    ("https://site.example --start /x", "--start needs --role"),
+    ("--role resource --start /lightning/page/home", "unknown option --start"),  # a run always starts on home
+    ("https://site.example --lang fr:fr_CA", "--lang needs --role"),
 ])
 def test_invalid_role_options(arguments, message):
     with pytest.raises(OptionsError, match=message):
@@ -196,7 +193,7 @@ def test_a_salesforce_run_settles_collects_toasts_refuses_setup_and_hides_the_fr
     org = Org(name="local", hosts=frozenset({"127.0.0.1"}), origin=site, scheme="http", port=port)
     frontdoor = f"{site}/secur/frontdoor.jsp?otp={SECRET}&startURL=%2Flightning%2Fpage%2Fhome"
     monkeypatch.setattr(server_module, "salesforce",
-                        lambda opts: (site + opts.start_path, org, lambda: frontdoor))
+                        lambda opts: (site + HOME_PATH, org, lambda: frontdoor))
 
     async def scenario():
         explorer = Explorer()

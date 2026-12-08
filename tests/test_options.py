@@ -29,6 +29,18 @@ def test_all_options_in_both_spellings():
     assert opts.output_dir == "my runs"
 
 
+@pytest.mark.parametrize("value, expected", [
+    (r"C:\Users\me\runs", r"C:\Users\me\runs"),
+    (r'"C:\My Runs\fr"', r"C:\My Runs\fr"),
+    (r"'C:\My Runs\fr'", r"C:\My Runs\fr"),
+    (r"\\server\share\runs", r"\\server\share\runs"),
+    ("C:/Users/me/runs", "C:/Users/me/runs"),
+    ("runs#1", "runs#1"),
+])
+def test_a_windows_path_keeps_its_backslashes(value, expected):
+    assert parse(f"--role resource --output-dir {value}").output_dir == expected
+
+
 def test_options_may_come_before_the_url():
     assert parse("--max-tool-calls 3 https://site.example").limits.max_tool_calls == 3
 

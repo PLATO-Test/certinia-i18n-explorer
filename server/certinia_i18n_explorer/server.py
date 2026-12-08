@@ -71,7 +71,7 @@ def run_folder(output_dir: str, run_id: str, base: Path) -> tuple[Path, str]:
 
 def salesforce(opts: options.RunOptions) -> tuple[str, Org, Any]:
     """A Salesforce run from the run config: (base URL, org, opener). The base URL is the
-    instance URL plus the start path; the opener returns a fresh frontdoor URL for the role."""
+    instance URL plus the home page; the opener returns a fresh frontdoor URL for the role."""
     instance_url, sf_command, roles = sf_auth.load_config(sf_auth.default_config())
     role = next((r for r in roles if r.name == opts.role), None)
     if role is None:
@@ -79,8 +79,8 @@ def salesforce(opts: options.RunOptions) -> tuple[str, Org, Any]:
                                    f"{', '.join(r.name for r in roles)}")
     org = Org.from_instance_url(instance_url)
     runner = sf_auth.make_runner(sf_command)
-    base_url = instance_url.rstrip("/") + opts.start_path
-    return base_url, org, lambda: sf_auth.frontdoor_url(role, instance_url, runner, opts.start_path)
+    base_url = instance_url.rstrip("/") + options.HOME
+    return base_url, org, lambda: sf_auth.frontdoor_url(role, instance_url, runner, options.HOME)
 
 
 def passes_for(opts: options.RunOptions) -> Passes | None:
@@ -144,7 +144,7 @@ class Explorer:
             preset = options.PRESETS[opts.preset]
             info = RunInfo(run_id=folder.name, base_url=opts.base_url, plugin_version=version(DISTRIBUTION),
                            preset=opts.preset, model_configured=preset.model, effort_configured=preset.effort,
-                           run_dir=folder, display_dir=shown, role=opts.role, charter=opts.charter)
+                           run_dir=folder, display_dir=shown, role=opts.role, usecase=opts.usecase)
             browser = BrowserSession(base_url=opts.base_url, messages=self.texts, headless=not opts.headed,
                                      viewport=opts.viewport, org=org, opener=opener)
             session = Session(info=info, texts=self.texts, limits=opts.limits, browser=browser, schema=self.schema,

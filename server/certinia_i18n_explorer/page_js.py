@@ -167,6 +167,11 @@ READ_PAGE_JS = r"""
     const title = el.getAttribute("title");
     if (title && el.tagName !== "IMG") out.push(`title=${q(title)}`);
     if (el.getAttribute("aria-expanded")) out.push(`expanded=${el.getAttribute("aria-expanded")}`);
+    // a selected grid row (Bryntum: aria-selected on the row), a checkbox drawn without <input>
+    if (el.getAttribute("aria-selected") === "true") out.push("selected");
+    const ariaChecked = el.getAttribute("aria-checked");
+    if (ariaChecked && el.tagName !== "INPUT")
+      out.push(({true: "checked", false: "unchecked", mixed: "mixed"})[ariaChecked] || `checked=${ariaChecked}`);
     const label = el.getAttribute("aria-label");
     if (label && !hasNotable(el) && !["INPUT","SELECT","TEXTAREA","IMG"].includes(el.tagName)) {
       // the accessible name overrides the visible text; show both
@@ -201,6 +206,11 @@ READ_PAGE_JS = r"""
       const inline = !n && leaf && !["INPUT","SELECT","TEXTAREA","IMG","IFRAME","SVG"].includes(tag);
       if (inline) n = clean(el.innerText);
       const head = [r || tag.toLowerCase(), n ? q(n) : "", attrs(el, r)].filter(Boolean).join(" ");
+      if ((r === "presentation" || r === "none") && head === r && !el.hasAttribute("tabindex")) {
+        // a layout wrapper with no name, text or state (Bryntum has hundreds): show its content in its place
+        if (!inline) children(el, depth, false);
+        return;
+      }
       emit(depth, head);
       if (inline || ["INPUT","SELECT","TEXTAREA","IMG","IFRAME","SVG"].includes(tag)) return;
       if (NAME_FROM_CONTENT.has(r) && !hasNotable(el)) return;
@@ -375,5 +385,16 @@ SETTLE_JS = r"""
   function clean(s) { return (s || "").replace(/\s+/g, " ").trim(); }
   const content = !!main && text.length > 0 && all(main, []).some((el) => el.matches(CONTROL) && shown(el));
   return {spinner, content, sig: `${els.length}:${text.length}`};
+}
+"""
+
+# A column header's position among the header cells of its row, for a table whose cells carry no
+# aria-colindex: the cell at the same position of a body row is in that column.
+CELL_POSITION_JS = r"""
+(header) => {
+  const row = header.closest("[role=row], tr");
+  if (!row) return 0;
+  const cells = [...row.querySelectorAll("[role=gridcell], [role=cell], [role=rowheader], [role=columnheader], td, th")];
+  return Math.max(0, cells.indexOf(header));
 }
 """

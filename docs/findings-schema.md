@@ -2,14 +2,15 @@
 
 `findings.json` in every run folder follows the JSON Schema
 [`server/certinia_i18n_explorer/schema/findings.schema.json`](../server/certinia_i18n_explorer/schema/findings.schema.json)
-(draft 2020-12, `$id` `urn:i18n-explorer:findings:1.6.0`).
+(draft 2020-12, `$id` `urn:i18n-explorer:findings:2.0.0`).
 
-**Current version: 1.6.0.** The version is in `run.schema_version`. It follows semantic
+**Current version: 2.0.0.** The version is in `run.schema_version`. It follows semantic
 versioning: a new optional field is a minor version; a removed, renamed or retyped field,
 or a new required one, is a major version. Changes are listed in the [changelog](../CHANGELOG.md).
 
 | Version | Plugin | Change |
 |---|---|---|
+| 2.0.0 | 0.5.0 | `run.charter` is renamed `run.usecase` (charters are now use cases, `--usecase`). A document with `run.charter` does not validate against 2.0.0. Other fields are unchanged. |
 | 1.6.0 | 0.4.0 | A run with a charter (`--charter`): new optional `run` field `charter`. Existing fields are unchanged. |
 | 1.5.0 | 0.3.0 | A run with two passes (`--lang`): new optional `run` fields `language_original`, `language_restored`, `passes`; new optional finding fields `pass`, `pass_lang` (set by the server) and `checkpoint` (given by the agent). Existing fields are unchanged. |
 | 1.4.0 | 0.6.0 | `run.preset` accepts two more values: `opus-low`, `opus-medium`. Existing documents stay valid. |
@@ -49,7 +50,7 @@ or a new required one, is a major version. Changes are listed in the [changelog]
 | `language_original` | string or null | Since 1.5.0. A run with two passes (`--lang`): the user's own language and locale before the run, `<LanguageLocaleKey>:<LocaleSidKey>`. |
 | `language_restored` | boolean or null | Since 1.5.0. True once they are back; false if restoring failed and the user must set them back by hand; null while the run is in progress. |
 | `passes` | object[] | Since 1.5.0. The passes started so far: `pass` (1, 2), `pass_lang` (`<LanguageLocaleKey>:<LocaleSidKey>`), `deleted_timecards` (Ids of the Saved timecards deleted before the pass) and `checkpoints` (names). |
-| `charter` | object | Since 1.6.0. A run started with `--charter`: `id` and `title` of the charter it followed (`charters/<id>.yaml` in the working folder). Absent otherwise. |
+| `usecase` | object | Since 2.0.0 (1.6.0: `charter`). A run started with `--usecase`: `id` and `title` of the use case it followed (`usecases/<id>.md` in the working folder). Absent otherwise. |
 
 ### `run.observed`
 

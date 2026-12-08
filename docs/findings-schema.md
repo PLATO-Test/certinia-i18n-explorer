@@ -31,15 +31,15 @@ or a new required one, is a major version. Changes are listed in the [changelog]
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schema_version` | `"1.6.0"` | Version of this schema. |
+| `schema_version` | `"2.2.0"` | Version of this schema. |
 | `run_id` | string | Also the run folder's name: `<YYYYMMDD-HHMMSS>-<host>[-<port>]`, local time. |
 | `plugin_version` | string | Version of the plugin that produced the run. |
 | `preset` | `default`, `quick`, `opus-low` or `opus-medium` | Since 1.1.0; `opus-low` and `opus-medium` since 1.4.0. The preset the run was started with: `default` (`/i18n-explore`), `quick` (`/i18n-explore-quick`), `opus-low` (`/i18n-explore-opus-low`) or `opus-medium` (`/i18n-explore-opus-medium`). |
 | `model_configured` | string | The model set in the explorer agent's configuration. |
 | `effort_configured` | enum | Since 1.1.0. The effort level set in the explorer agent's configuration: `low`, `medium`, `high`, `xhigh` or `max`. |
-| `base_url` | string | The URL the run started from. |
-| `typed_origin` | string | Since 1.3.0. Optional in the schema; the server always writes it. The base URL's origin as typed: `scheme://host[:port]`, for example `https://canada.ca`. |
-| `effective_origin` | string | Since 1.3.0. Optional in the schema; the server always writes it. The origin the run was locked to: that of the page the start page landed on after redirects, for example `https://www.canada.ca`. The typed origin if the start page failed to load. `report.md` shows it, and the typed origin when they differ. |
+| `base_url` | string | The URL the run started from. In a Salesforce run: the instance URL plus the home page path. |
+| `typed_origin` | string | Since 1.3.0. Optional in the schema; the server always writes it. The base URL's origin as typed: `scheme://host[:port]`. |
+| `effective_origin` | string | Since 1.3.0. Optional in the schema; the server always writes it. The origin the page the start page landed on after redirects has (in a Salesforce run, the Lightning host the `my.salesforce.com` URL redirects to); the typed origin if the start page failed to load. `report.md` shows it, and the typed origin when they differ. |
 | `started_at` | date-time | When `start_run` was called, with the UTC offset. |
 | `finished_at` | date-time or null | When `finish` was called; null if it was not called (yet). |
 | `duration_s` | number | Seconds from start to finish, or to the last write. |
@@ -100,12 +100,12 @@ The agent reports every field except `id` and `evidence`, which the server adds.
 | `id` | string | `F001`, `F002`, … in reporting order. |
 | `category` | enum | See [categories](#categories). |
 | `severity` | enum | `high`: a French-speaking user would understand something materially different, or could not complete a task. `medium`: clearly wrong or untranslated. `low`: minor or cosmetic. |
-| `locale` | `fr` or `en` | The language version in which the problem appears. |
-| `fr_url` | string or null | Full URL of the French page, as in the address bar. Required when `locale` is `fr`. |
-| `en_url` | string or null | Full URL of the English counterpart. Required when `locale` is `en`. |
-| `element` | string or null | The element's `data-testid`, or its role and accessible name (`button "Envoyer"`). A value with exactly one testid written as `[testid=X]`, `testid=X` or `<role> [testid=X]` is recorded as `X`; `trajectory.jsonl` keeps the value as reported. |
-| `fr_text` | string or null | The exact text, value, attribute or image file name on the French page. Required when `locale` is `fr`. |
-| `en_text` | string or null | The same on the English page. Required when `locale` is `en`. |
+| `locale` | `fr` or `en` | The version in which the problem appears: `fr` the target-language pass (the `fr_*` fields hold the target-language version, whatever the language is), `en` the English pass. |
+| `fr_url` | string or null | Full URL in the target-language pass, as in the address bar. Required when `locale` is `fr`. Salesforce URLs are the same in both passes. |
+| `en_url` | string or null | Full URL in the English pass. Required when `locale` is `en`. |
+| `element` | string or null | The element's `data-testid` (Salesforce has none: normally its role and accessible name, `button "Enregistrer"`). A value with exactly one testid written as `[testid=X]`, `testid=X` or `<role> [testid=X]` is recorded as `X`; `trajectory.jsonl` keeps the value as reported. |
+| `fr_text` | string or null | The exact text, value, attribute or image file name in the target-language pass. Required when `locale` is `fr`. |
+| `en_text` | string or null | The same in the English pass. Required when `locale` is `en`. |
 | `suggested_fix` | string or null | What it should be: corrected text or format. |
 | `description` | string | What is wrong, in English. |
 | `evidence` | string[] | Paths relative to the run folder: the latest screenshot of the page, if any, then the trajectory entry, as `trajectory.jsonl#seq=N` (the line whose `seq` is N). With a checkpoint: the checkpoint's screenshot and its trajectory entry. In a run with two passes, from the pass of the version the finding is about (`locale` `en`: pass 1). |
@@ -118,6 +118,8 @@ A report that does not validate is not recorded. The agent receives every field-
 error in one message and reports again.
 
 ## Categories
+
+The meanings are written for French, the target language so far; for another target language read "French" as that language.
 
 | Category | Meaning |
 |---|---|

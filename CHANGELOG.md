@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.9.1] - 2026-12-08
+
+### Changed
+
+- Docs only. `README.md`, `docs/getting-started.md` and `docs/how-it-works.md` are rewritten for Certinia PSA
+  in a Salesforce sandbox: the working folder, the two roles, the one-time login (`sf_auth check --fix`),
+  `/i18n-explore --usecase UC-01 --lang fr:fr_CA`, the two passes, the cleanup of the week, the language
+  restore, the org lock, writing a use case, the outputs and what a run changes in the sandbox. The
+  upstream public-site material (base URL, side-by-side EN/FR, measured preset table) is gone; one line says
+  the base-URL mode still exists.
+- `docs/findings-schema.md`: `schema_version` is `2.2.0`; the `fr_*`/`en_*` fields and `element` are described for
+  a Salesforce run (target-language pass, no `data-testid`).
+- `CLAUDE.md`: the "docs still describe upstream" note is removed.
+
+### Removed
+
+- `examples/sample-report/`: upstream's output for a public demo site. A real UC-01 report is a backlog item
+  (`docs/backlog/real-sample-report.md`).
+
 ## [0.9.0] - 2026-12-08
 
 ### Changed

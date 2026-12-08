@@ -4,8 +4,8 @@ Started from i18n-explorer 0.6.2 (its base-URL mode for a public site is still i
 from it any more. Adapted to Certinia PSA on a Salesforce sandbox. This repo is the plugin only. It sits inside the working folder (`..`), which holds
 the design and decisions (`../project/`: `design.md`, `brainstorm.md`, `team-questions.md`), the run config
 (`../config/run.yaml`) and the project-local sf CLI (`../.tools/sf.ps1`; its install and auth are not in any
-repo). Never print or commit tokens or frontdoor URLs. Until the adaptation is done, the docs below and
-`README.md` still describe the upstream public-site explorer.
+repo). Never print or commit tokens or frontdoor URLs.
+User docs (`README.md`, `docs/`) describe the Certinia tool; keep them in step with the code.
 
 Claude Code plugin: an agent explores Certinia PSA in Salesforce (an English pass, then a target-language pass) through an MCP server
 (Python, Playwright) and writes `report.md`, `findings.json`, `trajectory.jsonl` and
@@ -82,8 +82,9 @@ Claude Code plugin: an agent explores Certinia PSA in Salesforce (an English pas
 - Paths inside run outputs are relative to the run folder; use `pathlib` for all paths.
 - Do not show cost figures in reports.
 - The version is in `pyproject.toml` and `.claude-plugin/plugin.json`, and has a `CHANGELOG.md` entry.
-- `examples/sample-report/` is real run output, committed as produced. Never edit it by hand.
-- Start every run whose output is committed (`examples/sample-report/`) or used for measurement
+- Run output is never edited by hand. A real run may be committed later as `examples/sample-report/`
+  (backlog: `docs/backlog/real-sample-report.md`); there is none now.
+- Start every run whose output is committed or used for measurement
   from a neutral folder outside this repo, with the plugin installed or loaded via `--plugin-dir`.
   A run started in this repo puts this CLAUDE.md into the explorer's context.
 - All code, docs and prompts are in English.

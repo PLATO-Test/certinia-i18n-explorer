@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from certinia_i18n_explorer import server as server_module
-from certinia_i18n_explorer.browser import Org, SetupError, redact
+from certinia_i18n_explorer.browser import Org, SetupError, ToolError, redact
 from certinia_i18n_explorer.findings import load_schema
 from certinia_i18n_explorer.options import OptionsError, parse
 from certinia_i18n_explorer.passes import PassError, PassRecord, Passes, browser_locale, lang_matches
@@ -806,15 +806,19 @@ def test_a_run_cleans_every_status_and_says_so(tmp_path):
 
 
 def test_a_failed_adjust_at_the_start_is_a_setup_error_and_restores(tmp_path):
+    """The browser's ToolError reaches the start as a PassError (session._wire_adjust), then a SetupError,
+    with the browser's own words."""
     org = PsaOrg([timecard(A1, "Approved")], language="de", locale="de_DE")
     session = make_session(tmp_path, org)
 
     async def broken(ids):
-        raise server_module.ToolError("no Approved row") if hasattr(server_module, "ToolError") else RuntimeError("x")
+        raise ToolError("error: the page shows 0 Approved rows")
 
     session.browser.adjust_approved = broken
-    with pytest.raises(SetupError, match="no Approved row|failed"):
+    with pytest.raises(SetupError) as caught:
         run(session.start("x"))
+    assert str(caught.value) == "error: the page shows 0 Approved rows"
+    assert org.deleted == [] and org.rejects == []  # the language switch was the only write
     run(session.close())
     assert org.pair == Pair("de", "de_DE")
 

@@ -4,17 +4,16 @@
 
 tools:
   start_run: >-
-    Start a run. Pass the arguments you were given, verbatim, as one string: the base
-    URL (or --usecase or --role for a Salesforce run, with --lang <language>:<locale> for a
-    run in two passes: English, then that language), optionally followed by budget and
-    browser options. Opens the browser at the base URL (a Salesforce run: the home page)
-    and returns your budget, and the use case of the run if it has one.
+    Start a run. Pass the arguments you were given, verbatim, as one string: --usecase or
+    --role (with --lang <language>:<locale> for a run in two passes: English, then that
+    language), optionally followed by budget and browser options. Opens the browser on the
+    Salesforce home page and returns your budget, and the use case of the run if it has one.
   navigate: >-
     Open a page of the application by its URL. Use it only for a URL you have already
     seen in a result (a link's target, an address); reach everything else by clicking what
-    read_page shows, and never guess a URL. Accepts an absolute URL on the same site as the
-    base URL, or a path starting with '/'. Other sites are refused; in a Salesforce run
-    the site is the org's own domains, and Setup and the old Time Entry page are refused.
+    read_page shows, and never guess a URL. Accepts an absolute URL on the org's own
+    domains, or a path starting with '/'. Other sites, Setup and the old Time Entry page
+    are refused.
     Returns the final URL after redirects, the HTTP status and the page title.
   read_page: >-
     Return the visible content of the current page as an indented tree: role,
@@ -81,8 +80,6 @@ messages:
     screenshots: screenshots
     time: time
   navigated: "navigated: {url} · status {status} · title \"{title}\""
-  refused: "refused: {url} is not on {origin}"
-  redirected_off_site: "refused: redirected off the site to {target}, which is not on {origin}. The browser is back on {url}."
   opened_org: "opened {url} as role {role} · title \"{title}\""
   org_not_opened: "Salesforce did not open within {seconds} s after the login link. Check the network and the org, then start the run again."
   refused_org: "refused: {url} is not in the Salesforce org ({hosts})"

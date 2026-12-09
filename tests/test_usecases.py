@@ -126,13 +126,12 @@ def test_a_role_equal_to_the_use_case_is_accepted():
 
 @pytest.mark.parametrize("arguments, message", [
     ("--usecase UC-01 --role manager", "--role manager conflicts with use case UC-01, which sets staff"),
-    ("--usecase UC-01 https://site.example", "leave out the URL https://site.example"),
+    ("--usecase UC-01 https://site.example", "unexpected argument 'https://site.example'"),
     ("--usecase UC-09", "--usecase: there is no use case UC-09"),
     ("--usecase", "--usecase needs a value"),
     ("--usecase UC-01 --usecase UC-01", "--usecase is given more than once"),
     ("--usecase UC-01 --start /lightning/page/home", "unknown option --start"),
     ("--charter UC-01", "unknown option --charter"),
-    ("https://site.example --lang fr:fr_CA", "--lang needs --role or --usecase"),
 ])
 def test_invalid_usecase_options(arguments, message):
     with pytest.raises(OptionsError, match=message):
@@ -142,7 +141,6 @@ def test_invalid_usecase_options(arguments, message):
 def test_a_run_without_use_case_keeps_role():
     opts = parse("--role staff")
     assert (opts.usecase, opts.role) == (None, "staff")
-    assert parse("https://site.example").usecase is None
 
 
 # -- the use case in the results and the outputs ----------------------------------

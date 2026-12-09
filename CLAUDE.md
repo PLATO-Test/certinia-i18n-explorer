@@ -1,7 +1,7 @@
 # certinia-i18n-explorer
 
-Started from i18n-explorer 0.6.2 (its base-URL mode for a public site is still in the code); nothing is taken
-from it any more. Adapted to Certinia PSA on a Salesforce sandbox. This repo is the plugin only. It sits inside the working folder (`..`), which holds
+Started from i18n-explorer 0.6.2; nothing is taken from it any more (its base-URL mode for a public site was
+removed in 0.12.0: every run is a Salesforce run). Adapted to Certinia PSA on a Salesforce sandbox. This repo is the plugin only. It sits inside the working folder (`..`), which holds
 the design and decisions (`../project/`: `design.md`, `brainstorm.md`, `team-questions.md`), the run config
 (`../config/run.yaml`) and the project-local sf CLI (`../.tools/sf.ps1`; its install and auth are not in any
 repo). Never print or commit tokens or frontdoor URLs.
@@ -20,8 +20,9 @@ Claude Code plugin: an agent explores Certinia PSA in Salesforce (an English pas
   The venv goes to `${CLAUDE_PLUGIN_DATA}/venv` (`UV_PROJECT_ENVIRONMENT`), the user's project folder
   comes in as `I18N_EXPLORER_PROJECT_DIR`, and `PYTHONDONTWRITEBYTECODE=1` keeps the plugin folder clean.
 - `agents/explorer.md`: the agent prompt. Its `tools:` list, `model:` and `effort:` are checked against the server by `tests/test_plugin_config.py`.
-- `agents/explorer-quick.md`: the quick preset, the same agent at effort medium. A test fails unless its body and
-  frontmatter equal `explorer.md` except `name`, `description` and `effort`; edit both files together.
+- `agents/explorer-quick.md`, `explorer-opus-low.md`, `explorer-opus-medium.md`: the other presets, the same agent
+  on another model or effort level. A test fails unless their body and frontmatter equal `explorer.md` except
+  `name`, `description`, `model` and `effort`; edit all four files together.
 - `skills/i18n-explore/SKILL.md`: the `/i18n-explore` entry point (`context: fork`, `agent: certinia-i18n-explorer:explorer`).
   `skills/i18n-explore-quick/SKILL.md` forks into `explorer-quick` and passes `--preset quick` to `start_run`.
   Presets (agent, model, effort) are in `options.py`.
@@ -38,8 +39,8 @@ Claude Code plugin: an agent explores Certinia PSA in Salesforce (an English pas
   A `SubagentStop` hook (type `mcp_tool`) calls the server's `record_agent` when an explorer agent stops:
   `observe.py` reads the model and effort level actually used from the agent's transcript.
 - `server/certinia_i18n_explorer/`: all logic. `session.py` (dispatch, budget accounting, trajectory, outputs),
-  `browser.py` (Playwright, origin lock; in a Salesforce run (`start_run --role`) the org lock, Setup off limits,
-  settle and toasts, see `../project/design.md` §2), `findings.py` + `schema/findings.schema.json`, `coverage.py`,
+  `browser.py` (Playwright; the org lock, Setup off limits, settle, toasts and native dialogs, see
+  `../project/design.md` §2), `findings.py` + `schema/findings.schema.json`, `coverage.py`,
   `report_md.py` (pure renderer), `options.py` (argument parsing), `texts/tools.yaml` (every text the agent reads).
   `sf_auth.py`: auth preflight of the sf CLI roles. It reads `config/run.yaml` and `.tools/sf.ps1` from the
   working folder (`I18N_EXPLORER_PROJECT_DIR`, else the current directory). From the working folder:

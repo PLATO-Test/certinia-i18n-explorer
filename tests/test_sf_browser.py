@@ -12,8 +12,7 @@ import time
 
 import pytest
 
-from certinia_i18n_explorer.browser import BrowserSession, Org, Refused, off_limits, redact
-from certinia_i18n_explorer.options import OptionsError, parse
+from certinia_i18n_explorer.browser import BrowserSession, Org, Refused, off_limits, origin_of, redact
 from certinia_i18n_explorer.server import Explorer
 from certinia_i18n_explorer.texts import load_texts
 from helpers import Handler, local_org, serve, text_of
@@ -52,6 +51,12 @@ def test_an_instance_url_that_is_not_my_domain_is_rejected(url):
     ("https://pqatesting.sharepoint.com/:v:/r/sites/PLATO/x", False),
     ("https://platotech--test.sandbox.lightning.force.com/lightning/setup/SetupOneHome/home", False),
     ("https://platotech--test.sandbox.my.salesforce-setup.com/lightning/setup/SetupOneHome/home", False),
+    ("https://someone@platotech--test.sandbox.lightning.force.com/", True),  # userinfo is not part of the host
+    ("https://platotech--test.sandbox.lightning.force.com@evil.example/", False),
+    ("https://platotech--test.sandbox.lightning.force.com:notaport/", False),
+    ("https://www.platotech--test.sandbox.lightning.force.com/", False),  # no www twin, no other subdomain
+    ("javascript:alert(1)", False),
+    ("mailto:someone@platotech--test.sandbox.lightning.force.com", False),
 ])
 def test_the_org_lock(url, allowed):
     assert ORG.allows(url) is allowed
@@ -73,6 +78,20 @@ def test_the_org_lock(url, allowed):
 ])
 def test_setup_log_out_and_the_old_time_entry_page_are_off_limits(url, blocked):
     assert off_limits(url) is blocked
+
+
+def test_origin_of_normalises_scheme_host_and_port():
+    assert origin_of("HTTPS://user:pw@X.Sandbox.My.Salesforce.com:443/x?y=1") == "https://x.sandbox.my.salesforce.com"
+    assert origin_of("http://127.0.0.1:5001/") == "http://127.0.0.1:5001"
+    assert origin_of("http://[::1]:5001/") == "http://[::1]:5001"
+
+
+def test_relative_paths_resolve_against_the_current_page():
+    browser = BrowserSession(base_url=SANDBOX + "/lightning/page/home", messages=load_texts(), org=ORG)
+    assert browser.check_navigation("/lightning/o/Account/home") == SANDBOX + "/lightning/o/Account/home"
+    assert browser.check_navigation("other") == SANDBOX + "/lightning/page/other"
+    with pytest.raises(Refused, match="is not in the Salesforce org"):
+        browser.check_navigation("//other.example/path")
 
 
 def test_a_setup_url_gets_its_own_refusal():
@@ -98,22 +117,6 @@ def test_redact_drops_login_urls_and_secrets():
     assert redact("https://h/secur/contentDoor?startURL=x&skipRedirect=1 rest") == \
         "https://h/secur/contentDoor?[redacted] rest"
     assert redact("https://h/lightning/page/home?a=1") == "https://h/lightning/page/home?a=1"
-
-
-def test_the_role_option():
-    opts = parse("--role staff --max-tool-calls 5")
-    assert (opts.role, opts.base_url, opts.limits.max_tool_calls) == ("staff", "", 5)
-
-
-@pytest.mark.parametrize("arguments, message", [
-    ("--role staff https://site.example", "leave out the URL"),
-    ("--role ''", "--role must not be empty"),
-    ("--role staff --start /lightning/page/home", "unknown option --start"),  # a run always starts on home
-    ("https://site.example --lang fr:fr_CA", "--lang needs --role"),
-])
-def test_invalid_role_options(arguments, message):
-    with pytest.raises(OptionsError, match=message):
-        parse(arguments)
 
 
 # -- a run on a local imitation of Salesforce -----------------------------------

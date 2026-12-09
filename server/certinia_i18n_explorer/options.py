@@ -10,7 +10,6 @@ import re
 import shlex
 from dataclasses import dataclass
 from typing import Callable
-from urllib.parse import urlsplit
 
 from . import usecases
 from .budget import Limits
@@ -18,7 +17,7 @@ from .passes import BASELINE
 from .sf_lang import LangError, load_languages, parse_pair
 
 DEFAULT_OUTPUT_DIR = "i18n-explorer-runs"
-USAGE = ("/i18n-explore[-quick|-opus-low|-opus-medium] <base-url> | --usecase ID | --role ROLE "
+USAGE = ("/i18n-explore[-quick|-opus-low|-opus-medium] --usecase ID | --role ROLE "
          "[--lang LANGUAGE:LOCALE] [--max-tool-calls N] [--max-screenshots N] [--max-minutes N] [--output-dir DIR] [--headed] "
          "[--viewport WIDTHxHEIGHT]")
 FLAGS = ("--max-tool-calls", "--max-screenshots", "--max-minutes", "--output-dir", "--headed", "--viewport",
@@ -54,15 +53,15 @@ class OptionsError(ValueError):
 
 @dataclass(frozen=True)
 class RunOptions:
-    base_url: str
     limits: Limits
     output_dir: str = DEFAULT_OUTPUT_DIR
     preset: str = DEFAULT_PRESET
     headed: bool = False
     viewport: tuple[int, int] = DEFAULT_VIEWPORT
-    # A Salesforce run: the role of the run config (config/run.yaml); it starts on HOME.
-    # base_url is then empty; the server builds it from the run config's instance URL.
+    # The role of the run config (config/run.yaml) the run runs as; it starts on HOME. The server builds
+    # base_url (the home page) from the run config's instance URL. parse() sets it, from --role or --usecase.
     role: str | None = None
+    base_url: str = ""
     # Two passes (EN baseline, then this language), as <LanguageLocaleKey>:<LocaleSidKey>, e.g. fr:fr_CA.
     # None: one pass, the user's language untouched.
     lang: str | None = None
@@ -113,13 +112,6 @@ def check_lang(spec: str) -> str:
     except LangError as exc:
         raise OptionsError(f"--lang: {exc}") from None
     return str(pair)
-
-
-def check_base_url(url: str) -> str:
-    parts = urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.netloc:
-        raise OptionsError(f"the base URL must start with http:// or https://, got {url!r}")
-    return url
 
 
 def _usecase(usecase_id: str, load: Callable[[str], usecases.UseCase]) -> usecases.UseCase:
@@ -173,24 +165,18 @@ def parse(arguments: str, load_usecase: Callable[[str], usecases.UseCase] = usec
         i += 1
     role = values.get("--role")
     usecase = _usecase(values["--usecase"], load_usecase) if "--usecase" in values else None
+    if positional:
+        raise OptionsError(f"unexpected argument {positional[0]!r}: a run opens Salesforce from the run config "
+                           "(give --usecase ID or --role ROLE, not a URL)")
     if usecase is not None:
-        if positional:
-            raise OptionsError(f"--usecase opens Salesforce from the run config; leave out the URL {positional[0]}")
         if role is not None and role.strip() != usecase.role:
             raise OptionsError(f"--role {role} conflicts with use case {usecase.id}, which sets {usecase.role}; "
                                "leave out --role")
         role = usecase.role
-    if role is not None:
-        if not role.strip():
-            raise OptionsError("--role must not be empty")
-        if positional:
-            raise OptionsError(f"--role opens Salesforce from the run config; leave out the URL {positional[0]}")
-    elif "--lang" in values:
-        raise OptionsError("--lang needs --role or --usecase")
-    elif not positional:
-        raise OptionsError("the base URL is missing (or pass --role ROLE for a Salesforce run)")
-    if len(positional) > 1:
-        raise OptionsError(f"expected one base URL, got {len(positional)}: {' '.join(positional)}")
+    if role is None:
+        raise OptionsError("--usecase ID or --role ROLE is missing" + (" (--lang needs one of them)" if "--lang" in values else ""))
+    if not role.strip():
+        raise OptionsError("--role must not be empty")
     limits = Limits(
         max_tool_calls=_positive_int("--max-tool-calls", values["--max-tool-calls"])
         if "--max-tool-calls" in values else defaults.max_tool_calls,
@@ -205,8 +191,7 @@ def parse(arguments: str, load_usecase: Callable[[str], usecases.UseCase] = usec
     preset = values.get("--preset", DEFAULT_PRESET)
     if preset not in PRESETS:
         raise OptionsError(f"unknown preset {preset!r}; presets: {', '.join(PRESETS)}")
-    return RunOptions(base_url=check_base_url(positional[0]) if role is None else "", limits=limits,
-                      output_dir=output_dir, preset=preset, headed="--headed" in values,
+    return RunOptions(limits=limits, output_dir=output_dir, preset=preset, headed="--headed" in values,
                       viewport=_viewport(values["--viewport"]) if "--viewport" in values else DEFAULT_VIEWPORT,
-                      role=role.strip() if role is not None else None,
+                      role=role.strip(),
                       lang=check_lang(values["--lang"]) if "--lang" in values else None, usecase=usecase)

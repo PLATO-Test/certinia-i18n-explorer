@@ -133,7 +133,7 @@ NAMED = """<!DOCTYPE html><html><body>
 
 
 def test_a_name_that_is_part_of_the_accessible_name_still_locates():
-    from certinia_i18n_explorer.browser import BrowserSession, Target
+    from certinia_i18n_explorer.browser import BrowserSession, Org, Target
     from certinia_i18n_explorer.browser import ToolError
     from certinia_i18n_explorer.texts import load_texts
 
@@ -141,7 +141,8 @@ def test_a_name_that_is_part_of_the_accessible_name_still_locates():
         async with async_playwright() as p:
             browser = await launch(p)
             try:
-                session = BrowserSession(base_url="https://site.example", messages=load_texts())
+                session = BrowserSession(base_url="https://example.my.salesforce.com/lightning/page/home", messages=load_texts(),
+                                         org=Org.from_instance_url("https://example.my.salesforce.com"))
                 session.page = await browser.new_page()
                 await session.page.set_content(NAMED)
                 found = await session.locate(Target(role="checkbox", name="Select Item 1 Choose a Row"))

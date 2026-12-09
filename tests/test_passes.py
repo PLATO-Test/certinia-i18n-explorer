@@ -10,7 +10,6 @@ import pytest
 
 from certinia_i18n_explorer import server as server_module
 from certinia_i18n_explorer.browser import Org, SetupError, ToolError
-from certinia_i18n_explorer.options import OptionsError, parse
 from certinia_i18n_explorer.passes import PassError, PassRecord, browser_locale, lang_matches
 from certinia_i18n_explorer.server import Explorer
 from certinia_i18n_explorer.sf_lang import Pair
@@ -18,24 +17,7 @@ from sfdoubles import (FAKE_TOKEN, FRONTDOOR_SECRET, FRONTDOOR_URL, MANAGER_ID, 
                        FakeBrowser, PsaOrg, make_session, passes, result_text, run, timecard)
 
 
-# --- --lang ---------------------------------------------------------------------------------
-
-def test_the_lang_option():
-    assert parse("--role staff --lang fr:fr_CA").lang == "fr:fr_CA"
-    assert parse("--role staff --lang fr").lang == "fr:fr_CA"  # the default locale of languages.yaml
-    assert parse("--role staff").lang is None
-
-
-@pytest.mark.parametrize("arguments, message", [
-    ("https://site.example --lang fr:fr_CA", "--lang needs --role"),
-    ("--role staff --lang xx:xx_XX", "not in languages.yaml"),
-    ("--role staff --lang en_US", "baseline"),
-    ("--role staff --lang :fr_CA", "expected <language>"),
-])
-def test_invalid_lang_options(arguments, message):
-    with pytest.raises(OptionsError, match=message):
-        parse(arguments)
-
+# --- the language check -------------------------------------------------------------------
 
 @pytest.mark.parametrize("html, ok", [("fr", True), ("fr-CA", True), ("en-US", False), (None, False), ("", False)])
 def test_the_browser_language_check(html, ok):

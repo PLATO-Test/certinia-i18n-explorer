@@ -126,14 +126,12 @@ class Explorer:
                 opts = options.parse(arguments)
             except options.OptionsError as exc:
                 return _result(self.texts.msg("run_not_started", message=exc, usage=options.USAGE), True)
-            org = opener = passes = None
-            if opts.role is not None:
-                try:
-                    base_url, org, opener = salesforce(opts)
-                    passes = passes_for(opts)
-                except (options.OptionsError, sf_auth.ConfigError, ValueError) as exc:
-                    return _result(self.texts.msg("run_not_started", message=exc, usage=options.USAGE), True)
-                opts = dataclasses.replace(opts, base_url=base_url)
+            try:
+                base_url, org, opener = salesforce(opts)
+                passes = passes_for(opts)
+            except (options.OptionsError, sf_auth.ConfigError, ValueError) as exc:
+                return _result(self.texts.msg("run_not_started", message=exc, usage=options.USAGE), True)
+            opts = dataclasses.replace(opts, base_url=base_url)
             await self.close()
             if opts.lang is not None and self.unrestored:
                 return _result(self.texts.msg("run_not_started", message=self.unrestored, usage=options.USAGE), True)

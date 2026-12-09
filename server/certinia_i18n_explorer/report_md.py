@@ -109,13 +109,13 @@ def _browser(run: dict[str, Any]) -> str:
 
 
 def _site(run: dict[str, Any]) -> list[tuple[str, str]]:
-    """The origin the browser was locked to, and the base URL's own when they differ."""
+    """The Lightning app's origin, and the org's My Domain the run opened it from."""
     effective, typed = run.get("effective_origin"), run.get("typed_origin")
     if not effective:
         return []
     text = link(effective)
     if typed and typed != effective:
-        text += f" (the base URL redirected there from {link(typed)})"
+        text += f" (opened from {link(typed)})"
     return [("Site", text)]
 
 

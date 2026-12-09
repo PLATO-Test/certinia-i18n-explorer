@@ -67,6 +67,10 @@ Tools: `navigate`, `click`, `fill`, `select`, `press`, `read_page`, `screenshot`
 - **Settle.** After every action the server waits until no spinner is visible, no XHR is in flight, the page
   has stopped changing and `<main>` has content, with a 30 s cap.
 - **Toasts.** Toasts disappear in seconds; the server collects them and adds them to the result of the action.
+- **Native dialogs.** A browser `alert`, `confirm`, `prompt` or "leave this page?" (`beforeunload`) that an action
+  raises is accepted, as a person who meant the action would (a prompt keeps its default text). The result of
+  the action names each one, with its text; a `beforeunload` is marked as Chrome's own text, not the
+  application's. Each is also recorded in `trajectory.jsonl` (`native_dialogs`).
 - **Reading the page.** `read_page` walks open shadow roots and slots (Lightning's components are behind them),
   and prints the selected rows and the states of the controls. It is capped at 16,000 characters.
 - **Grid cells.** A target of `click`, `press`, `fill` or `inspect` can be a cell: `row` (text in the row)

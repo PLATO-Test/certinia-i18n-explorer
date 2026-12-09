@@ -106,14 +106,14 @@ def _append_line(blocks: list[dict[str, Any]], line: str) -> None:
 @dataclass
 class RunInfo:
     run_id: str
-    base_url: str
+    base_url: str  # the org's home page
     plugin_version: str
     preset: str
     model_configured: str
     effort_configured: str
     run_dir: Path
     display_dir: str  # how the run folder is shown to the agent and the user
-    role: str | None = None  # a Salesforce run: the role of the run config it runs as
+    role: str | None = None  # the role of the run config the run runs as
     usecase: UseCase | None = None  # the run's use case (start_run --usecase)
 
 
@@ -157,8 +157,8 @@ class Session:
 
     # -- lifecycle -------------------------------------------------------------
     async def start(self, arguments: str) -> str:
-        """Open the browser at the base URL (a Salesforce run: the org, as the role). Returns
-        start_run's result. Raises SetupError if the browser or the org does not open."""
+        """Open the browser on the org's home page, as the role. Returns start_run's result.
+        Raises SetupError if the browser or the org does not open."""
         async with self.lock:
             event: dict[str, Any] = {"seq": 0, "ts": _now().isoformat(), "tool": "start_run",
                                      "args": {"arguments": arguments}}
@@ -166,26 +166,19 @@ class Session:
             self.browser_info = self.browser.info()
             event["browser"] = self.browser_info
             event["browser_locale"] = self.browser.locale  # navigator.language and Accept-Language
-            if self.browser.org is not None:
-                if self.passes is not None:  # pass 1: save the language, clean the week, set en_US:en_CA
-                    self._wire_adjust()
-                    record = await self._pass_step(self.passes.begin)
-                    record.browser_locale = self.browser.locale
-                    event["cleanup"] = self._cleanup_event(record)
-                    if getattr(self.browser, "adjust_requests", None):
-                        event["adjust_requests"] = list(self.browser.adjust_requests)
-                final, title = await self.browser.open_org()
-                opened = self.texts.msg("opened_org", url=final, role=self.info.role, title=title)
-                if self.passes is not None:
-                    await self._check_language(self.passes.current.pair)
-                    opened += "\n" + self.texts.msg("pass_1_started", total=TOTAL_PASSES, lang=record.pair,
-                                                    **self._cleanup_counts(record))
-            else:
-                try:
-                    final, status, title = await self.browser.open_base()
-                    opened = self.texts.msg("navigated", url=final, status=status, title=title)
-                except ToolError as exc:
-                    opened = str(exc)
+            if self.passes is not None:  # pass 1: save the language, clean the week, set en_US:en_CA
+                self._wire_adjust()
+                record = await self._pass_step(self.passes.begin)
+                record.browser_locale = self.browser.locale
+                event["cleanup"] = self._cleanup_event(record)
+                if getattr(self.browser, "adjust_requests", None):
+                    event["adjust_requests"] = list(self.browser.adjust_requests)
+            final, title = await self.browser.open_org()
+            opened = self.texts.msg("opened_org", url=final, role=self.info.role, title=title)
+            if self.passes is not None:
+                await self._check_language(self.passes.current.pair)
+                opened += "\n" + self.texts.msg("pass_1_started", total=TOTAL_PASSES, lang=record.pair,
+                                                **self._cleanup_counts(record))
             notes, extra = await self._browser_notes()
             if notes:
                 opened += "\n" + "\n".join(notes)
@@ -313,7 +306,6 @@ class Session:
     def document(self) -> dict[str, Any]:
         end = self.finished_at or _now()
         used = self.budget.snapshot()
-        typed_origin = origin_of(self.info.base_url)
         run = {
             "schema_version": SCHEMA_VERSION,
             "run_id": self.info.run_id,
@@ -322,8 +314,8 @@ class Session:
             "model_configured": self.info.model_configured,
             "effort_configured": self.info.effort_configured,
             "base_url": self.info.base_url,
-            "typed_origin": typed_origin,
-            "effective_origin": self.browser.origin if self.browser is not None else typed_origin,
+            "typed_origin": origin_of(self.info.base_url),  # the org's My Domain
+            "effective_origin": self.browser.origin,  # the Lightning app, where the run works
             "started_at": self.started_at.isoformat(),
             "finished_at": self.finished_at.isoformat() if self.finished_at else None,
             "duration_s": round((end - self.started_at).total_seconds(), 1),

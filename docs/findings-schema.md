@@ -2,14 +2,15 @@
 
 `findings.json` in every run folder follows the JSON Schema
 [`server/certinia_i18n_explorer/schema/findings.schema.json`](../server/certinia_i18n_explorer/schema/findings.schema.json)
-(draft 2020-12, `$id` `urn:i18n-explorer:findings:3.1.0`).
+(draft 2020-12, `$id` `urn:i18n-explorer:findings:3.1.1`).
 
-**Current version: 3.1.0.** The version is in `run.schema_version`. It follows semantic
+**Current version: 3.1.1.** The version is in `run.schema_version`. It follows semantic
 versioning: a new optional field is a minor version; a removed, renamed or retyped field,
-or a new required one, is a major version. Changes are listed in the [changelog](../CHANGELOG.md).
+or a new required one, is a major version; a change of descriptions only is a patch. Changes are listed in the [changelog](../CHANGELOG.md).
 
 | Version | Plugin | Change |
 |---|---|---|
+| 3.1.1 | 0.12.0 | Descriptions only: the base-URL mode for a public site is gone, so `typed_origin` is always the org's My Domain and `effective_origin` its Lightning app. Documents are unchanged. |
 | 3.1.0 | 0.11.0 | New optional `run.passes[].browser_locale`: the browser context's locale in that pass (`en-US`, `fr-CA`); its `Accept-Language` header carries the same value. |
 | 3.0.0 | 0.10.0 | Findings for any target language. Renamed: `fr_url` → `target_url`, `fr_text` → `target_text`; `locale` value `fr` → `target` (`en` unchanged). New optional `run.target` (`language`, `locale`, `name`) records which language "target" is. The `en_*` fields stay the baseline. To read a 2.x file: `fr_*` are `target_*` and `locale` `fr` is `target`. |
 | 2.2.0 | 0.8.0 | The cleanup before a pass handles every status: new optional `passes[]` fields `rejected_timecards`, `adjusted_timecards`, `canceled_timecards`. `deleted_timecards` now lists every timecard deleted (Saved, Rejected, and the Submitted ones after their Reject), not only the Saved ones. Existing fields are unchanged. |
@@ -33,15 +34,15 @@ or a new required one, is a major version. Changes are listed in the [changelog]
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schema_version` | `"3.1.0"` | Version of this schema. |
+| `schema_version` | `"3.1.1"` | Version of this schema. |
 | `run_id` | string | Also the run folder's name: `<YYYYMMDD-HHMMSS>-<host>[-<port>]`, local time. |
 | `plugin_version` | string | Version of the plugin that produced the run. |
 | `preset` | `default`, `quick`, `opus-low` or `opus-medium` | Since 1.1.0; `opus-low` and `opus-medium` since 1.4.0. The preset the run was started with: `default` (`/i18n-explore`), `quick` (`/i18n-explore-quick`), `opus-low` (`/i18n-explore-opus-low`) or `opus-medium` (`/i18n-explore-opus-medium`). |
 | `model_configured` | string | The model set in the explorer agent's configuration. |
 | `effort_configured` | enum | Since 1.1.0. The effort level set in the explorer agent's configuration: `low`, `medium`, `high`, `xhigh` or `max`. |
-| `base_url` | string | The URL the run started from. In a Salesforce run: the instance URL plus the home page path. |
-| `typed_origin` | string | Since 1.3.0. Optional in the schema; the server always writes it. The base URL's origin as typed: `scheme://host[:port]`. |
-| `effective_origin` | string | Since 1.3.0. Optional in the schema; the server always writes it. The origin the page the start page landed on after redirects has (in a Salesforce run, the Lightning host the `my.salesforce.com` URL redirects to); the typed origin if the start page failed to load. `report.md` shows it, and the typed origin when they differ. |
+| `base_url` | string | The URL the run started from: the org's instance URL plus the home page path. |
+| `typed_origin` | string | Since 1.3.0. Optional in the schema; the server always writes it. The base URL's origin, `scheme://host[:port]`: the org's My Domain (`my.salesforce.com`). |
+| `effective_origin` | string | Since 1.3.0. Optional in the schema; the server always writes it. The origin of the Lightning app the run works in (`lightning.force.com`, where the `my.salesforce.com` login lands). `report.md` shows it, and the typed origin when they differ. |
 | `started_at` | date-time | When `start_run` was called, with the UTC offset. |
 | `finished_at` | date-time or null | When `finish` was called; null if it was not called (yet). |
 | `duration_s` | number | Seconds from start to finish, or to the last write. |

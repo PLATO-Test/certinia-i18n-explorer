@@ -342,14 +342,25 @@ class Session:
         return {"run": run, "findings": list(self.store.findings)}
 
     def write_outputs(self) -> None:
-        document = self.document()
+        """findings.json and report.md, with every login URL and known secret redacted (like the trajectory)."""
+        document = self._redacted(self.document())
         validate_document(document, self.schema)
         write_json(self.run_dir / "findings.json", document)
         target = (document["run"].get("target") or {}).get("language")
-        report = report_md.render(document, coverage.build(self.events, target))
+        report = self.browser.redact(report_md.render(document, coverage.build(self.events, target)))
         tmp = self.run_dir / "report.md.tmp"
         tmp.write_text(report, encoding="utf-8", newline="\n")
         tmp.replace(self.run_dir / "report.md")
+
+    def _redacted(self, node: Any) -> Any:
+        """Every string in a JSON value, redacted."""
+        if isinstance(node, str):
+            return self.browser.redact(node)
+        if isinstance(node, dict):
+            return {k: self._redacted(v) for k, v in node.items()}
+        if isinstance(node, list):
+            return [self._redacted(v) for v in node]
+        return node
 
     def _log(self, event: dict[str, Any]) -> None:
         line = self.browser.redact(json.dumps(event, ensure_ascii=False))
@@ -606,8 +617,9 @@ class Session:
         except PassError as exc:
             raise Refused(self.texts.msg("checkpoint_refused", message=exc)) from None
         record = passes.current
-        text = await self.browser.read_page(READ_PAGE_CAP)
-        url = self.browser.page.url
+        # the file and pass 2's reference hold what the agent was shown: redacted
+        text = self.browser.redact(await self.browser.read_page(READ_PAGE_CAP))
+        url = self.browser.redact(self.browser.page.url)
         shot = f"screenshots/checkpoint-p{record.number}-{name}.png"
         # kept for the run's evidence; not returned to the agent, so not counted against its screenshots
         _, clipped = await self.browser.screenshot(False, self.run_dir / shot)

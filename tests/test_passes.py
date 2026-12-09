@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from certinia_i18n_explorer import server as server_module
-from certinia_i18n_explorer.browser import Org, SetupError
+from certinia_i18n_explorer.browser import Org, SetupError, redact
 from certinia_i18n_explorer.findings import load_schema
 from certinia_i18n_explorer.options import OptionsError, parse
 from certinia_i18n_explorer.passes import PassError, PassRecord, Passes, browser_locale, lang_matches
@@ -20,7 +20,7 @@ from certinia_i18n_explorer.budget import Limits
 from certinia_i18n_explorer.sf_auth import Role
 from certinia_i18n_explorer.sf_lang import Pair
 from certinia_i18n_explorer.texts import load_texts
-from test_sf_lang import ROLE, USER_ID, FakeOrg
+from test_sf_lang import FAKE_TOKEN, ROLE, USER_ID, FakeOrg
 
 CONTACT_ID = "003FAKE0000001"
 MANAGER = Role("manager", "ts-manager", "manager@example.com.test")
@@ -449,6 +449,10 @@ class FakePage:
     url = "https://example.lightning.force.com/lightning/page/home"
 
 
+FRONTDOOR_SECRET = "otpFAKE0123456789"  # a one-time login token the browser knows (BrowserSession._secrets)
+FRONTDOOR_URL = f"https://example.my.salesforce.com/secur/frontdoor.jsp?otp={FRONTDOOR_SECRET}&startURL=%2F"
+
+
 class FakeBrowser:
     """The parts of BrowserSession a Salesforce run uses; the page's language follows the user's."""
 
@@ -503,10 +507,10 @@ class FakeBrowser:
         return None
 
     def redact(self, text):
-        return text
+        return redact(text, (FRONTDOOR_SECRET,))
 
-    async def read_page(self, cap):
-        return f"page text in {(await self.state())['lang']}"
+    async def read_page(self, cap):  # the page shows a login link: its token must not reach an output
+        return f"page text in {(await self.state())['lang']}\nlink {FRONTDOOR_URL}"
 
     async def screenshot(self, full_page, path):
         path.write_bytes(b"png")
@@ -562,7 +566,7 @@ def test_a_run_with_two_passes(tmp_path):
 
     finding = {"category": "missing_translation", "severity": "low", "locale": "target", "target_url": session.browser.page.url,
                "en_url": None, "element": None, "target_text": "Save", "en_text": None, "suggested_fix": None,
-               "description": "d", "checkpoint": "timecard-empty"}
+               "description": f"d {FRONTDOOR_URL} {FRONTDOOR_SECRET}", "checkpoint": "timecard-empty"}
     assert "recorded" in text_of(run(session.call("report_finding", finding)))
     bad = text_of(run(session.call("report_finding", dict(finding, checkpoint="nope"))))
     assert "not a checkpoint of this pass" in bad and "timecard-empty" in bad
@@ -581,6 +585,21 @@ def test_a_run_with_two_passes(tmp_path):
     assert "| Pass 1 | `en_US:en_CA` · browser locale `en-US` ·" in report
     assert "| Pass 2 | `fr:fr_CA` · browser locale `fr-CA` · 2 checkpoints" in report and "restored" in report
     assert "- **Pass:** 2 (`fr:fr_CA`) · checkpoint `timecard-empty`" in report
+    assert_no_secrets(tmp_path / "run")
+
+
+SECRETS = (FAKE_TOKEN, "secret", "SECRET-TOKEN", FRONTDOOR_SECRET, "frontdoor.jsp?otp")
+
+
+def assert_no_secrets(run_dir):
+    """No token in any output file of a run: the sf access token, the Reject's headers, the Aura token and
+    the frontdoor URL's one-time token."""
+    files = [f for f in run_dir.rglob("*") if f.is_file() and f.suffix != ".png"]
+    assert {f.name for f in files} >= {"findings.json", "report.md", "trajectory.jsonl", "p1-timecard-empty.txt"}
+    for file in files:
+        content = file.read_text(encoding="utf-8")
+        for secret in SECRETS:
+            assert secret not in content, (file.name, secret)
 
 
 def test_the_tools_are_refused_without_passes(tmp_path):

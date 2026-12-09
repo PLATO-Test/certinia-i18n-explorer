@@ -5,6 +5,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+from certinia_i18n_explorer.browser import BrowserSession, Org
 from certinia_i18n_explorer.budget import Limits
 from certinia_i18n_explorer.findings import load_schema
 from certinia_i18n_explorer.observe import long_path, observe, usage
@@ -89,10 +90,13 @@ def test_long_windows_paths_are_addressed_with_the_extended_prefix():
 
 def test_record_agent_rewrites_the_run_outputs(tmp_path):
     explorer = Explorer()
-    info = RunInfo(run_id=RUN_ID, base_url="http://localhost:5002", plugin_version="0.3.0", preset="quick",
+    base_url = "https://example.my.salesforce.com/lightning/page/home"
+    info = RunInfo(run_id=RUN_ID, base_url=base_url, plugin_version="0.3.0", preset="quick",
                    model_configured="claude-sonnet-5-5", effort_configured="medium",
-                   run_dir=tmp_path / RUN_ID, display_dir=f"runs/{RUN_ID}")
-    session = Session(info=info, texts=explorer.texts, limits=Limits(), browser=None, schema=load_schema())
+                   run_dir=tmp_path / RUN_ID, display_dir=f"runs/{RUN_ID}", role="staff")
+    browser = BrowserSession(base_url=base_url, messages=explorer.texts,  # never started: no browser runs here
+                             org=Org.from_instance_url("https://example.my.salesforce.com"))
+    session = Session(info=info, texts=explorer.texts, limits=Limits(), browser=browser, schema=load_schema())
     session.write_outputs()
     run = json.loads((info.run_dir / "findings.json").read_text(encoding="utf-8"))["run"]
     assert (run["preset"], run["effort_configured"], run["observed"]) == ("quick", "medium", None)

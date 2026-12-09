@@ -444,6 +444,8 @@ class BrowserSession:
             self._nav_count += 1
 
     def _on_native_dialog(self, dialog) -> None:
+        """A native alert/confirm/prompt is accepted: the agent's own action raised it, as a person who meant the
+        action would (Salesforce rarely uses them). Each is recorded in the trajectory (design §2, brief 21)."""
         self.native_dialogs.append({"type": dialog.type, "message": dialog.message})
         asyncio.ensure_future(dialog.accept())
 

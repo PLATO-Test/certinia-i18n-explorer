@@ -264,3 +264,47 @@ def test_the_browser_locale_follows_the_pass():
         languages = asyncio.run(scenario(site))
     assert languages == ["en-US", "de-DE", "zh-CN"]
     assert seen == ["en-US", "de-DE", "zh-CN"]  # the whole header: what the report calls the browser locale
+
+
+DIALOGS = """<!doctype html><html lang=en><title>Home | Salesforce</title><body><main><h1>Timesheet Entry</h1>
+<button onclick="document.getElementById('answer').textContent = String(confirm('Delete this timecard?'))">Delete</button>
+<button onclick="alert('Saved.'); document.getElementById('answer').textContent = 'after alert'">Save</button>
+<p id=answer>none</p></main></body></html>"""
+
+
+class DialogSite(Handler):
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if path == "/secur/frontdoor.jsp":
+            self.send_body("<!doctype html><script>location.replace('/lightning/page/home')</script>")
+        elif path == "/lightning/page/home":
+            self.send_body(DIALOGS)
+        else:
+            self.not_found()
+
+
+def test_a_native_dialog_is_accepted_and_recorded(salesforce_site, tmp_path):
+    """Decision (design §2): the agent's own click raised it, so a native confirm() or alert() is accepted, as a
+    person who meant the click would; each one is recorded in the trajectory with its type and message."""
+    salesforce_site(DialogSite)
+
+    async def scenario():
+        explorer = Explorer()
+        await explorer.call("start_run", {"arguments": "--role staff"})
+        results = []
+        for name in ("Delete", "Save"):
+            results.append(await explorer.call("click", {"target": {"role": "button", "name": name}}))
+            results.append(await explorer.call("read_page", {}))
+        await explorer.close()
+        return results
+
+    delete, after_delete, save, after_save = asyncio.run(scenario())
+    assert not delete.is_error and not save.is_error
+    assert 'text "true"' in text_of(after_delete)  # confirm() returned true: accepted
+    assert 'text "after alert"' in text_of(after_save)
+    (run_dir,) = (tmp_path / "i18n-explorer-runs").iterdir()
+    events = [json.loads(line) for line in (run_dir / "trajectory.jsonl").read_text(encoding="utf-8").splitlines()]
+    clicks = [e for e in events if e["tool"] == "click"]
+    assert [c.get("native_dialogs") for c in clicks] == [[{"type": "confirm", "message": "Delete this timecard?"}],
+                                                        [{"type": "alert", "message": "Saved."}]]
+    assert "native_dialogs" not in events[-1]  # recorded once, with the call that raised it

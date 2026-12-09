@@ -4,6 +4,40 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.12.0] - 2026-12-09
+
+The test suite after review 20 (brief 21), and the fixes it led to.
+
+### Fixed
+
+- **Tokens in findings.json, report.md and checkpoints/*.txt.** Redaction ran on tool results and on the trajectory
+  only. Login URLs and known secrets are now redacted in every output file; a test sweeps every file of a whole
+  two-pass run for the sf access token, the Reject's headers, the Aura token and the frontdoor token.
+- A native `prompt()` is answered with its default text (Playwright's `accept()` sent an empty string).
+
+### Changed
+
+- **Native dialogs reach the agent.** An `alert`, `confirm`, `prompt` or `beforeunload` an action raises is still
+  accepted, and the action's result now names it: `native confirm: "…" (accepted)`. A `beforeunload` ("leave this
+  page?") is marked as Chrome's own text, not the application's, so it is not reported as a translation problem.
+  Each one stays recorded in `trajectory.jsonl` (`native_dialogs`).
+- **The base-URL mode for a public site is removed.** A run needs `--usecase` or `--role`; a URL argument is
+  refused. Gone: the origin lock with its www twin, `open_base`, the public-site settle, their texts and tests.
+- **Findings schema 3.1.1 (patch, descriptions only).** `typed_origin` is the org's My Domain and
+  `effective_origin` its Lightning app. The report's Site row reads "(opened from <My Domain>)".
+
+### Tests
+
+- New: the budget's wind-down through `Session.call` (wrap-up, refusal after a limit, the findings' grace, calls
+  after finish, time and screenshot limits, a tool that raises); a Reject the API accepts that does not take
+  effect; native dialogs; a static check that every `msg()` key exists and formats with its arguments, every
+  message is used, and the prompt and tool texts name only real tools, fields, categories and options.
+- `tests/conftest.py`, `helpers.py` and `sfdoubles.py` replace five copies of the local server and the imports
+  between test modules. The report tests run on a Salesforce-run fixture; the two scenario tests are split into
+  named tests over one shared run.
+- A `browser` marker: `uv run pytest -m "not browser"` runs without Chromium in seconds. The DOM tests launch
+  the server's Chromium build and fail, not skip, without it. The adjust tests no longer wait out 30 s caps.
+
 ## [0.11.0] - 2026-12-09
 
 ### Added

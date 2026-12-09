@@ -289,3 +289,12 @@ def run(coro):
 def result_text(result):
     """The text of a Session.call result (a dict; Explorer.call returns a CallToolResult: helpers.text_of)."""
     return "\n".join(b["text"] for b in result["content"] if b["type"] == "text")
+
+
+def call_ok(session, tool, args):
+    """Session.call that must succeed: Session.call turns any exception into an error result, and a refusal
+    is not an error, so a step whose result nobody reads would hide either. Returns the result's text."""
+    result = run(session.call(tool, args))
+    text = result_text(result)
+    assert not result.get("is_error") and not text.startswith(("refused", "invalid")), (tool, text)
+    return text

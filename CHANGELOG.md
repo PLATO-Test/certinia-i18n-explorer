@@ -29,9 +29,11 @@ The test suite after review 20 (brief 21), and the fixes it led to.
 ### Tests
 
 - New: the budget's wind-down through `Session.call` (wrap-up, refusal after a limit, the findings' grace, calls
-  after finish, time and screenshot limits, a tool that raises); a Reject the API accepts that does not take
+  after finish, time and screenshot limits, a tool that raises); `select`, `page_info`, a truncated `read_page` and a
+  clipped full-page screenshot in a run; a Reject the API accepts that does not take
   effect; native dialogs; a static check that every `msg()` key exists and formats with its arguments, every
   message is used, and the prompt and tool texts name only real tools, fields, categories and options.
+  Session tests check every step's result (`call_ok`): a step that failed or was refused no longer passes unseen.
 - `tests/conftest.py`, `helpers.py` and `sfdoubles.py` replace five copies of the local server and the imports
   between test modules. The report tests run on a Salesforce-run fixture; the two scenario tests are split into
   named tests over one shared run.

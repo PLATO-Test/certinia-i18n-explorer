@@ -381,3 +381,52 @@ def test_a_native_dialog_is_accepted_recorded_and_shown_to_the_agent(salesforce_
                         ("click", [{"type": "alert", "message": "Saved."}]),
                         ("click", [{"type": "prompt", "message": "Reason?"}]),
                         ("navigate", [{"type": "beforeunload", "message": ""}])]
+
+
+TALL = """<!doctype html><html lang=en><title>Home | Salesforce</title><body><main><h1>Timesheet Entry</h1>
+<label>Status <select onchange="document.getElementById('picked').textContent = this.value">
+<option value=open>Open</option><option value=closed>Closed</option></select></label>
+<p id=picked>open</p><button>Today</button>
+<div style="height:9000px">__ROWS__</div></main></body></html>""".replace(
+    "__ROWS__", "".join(f"<p>Row {i} of a long timesheet with enough text to fill the page</p>" for i in range(400)))
+
+
+class TallSite(Handler):
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if path == "/secur/frontdoor.jsp":
+            self.send_body("<!doctype html><script>location.replace('/lightning/page/home')</script>")
+        elif path == "/lightning/page/home":
+            self.send_body(TALL)
+        else:
+            self.not_found()
+
+
+@pytest.mark.browser
+def test_select_page_info_a_truncated_read_and_a_clipped_full_page_screenshot(salesforce_site, tmp_path):
+    salesforce_site(TallSite)
+
+    async def scenario():
+        explorer = Explorer()
+        await explorer.call("start_run", {"arguments": "--role staff"})
+        r = {"select": await explorer.call("select", {"target": {"role": "combobox", "name": "Status"}, "value": "Closed"}),
+             "read": await explorer.call("read_page", {}),
+             "info": await explorer.call("page_info", {}),
+             "shot": await explorer.call("screenshot", {"full_page": True})}
+        await explorer.close()
+        return r
+
+    r = asyncio.run(scenario())
+    assert not any(result.is_error for result in r.values()), {k: text_of(v) for k, v in r.items()}
+    assert 'selected "Closed"' in text_of(r["select"])
+    read = text_of(r["read"])
+    assert 'text "closed"' in read  # the page saw the change
+    assert "[truncated at 16000 of " in read and "Row 399" not in read
+    assert "html lang: en" in text_of(r["info"]) and "/lightning/page/home" in text_of(r["info"])
+    assert "screenshot 1/20 saved" in text_of(r["shot"])
+    (run_dir,) = (tmp_path / "i18n-explorer-runs").iterdir()
+    shot = next(json.loads(line) for line in (run_dir / "trajectory.jsonl").read_text(encoding="utf-8").splitlines()
+                if '"tool": "screenshot"' in line)
+    assert (shot["full_page"], shot["clipped"]) == (True, True)
+    png = (run_dir / shot["screenshot"]).read_bytes()
+    assert int.from_bytes(png[20:24], "big") == 7900  # the PNG's height: the model's limit, not the page's

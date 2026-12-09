@@ -16,7 +16,7 @@ from certinia_i18n_explorer.passes import PassError, PassRecord, browser_locale,
 from certinia_i18n_explorer.server import Explorer
 from certinia_i18n_explorer.sf_lang import Pair
 from sfdoubles import (FAKE_TOKEN, FRONTDOOR_SECRET, FRONTDOOR_URL, MANAGER_ID, OTHER_ID, ROLE, WORKITEM, Adjuster,
-                       FakeBrowser, FakePage, PsaOrg, make_session, passes, result_text, run, timecard)
+                       FakeBrowser, FakePage, PsaOrg, call_ok, make_session, passes, result_text, run, timecard)
 
 
 # --- the language check -------------------------------------------------------------------
@@ -539,15 +539,15 @@ def test_a_finding_in_pass_two_does_not_get_pass_one_evidence(tmp_path):
     org = PsaOrg()
     session = make_session(tmp_path, org)
     run(session.start("x"))
-    run(session.call("checkpoint", {"name": "home"}))  # a pass 1 screenshot of this very page
-    run(session.call("next_pass", {}))
+    call_ok(session, "checkpoint", {"name": "home"})  # a pass 1 screenshot of this very page
+    call_ok(session, "next_pass", {})
     finding = {"category": "missing_translation", "severity": "low", "locale": "target", "target_url": session.browser.page.url,
                "en_url": None, "element": None, "target_text": "Save", "en_text": None, "suggested_fix": None,
                "description": "d"}
-    run(session.call("report_finding", finding))
+    call_ok(session, "report_finding", finding)
     assert not any("-p1-" in e for e in session.store.findings[0]["evidence"])
-    run(session.call("checkpoint", {"name": "home"}))
-    run(session.call("report_finding", dict(finding, target_text="Cancel")))
+    call_ok(session, "checkpoint", {"name": "home"})
+    call_ok(session, "report_finding", dict(finding, target_text="Cancel"))
     assert "checkpoint-p2-home.png" in " ".join(session.store.findings[1]["evidence"])
 
 
@@ -556,10 +556,10 @@ def test_an_english_finding_in_pass_two_names_its_pass_one_checkpoint(tmp_path):
     pass 1 (submit-dialog), and report_finding refused the name."""
     session = make_session(tmp_path, PsaOrg())
     run(session.start("--role staff --lang fr:fr_CA"))
-    run(session.call("checkpoint", {"name": "home"}))
-    run(session.call("checkpoint", {"name": "submit-dialog"}))
-    run(session.call("next_pass", {}))
-    run(session.call("checkpoint", {"name": "home"}))
+    call_ok(session, "checkpoint", {"name": "home"})
+    call_ok(session, "checkpoint", {"name": "submit-dialog"})
+    call_ok(session, "next_pass", {})
+    call_ok(session, "checkpoint", {"name": "home"})
     url = session.browser.page.url
     english = {"category": "plural", "severity": "low", "locale": "en", "target_url": None, "en_url": url,
                "element": None, "target_text": None, "en_text": "1 Saved timecards", "suggested_fix": None,
@@ -571,7 +571,7 @@ def test_an_english_finding_in_pass_two_names_its_pass_one_checkpoint(tmp_path):
     refused = result_text(run(session.call("report_finding", french)))  # a French finding: its own pass only
     assert "'submit-dialog' is not a checkpoint of this pass (checkpoints: home)" in refused, refused
     assert "recorded (finding 4)" in result_text(run(session.call("report_finding", dict(french, checkpoint="home"))))
-    run(session.call("finish", {"summary": "done"}))
+    call_ok(session, "finish", {"summary": "done"})
 
     findings = json.loads((tmp_path / "run" / "findings.json").read_text("utf-8"))["findings"]
     assert [(f["pass"], f["checkpoint"], f["checkpoint_pass"]) for f in findings] == [
@@ -587,8 +587,8 @@ def test_an_english_finding_in_pass_two_names_its_pass_one_checkpoint(tmp_path):
 def test_in_pass_two_an_english_finding_cannot_name_a_checkpoint_of_pass_two_only(tmp_path):
     session = make_session(tmp_path, PsaOrg())
     run(session.start("--role staff --lang fr:fr_CA"))
-    run(session.call("next_pass", {}))
-    run(session.call("checkpoint", {"name": "only-in-two"}))
+    call_ok(session, "next_pass", {})
+    call_ok(session, "checkpoint", {"name": "only-in-two"})
     finding = {"category": "plural", "severity": "low", "locale": "en", "target_url": None,
                "en_url": session.browser.page.url, "element": None, "target_text": None, "en_text": "x",
                "suggested_fix": None, "description": "d", "checkpoint": "only-in-two"}
@@ -604,7 +604,7 @@ def test_record_agent_restores_the_language_whatever_it_can_read(tmp_path, argum
     org = PsaOrg(language="de", locale="de_DE")
     session = make_session(tmp_path, org)
     run(session.start("x"))
-    run(session.call("next_pass", {}))
+    call_ok(session, "next_pass", {})
     assert org.pair == Pair("fr", "fr_CA")
     explorer = Explorer()
     explorer.session = session
@@ -626,7 +626,7 @@ def test_a_run_cleans_every_status_and_says_so(tmp_path):
     second = result_text(run(session.call("next_pass", {})))
     assert "1 Approved adjusted to Canceled" in second and session.browser.adjusted_in == "en_US:en_CA"
     assert org.pair == Pair("fr", "fr_CA")
-    run(session.call("finish", {"summary": "s"}))
+    call_ok(session, "finish", {"summary": "s"})
     document = json.loads((tmp_path / "run" / "findings.json").read_text("utf-8"))
     first = document["run"]["passes"][0]
     assert (first["deleted_timecards"], first["rejected_timecards"], first["adjusted_timecards"],

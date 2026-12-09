@@ -131,6 +131,7 @@ def drive(session, ids):
     return asyncio.run(scenario())
 
 
+@pytest.mark.browser
 def test_each_approved_row_is_adjusted_through_its_menu_and_the_page_is_reloaded(browser_session):
     adjusted, error = drive(browser_session, [T1, T2])
     assert error is None and adjusted == [T1, T2]
@@ -142,6 +143,7 @@ def test_each_approved_row_is_adjusted_through_its_menu_and_the_page_is_reloaded
     assert reasons == ["i18n explorer cleanup"] * 2  # the reason was typed
 
 
+@pytest.mark.browser
 def test_a_foreign_timecard_is_aborted_by_the_guard_and_never_reaches_the_server(browser_session, monkeypatch):
     """The page also holds T2, which the scan did not find. The guard aborts its POST, so the click's wait for
     the response runs to NAV_TIMEOUT_MS (shortened here); every POST that named the method is kept, redacted."""
@@ -156,17 +158,20 @@ def test_a_foreign_timecard_is_aborted_by_the_guard_and_never_reaches_the_server
     assert all("SECRET-TOKEN" not in json.dumps(k) for k in kept)
 
 
+@pytest.mark.browser
 def test_the_number_of_approved_rows_must_equal_the_scan(browser_session):
     adjusted, error = drive(browser_session, [T1])
     assert adjusted is None and "2 Approved rows" in error and State.posts == []
 
 
+@pytest.mark.browser
 def test_a_response_that_is_not_success_stops(browser_session):
     State.answer = '{"actions":[{"id":"1;a","state":"ERROR","error":[{"message":"boom"}]}]}'
     adjusted, error = drive(browser_session, [T1, T2])
     assert adjusted is None and "not SUCCESS" in error
 
 
+@pytest.mark.browser
 def test_an_unsaved_row_left_after_the_reload_is_an_error(browser_session):
     State.leave_unsaved = True
     State.approved = [T1]

@@ -170,6 +170,7 @@ class Site(Handler):
             self.not_found()
 
 
+@pytest.mark.browser
 def test_a_salesforce_run_settles_collects_toasts_refuses_setup_and_hides_the_frontdoor_url(
         salesforce_site, tmp_path):
     site = salesforce_site(Site, otp=SECRET)
@@ -240,6 +241,7 @@ def test_a_salesforce_run_settles_collects_toasts_refuses_setup_and_hides_the_fr
             assert SECRET not in content and "frontdoor.jsp?otp" not in content, file.name
 
 
+@pytest.mark.browser
 def test_the_browser_locale_follows_the_pass():
     """navigator.language and the Accept-Language header: en-US first, then the target; no fixed fr-CA."""
     seen: list[str] = []
@@ -292,6 +294,7 @@ class DialogSite(Handler):
             self.not_found()
 
 
+@pytest.mark.browser
 def test_a_native_dialog_is_accepted_recorded_and_shown_to_the_agent(salesforce_site, tmp_path):
     """Decision (design §2): the agent's own action raised it, so a native dialog is accepted, as a person who
     meant the action would. Its type and text are recorded in the trajectory and shown in the action's result;

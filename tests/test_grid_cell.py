@@ -22,6 +22,8 @@ import pytest
 from certinia_i18n_explorer.server import Explorer
 from helpers import Handler, text_of
 
+pytestmark = pytest.mark.browser
+
 GRID = r"""<!doctype html><html lang=en><title>Home | Salesforce</title>
 <style>.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 [role=row]{display:flex}[role=gridcell],[role=columnheader]{width:90px;min-height:20px}</style>

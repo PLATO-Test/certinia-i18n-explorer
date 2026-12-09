@@ -26,4 +26,5 @@ packages = ["server/certinia_i18n_explorer"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["tests"]  # helpers.py and sfdoubles.py, in any import mode
-addopts = "-ra"
+addopts = "-ra --strict-markers"
+markers = ["browser: runs Chromium on a local imitation page (deselect with -m \"not browser\")"]

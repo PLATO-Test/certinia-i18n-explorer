@@ -14,6 +14,8 @@ from playwright.async_api import async_playwright
 
 from certinia_i18n_explorer.page_js import PAGE_STATE_JS, READ_PAGE_JS
 
+pytestmark = pytest.mark.browser
+
 
 async def launch(p):
     """The server's Chromium build (browser.BrowserSession.start), not Playwright's default headless shell."""

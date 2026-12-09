@@ -64,7 +64,8 @@ Claude Code plugin: an agent explores Certinia PSA in Salesforce (an English pas
 
 ## Environment
 
-- Windows; Claude Code runs natively. Python 3.14 via uv (0.9.0 or later). Commands: `uv sync`, `uv run pytest`, `claude plugin validate .`.
+- Windows; Claude Code runs natively. Python 3.14 via uv (0.9.0 or later). Commands: `uv sync`, `uv run pytest` (`-m "not browser"`: without the Chromium tests,
+  seconds instead of minutes), `claude plugin validate .`.
 - Claude Code uses a subscription login; there is no API key, and nothing may require one.
 - No test calls the model. The browser tests use local imitation pages; whole runs are checked live on the
   sandbox (`../project/design.md` §1).

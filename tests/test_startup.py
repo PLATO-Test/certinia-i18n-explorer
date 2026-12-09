@@ -9,6 +9,7 @@ import time
 
 from helpers import load_sync_venv
 from certinia_i18n_explorer import startup
+from certinia_i18n_explorer.server import Explorer
 
 SESSION = "0b6f4c1e-7d2a-4c55-9e1a-2f3b4c5d6e7f"
 
@@ -135,7 +136,7 @@ def test_server_marks_its_start_and_its_first_tool_list(tmp_path):
         assert not (ready_dir / f"{SESSION}.ready").exists()
         proc.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
         tools = request(2, "tools/list", {})
-        assert len(tools["result"]["tools"]) == 15
+        assert [t["name"] for t in tools["result"]["tools"]] == [t.name for t in Explorer().tools()]
         assert (ready_dir / f"{SESSION}.ready").is_file()
     finally:
         proc.stdin.close()

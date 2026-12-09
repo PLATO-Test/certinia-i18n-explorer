@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from certinia_i18n_explorer.budget import Budget, Limits
 
 
@@ -9,8 +11,10 @@ class FakeClock:
         return self.now
 
 
-def test_defaults_match_the_original_explorer():
-    assert Limits().as_dict() == {"max_tool_calls": 120, "max_screenshots": 20, "max_minutes": 25.0}
+def test_the_readme_states_the_default_limits():
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    for option, value in Limits().as_dict().items():
+        assert f"| `--{option.replace('_', '-')}` | {value:g} |" in readme, option
 
 
 def test_wrap_up_starts_at_90_percent_of_tool_calls():

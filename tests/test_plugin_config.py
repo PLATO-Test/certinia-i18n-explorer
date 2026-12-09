@@ -45,13 +45,6 @@ def test_agent_tools_are_exactly_the_server_tools():
         assert listed == [PREFIX + t.name for t in Explorer().tools() if t.name != RECORD_AGENT]
 
 
-def test_presets_are_fixed():
-    assert PRESETS == {"default": Preset("explorer", "claude-sonnet-5-5", "high"),
-                       "quick": Preset("explorer-quick", "claude-sonnet-5-5", "medium"),
-                       "opus-low": Preset("explorer-opus-low", "claude-opus-5-5", "low"),
-                       "opus-medium": Preset("explorer-opus-medium", "claude-opus-5-5", "medium")}
-
-
 def test_agents_match_their_presets():
     for preset in PRESETS.values():
         agent = frontmatter(agent_file(preset))

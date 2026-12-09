@@ -126,6 +126,16 @@ def test_a_reject_that_is_not_accepted_deletes_nothing_more_and_hides_the_header
     assert [t["Id"] for t in org.timecards] == [A2]
 
 
+@pytest.mark.parametrize("effect", ["none", "flag", "gone"])
+def test_a_reject_that_is_accepted_but_does_not_take_effect_deletes_nothing_more(effect):
+    """The API answered success, but the re-read does not show the header Rejected and out of approval: a
+    timecard still in approval is never deleted."""
+    org = PsaOrg([timecard(A1), timecard(A2, "Submitted")], reject_effect=effect)
+    with pytest.raises(PassError, match=f"timecard {A2} is not Rejected after the approver's Reject; it is not deleted"):
+        passes(org).begin()
+    assert org.rejects == [WORKITEM] and org.deleted == [A1]
+
+
 def test_unknown_status_stops_before_any_write():
     org = PsaOrg([timecard(A1), timecard(A2, "Draft")])
     with pytest.raises(PassError, match=rf"{A2} \(Draft\).*nothing was written"):

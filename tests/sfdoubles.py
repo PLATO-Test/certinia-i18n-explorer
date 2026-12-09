@@ -91,7 +91,7 @@ class PsaOrg(FakeOrg):
 
     def __init__(self, timecards=(), contacts=1, fail_delete=None, manager=MANAGER.username, manager_alias_user=None,
                  workitem_status="Pending", workitem_actor=MANAGER_ID, workitems=None, reject_ok=True,
-                 manager_logged_in=True, **kw):
+                 manager_logged_in=True, reject_effect="rejected", **kw):
         super().__init__(**kw)
         self.timecards = list(timecards)
         self.contacts = contacts
@@ -100,6 +100,9 @@ class PsaOrg(FakeOrg):
         self.manager_alias_user = manager_alias_user or MANAGER.username
         self.workitem_status, self.workitem_actor, self.workitems = workitem_status, workitem_actor, workitems
         self.reject_ok = reject_ok
+        # what a Reject the API answers with success does to the header: "rejected" (Rejected, not Submitted),
+        # "none" (still Submitted), "flag" (Rejected with Submitted still true), "gone" (no header any more)
+        self.reject_effect = reject_effect
         self.manager_logged_in = manager_logged_in
         self.deleted, self.rejects, self.log = [], [], []
 
@@ -124,7 +127,10 @@ class PsaOrg(FakeOrg):
             if not self.reject_ok:
                 return 0, {"result": {"statusCode": 400, "headers": {"x": "secret"}, "body": [{"success": False}]}}
             target = next(t for t in self.timecards if t.get("_workitem", WORKITEM) == request["contextId"])
-            target["pse__Status__c"], target["pse__Submitted__c"] = "Rejected", False
+            if self.reject_effect == "gone":
+                self.timecards.remove(target)
+            elif self.reject_effect != "none":
+                target["pse__Status__c"], target["pse__Submitted__c"] = "Rejected", self.reject_effect == "flag"
             return 0, {"result": {"statusCode": 200, "headers": {"x": "secret"},
                                   "body": [{"success": True, "instanceStatus": "Rejected"}]}}
         raise AssertionError(f"unexpected manager call {args}")

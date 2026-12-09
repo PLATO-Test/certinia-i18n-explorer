@@ -1,16 +1,20 @@
 """The plugin's files and the server agree with each other."""
 
+import ast
 import importlib.util
 import json
 import re
+import string
 import subprocess
 import tomllib
 from importlib.metadata import version
 from pathlib import Path
 
 from helpers import load_sync_venv
-from certinia_i18n_explorer.options import PRESETS, Preset
+from certinia_i18n_explorer.findings import load_schema
+from certinia_i18n_explorer.options import FLAGS, PRESETS, Preset
 from certinia_i18n_explorer.server import RECORD_AGENT, RECORD_SCHEMA, Explorer
+from certinia_i18n_explorer.texts import load_texts
 
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "mcp__plugin_certinia-i18n-explorer_explorer__"
@@ -194,3 +198,113 @@ def test_session_start_hook_retries_after_a_failed_step(monkeypatch, tmp_path):
     assert not (tmp_path / "data" / "venv" / sync_venv.STAMP).exists()
     # the browser's install command is the Playwright CLI of the locked version
     assert sync_venv.install_browser("root")[-4:] == ["playwright", "install", "--no-shell", "chromium"]
+
+
+# -- the texts the agent reads: every msg() key exists and formats with the arguments it is given ----------
+SERVER = ROOT / "server" / "certinia_i18n_explorer"
+
+
+def _constants(node: ast.AST) -> list[str] | None:
+    """The string constants an expression can be: a constant, or a (nested) conditional of constants."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return [node.value]
+    if isinstance(node, ast.IfExp):
+        body, orelse = _constants(node.body), _constants(node.orelse)
+        return body + orelse if body is not None and orelse is not None else None
+    return None
+
+
+def _keywords(call: ast.Call, module: ast.Module, func: ast.FunctionDef) -> set[str] | None:
+    """The keyword names a call passes; `**self.helper(...)` is resolved through the dict the helper returns.
+    None if a `**` cannot be resolved."""
+    names: set[str] = set()
+    for kw in call.keywords:
+        if kw.arg is not None:
+            names.add(kw.arg)
+        elif (isinstance(kw.value, ast.Call) and isinstance(kw.value.func, ast.Attribute)
+              and (helper := _function(module, kw.value.func.attr)) is not None):
+            returned = [n.value for n in ast.walk(helper) if isinstance(n, ast.Return) and isinstance(n.value, ast.Dict)]
+            if len(returned) != 1:
+                return None
+            names |= {k.value for k in returned[0].keys}
+        elif isinstance(kw.value, ast.Name) and func.args.kwarg and kw.value.id == func.args.kwarg.arg:
+            continue  # the caller's own keywords: added by _msg_uses for each caller
+        else:
+            return None
+    return names
+
+
+def _function(module: ast.Module, name: str) -> ast.FunctionDef | None:
+    return next((n for n in ast.walk(module) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                 and n.name == name), None)
+
+
+def _msg_uses() -> list[tuple[str, str, set[str]]]:
+    """(where, key, keyword names) for every `<texts>.msg(...)` call in the server. A key held in a variable is
+    resolved through its assignments in the function, or through the calls of the function that pass it."""
+    uses, unresolved = [], []
+    for path in sorted(SERVER.glob("*.py")):
+        module = ast.parse(path.read_text(encoding="utf-8"))
+        for func in [n for n in ast.walk(module) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]:
+            for call in [n for n in ast.walk(func) if isinstance(n, ast.Call)]:
+                if not (isinstance(call.func, ast.Attribute) and call.func.attr == "msg" and call.args):
+                    continue
+                where = f"{path.name}:{call.lineno}"
+                keywords = _keywords(call, module, func)
+                first = call.args[0]
+                keys = _constants(first)
+                if keys is not None and keywords is not None:
+                    uses += [(where, key, keywords) for key in keys]
+                    continue
+                if isinstance(first, ast.Name) and keywords is not None:
+                    assigned = [_constants(n.value) for n in ast.walk(func) if isinstance(n, ast.Assign)
+                                and any(isinstance(t, ast.Name) and t.id == first.id for t in n.targets)]
+                    if assigned and all(a is not None for a in assigned):
+                        uses += [(where, key, keywords) for a in assigned for key in a]
+                        continue
+                    params = [a.arg for a in func.args.args]
+                    if first.id in params:  # a template passed in by the callers: self.<func>("key", ..., kw=...)
+                        position = params.index(first.id) - 1  # after self
+                        callers = [c for c in ast.walk(module) if isinstance(c, ast.Call)
+                                   and isinstance(c.func, ast.Attribute) and c.func.attr == func.name]
+                        found = [(_constants(c.args[position]), {k.arg for k in c.keywords if k.arg}) for c in callers
+                                 if len(c.args) > position]
+                        if found and all(keys is not None for keys, _ in found):
+                            uses += [(where, key, keywords | extra) for keys, extra in found for key in keys]
+                            continue
+                unresolved.append(where)
+    assert not unresolved, f"msg() calls this test cannot resolve: {unresolved}"
+    return uses
+
+
+def test_every_message_the_server_uses_exists_and_formats():
+    messages = load_texts().messages
+    uses = _msg_uses()
+    assert len(uses) > 50  # the scan found the calls
+    for where, key, keywords in uses:
+        assert key in messages, f"{where}: no message {key!r} in texts/tools.yaml"
+        fields = {name.split(".")[0].split("[")[0] for _, name, _, _ in string.Formatter().parse(messages[key]) if name}
+        assert fields <= keywords, f"{where}: {key!r} needs {sorted(fields - keywords)}, the call gives {sorted(keywords)}"
+
+
+def test_every_message_in_the_texts_is_used():
+    used = {key for _, key, _ in _msg_uses()}
+    looked_up = set()  # read as texts.messages["..."] rather than through msg()
+    for path in SERVER.glob("*.py"):
+        looked_up |= set(re.findall(r'messages\["([a-z_]+)"\]', path.read_text(encoding="utf-8")))
+        looked_up |= set(re.findall(r'\bm\["([a-z_]+)"\]', path.read_text(encoding="utf-8")))
+    assert set(load_texts().messages) - used - looked_up == set()
+
+
+def test_the_agent_prompt_and_the_tool_texts_name_only_what_the_server_has():
+    """A tool, a finding field or category, or an option the agent reads about must exist (a leftover --charter
+    or a removed tool would send the agent after something that is gone)."""
+    schema = load_schema()["$defs"]["finding"]
+    known = ({t.name for t in Explorer().tools()} | set(schema["properties"])
+             | set(schema["properties"]["category"]["enum"]))
+    prompt = body(agent_file(PRESETS["default"]))
+    names = set(re.findall(r"\b[a-z]+(?:_[a-z]+)+\b", prompt))
+    assert names - known == set(), "agents/explorer.md names what the server does not have"
+    tools_yaml = (SERVER / "texts" / "tools.yaml").read_text(encoding="utf-8")
+    for text in (prompt, tools_yaml):
+        assert set(re.findall(r"(?<![\w-])--[a-z][a-z-]*", text)) <= set(FLAGS)

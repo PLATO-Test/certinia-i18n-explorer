@@ -3,14 +3,21 @@ and a clipped SLDS checkbox can be clicked.
 
 Before 0.4.0 it stopped at a shadow host and showed the whole component (the Timesheet Entry
 grid, the "Create from Global Projects" dialog) as one line of text, with no roles to address.
-Runs a local Chromium on an inline page; skipped when Playwright's Chromium is not installed.
+Runs a local Chromium on an inline page: the build the server launches (`channel="chromium"`, the one the
+SessionStart hook installs). A missing build fails the tests; it does not skip them.
 """
 
 import asyncio
 
 import pytest
+from playwright.async_api import async_playwright
 
 from certinia_i18n_explorer.page_js import PAGE_STATE_JS, READ_PAGE_JS
+
+
+async def launch(p):
+    """The server's Chromium build (browser.BrowserSession.start), not Playwright's default headless shell."""
+    return await p.chromium.launch(channel="chromium")
 
 PAGE = """<!DOCTYPE html><html lang="en"><body>
 <main>
@@ -57,14 +64,10 @@ customElements.define("c-timesheet", Timesheet);
 
 
 def read_page_of(html: str, script: str = READ_PAGE_JS):
-    playwright = pytest.importorskip("playwright.async_api")
 
     async def run() -> str:
-        async with playwright.async_playwright() as p:
-            try:
-                browser = await p.chromium.launch()
-            except Exception as exc:  # the browser build is not installed here
-                pytest.skip(f"Chromium is not available: {exc}")
+        async with async_playwright() as p:
+            browser = await launch(p)
             try:
                 page = await browser.new_page()
                 await page.set_content(html)
@@ -98,15 +101,11 @@ SLDS_CHECKBOX = """<!DOCTYPE html><html><body>
 
 
 def test_a_clipped_slds_checkbox_is_clicked_through_the_dom():
-    playwright = pytest.importorskip("playwright.async_api")
     from certinia_i18n_explorer.browser import click_control
 
     async def run() -> bool:
-        async with playwright.async_playwright() as p:
-            try:
-                browser = await p.chromium.launch()
-            except Exception as exc:
-                pytest.skip(f"Chromium is not available: {exc}")
+        async with async_playwright() as p:
+            browser = await launch(p)
             try:
                 page = await browser.new_page()
                 await page.set_content(SLDS_CHECKBOX)
@@ -134,17 +133,13 @@ NAMED = """<!DOCTYPE html><html><body>
 
 
 def test_a_name_that_is_part_of_the_accessible_name_still_locates():
-    playwright = pytest.importorskip("playwright.async_api")
     from certinia_i18n_explorer.browser import BrowserSession, Target
     from certinia_i18n_explorer.browser import ToolError
     from certinia_i18n_explorer.texts import load_texts
 
     async def run() -> list[str]:
-        async with playwright.async_playwright() as p:
-            try:
-                browser = await p.chromium.launch()
-            except Exception as exc:
-                pytest.skip(f"Chromium is not available: {exc}")
+        async with async_playwright() as p:
+            browser = await launch(p)
             try:
                 session = BrowserSession(base_url="https://site.example", messages=load_texts())
                 session.page = await browser.new_page()

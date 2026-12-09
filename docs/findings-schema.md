@@ -2,14 +2,15 @@
 
 `findings.json` in every run folder follows the JSON Schema
 [`server/certinia_i18n_explorer/schema/findings.schema.json`](../server/certinia_i18n_explorer/schema/findings.schema.json)
-(draft 2020-12, `$id` `urn:i18n-explorer:findings:3.0.0`).
+(draft 2020-12, `$id` `urn:i18n-explorer:findings:3.1.0`).
 
-**Current version: 3.0.0.** The version is in `run.schema_version`. It follows semantic
+**Current version: 3.1.0.** The version is in `run.schema_version`. It follows semantic
 versioning: a new optional field is a minor version; a removed, renamed or retyped field,
 or a new required one, is a major version. Changes are listed in the [changelog](../CHANGELOG.md).
 
 | Version | Plugin | Change |
 |---|---|---|
+| 3.1.0 | 0.11.0 | New optional `run.passes[].browser_locale`: the browser context's locale in that pass (`en-US`, `fr-CA`); its `Accept-Language` header carries the same value. |
 | 3.0.0 | 0.10.0 | Findings for any target language. Renamed: `fr_url` → `target_url`, `fr_text` → `target_text`; `locale` value `fr` → `target` (`en` unchanged). New optional `run.target` (`language`, `locale`, `name`) records which language "target" is. The `en_*` fields stay the baseline. To read a 2.x file: `fr_*` are `target_*` and `locale` `fr` is `target`. |
 | 2.2.0 | 0.8.0 | The cleanup before a pass handles every status: new optional `passes[]` fields `rejected_timecards`, `adjusted_timecards`, `canceled_timecards`. `deleted_timecards` now lists every timecard deleted (Saved, Rejected, and the Submitted ones after their Reject), not only the Saved ones. Existing fields are unchanged. |
 | 2.1.0 | 0.7.0 | New optional finding field `checkpoint_pass` (set by the server). `checkpoint` of a finding about the English version (`locale` `en`) is a checkpoint of pass 1, also when the finding is reported in pass 2. Existing fields are unchanged. |
@@ -32,7 +33,7 @@ or a new required one, is a major version. Changes are listed in the [changelog]
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schema_version` | `"3.0.0"` | Version of this schema. |
+| `schema_version` | `"3.1.0"` | Version of this schema. |
 | `run_id` | string | Also the run folder's name: `<YYYYMMDD-HHMMSS>-<host>[-<port>]`, local time. |
 | `plugin_version` | string | Version of the plugin that produced the run. |
 | `preset` | `default`, `quick`, `opus-low` or `opus-medium` | Since 1.1.0; `opus-low` and `opus-medium` since 1.4.0. The preset the run was started with: `default` (`/i18n-explore`), `quick` (`/i18n-explore-quick`), `opus-low` (`/i18n-explore-opus-low`) or `opus-medium` (`/i18n-explore-opus-medium`). |
@@ -53,7 +54,7 @@ or a new required one, is a major version. Changes are listed in the [changelog]
 | `target` | object | Since 3.0.0. A run with two passes: the target language, so a reader knows what `target` means in the findings: `language` (the User language key, `de`), `locale` (`de_DE`) and `name` (English name from `languages.yaml`: `German`; the key itself if the file has none). `report.md` takes the language name and the `DE` label of its fields from it. Absent in a run without passes; the report then says "the target language" and `TARGET`. |
 | `language_original` | string or null | Since 1.5.0. A run with two passes (`--lang`): the user's own language and locale before the run, `<LanguageLocaleKey>:<LocaleSidKey>`. |
 | `language_restored` | boolean or null | Since 1.5.0. True once they are back; false if restoring failed and the user must set them back by hand; null while the run is in progress. |
-| `passes` | object[] | Since 1.5.0. The passes started so far: `pass` (1, 2), `pass_lang` (`<LanguageLocaleKey>:<LocaleSidKey>`), `deleted_timecards` (Ids of every timecard deleted before the pass: the Saved and Rejected ones, and the Submitted ones after their Reject), since 2.2.0 `rejected_timecards` (the Submitted ones the approver rejected; also in `deleted_timecards`), `adjusted_timecards` (the Approved ones adjusted to Canceled) and `canceled_timecards` (the Canceled ones found and left), and `checkpoints` (names). |
+| `passes` | object[] | Since 1.5.0. The passes started so far: `pass` (1, 2), `pass_lang` (`<LanguageLocaleKey>:<LocaleSidKey>`), `deleted_timecards` (Ids of every timecard deleted before the pass: the Saved and Rejected ones, and the Submitted ones after their Reject), since 2.2.0 `rejected_timecards` (the Submitted ones the approver rejected; also in `deleted_timecards`), `adjusted_timecards` (the Approved ones adjusted to Canceled) and `canceled_timecards` (the Canceled ones found and left), and `checkpoints` (names), since 3.1.0 `browser_locale` (the browser's locale in the pass, e.g. `fr-CA`). |
 | `usecase` | object | Since 2.0.0 (1.6.0: `charter`). A run started with `--usecase`: `id` and `title` of the use case it followed (`usecases/<id>.md` in the working folder). Absent otherwise. |
 
 ### `run.observed`

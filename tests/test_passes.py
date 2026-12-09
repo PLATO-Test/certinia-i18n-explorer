@@ -572,10 +572,14 @@ def test_a_run_with_two_passes(tmp_path):
     f = document["findings"][0]
     assert (f["pass"], f["pass_lang"], f["checkpoint"]) == (2, "fr:fr_CA", "timecard-empty")
     assert document["run"]["language_original"] == "de:de_DE" and document["run"]["language_restored"] is True
+    assert [(p["pass"], p["browser_locale"]) for p in document["run"]["passes"]] == [(1, "en-US"), (2, "fr-CA")]
+    assert [(e["tool"], e["browser_locale"]) for e in events if e["tool"] in ("start_run", "next_pass")] \
+        == [("start_run", "en-US"), ("next_pass", "fr-CA"), ("next_pass", "fr-CA")]
     assert [(p["pass"], p["pass_lang"], p["checkpoints"]) for p in document["run"]["passes"]] == [
         (1, "en_US:en_CA", ["timecard-empty"]), (2, "fr:fr_CA", ["timecard-empty", "only-in-two"])]
     report = (tmp_path / "run" / "report.md").read_text("utf-8")
-    assert "| Pass 2 | `fr:fr_CA` · 2 checkpoints" in report and "restored" in report
+    assert "| Pass 1 | `en_US:en_CA` · browser locale `en-US` ·" in report
+    assert "| Pass 2 | `fr:fr_CA` · browser locale `fr-CA` · 2 checkpoints" in report and "restored" in report
     assert "- **Pass:** 2 (`fr:fr_CA`) · checkpoint `timecard-empty`" in report
 
 

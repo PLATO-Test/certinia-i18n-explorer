@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:i18n-explorer:findings:3.0.0",
+  "$id": "urn:i18n-explorer:findings:3.1.0",
   "title": "i18n-explorer findings",
   "description": "The findings.json file written by one i18n-explorer run: run metadata and the localization problems the agent reported.",
   "type": "object",
@@ -33,7 +33,7 @@
         "finish_summary"
       ],
       "properties": {
-        "schema_version": { "const": "3.0.0" },
+        "schema_version": { "const": "3.1.0" },
         "run_id": {
           "type": "string",
           "minLength": 1,
@@ -141,6 +141,7 @@
             "properties": {
               "pass": { "type": "integer", "minimum": 1 },
               "pass_lang": { "type": "string", "pattern": "^[A-Za-z_]+:[A-Za-z_]+$", "description": "<LanguageLocaleKey>:<LocaleSidKey> the pass ran in." },
+              "browser_locale": { "type": "string", "description": "Added in 3.1.0. The browser context's locale in the pass (BCP 47, e.g. en-US, fr-CA); the Accept-Language header carries the same value." },
               "deleted_timecards": { "type": "array", "items": { "type": "string" }, "description": "Ids of every timecard of the current week deleted before the pass: the Saved and Rejected ones, and the Submitted ones after their Reject (before 2.2.0: the Saved ones)." },
               "rejected_timecards": { "type": "array", "items": { "type": "string" }, "description": "Added in 2.2.0. Ids of the Submitted timecards the approver rejected before the pass (all of them also in deleted_timecards)." },
               "adjusted_timecards": { "type": "array", "items": { "type": "string" }, "description": "Added in 2.2.0. Ids of the Approved timecards adjusted to Canceled in Timesheet Entry before the pass." },

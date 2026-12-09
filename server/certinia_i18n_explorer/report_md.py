@@ -135,11 +135,15 @@ def _cleanup(p: dict[str, Any]) -> str:
     return ", ".join(parts)
 
 
+def _locale(p: dict[str, Any]) -> str:
+    return f" · browser locale {code(p['browser_locale'])}" if p.get("browser_locale") else ""
+
+
 def _passes(run: dict[str, Any]) -> list[tuple[str, str]]:
     """A run with two passes: the language of each, what was cleaned before it, and the restore."""
     if not run.get("passes"):
         return []
-    rows = [(f"Pass {p['pass']}", f"{code(p['pass_lang'])} · {_count(len(p['checkpoints']), 'checkpoint')} · "
+    rows = [(f"Pass {p['pass']}", f"{code(p['pass_lang'])}{_locale(p)} · {_count(len(p['checkpoints']), 'checkpoint')} · "
                                   f"{_cleanup(p)} before it")
             for p in run["passes"]]
     restored = run.get("language_restored")

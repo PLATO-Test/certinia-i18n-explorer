@@ -65,6 +65,7 @@ class PassRecord:
     adjusted: list[str] = field(default_factory=list)  # Approved ones adjusted to Canceled
     canceled: list[str] = field(default_factory=list)  # Canceled ones found and left alone
     checkpoints: dict[str, Checkpoint] = field(default_factory=dict)
+    browser_locale: str | None = None  # the browser's locale (= its Accept-Language) in this pass; set by the session
 
     def done(self) -> str:
         parts = [f"{name} {', '.join(ids)}" for name, ids in
@@ -74,7 +75,8 @@ class PassRecord:
     def as_dict(self) -> dict:
         return {"pass": self.number, "pass_lang": str(self.pair), "deleted_timecards": list(self.deleted),
                 "rejected_timecards": list(self.rejected), "adjusted_timecards": list(self.adjusted),
-                "canceled_timecards": list(self.canceled), "checkpoints": list(self.checkpoints)}
+                "canceled_timecards": list(self.canceled), "checkpoints": list(self.checkpoints),
+                **({"browser_locale": self.browser_locale} if self.browser_locale else {})}
 
 
 def browser_locale(pair: Pair, baseline: Pair | None = None) -> str:

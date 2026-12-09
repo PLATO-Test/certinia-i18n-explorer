@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.11.0] - 2026-12-09
+
+### Added
+
+- **Findings schema 3.1.0 (minor).** The browser locale of each pass is recorded: `browser_locale` in the
+  `start_run` and `next_pass` events of `trajectory.jsonl` (`start_run` also in a run without passes), in
+  `run.passes[]` of `findings.json`, and in the pass row of `report.md` ("browser locale `fr-CA`").
+  Why: brief 18's live runs could not confirm that the locale follows the pass; "fr-CA" appeared nowhere.
+  The Accept-Language header carries the same value (checked in Chromium, `test_lightning_dom.py`).
+
 ## [0.10.0] - 2026-12-09
 
 ### Changed

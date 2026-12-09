@@ -19,7 +19,7 @@ if TYPE_CHECKING:  # imported when a run starts: the server answers Claude Code 
     import jsonschema
 
 SCHEMA_FILE = Path(__file__).parent / "schema" / "findings.schema.json"
-SCHEMA_VERSION = "3.0.0"
+SCHEMA_VERSION = "3.1.0"
 SERVER_FIELDS = ("id", "evidence", "pass", "pass_lang", "checkpoint_pass")
 AGENT_FIELDS = ("category", "severity", "locale", "target_url", "en_url", "element", "target_text", "en_text",
                 "suggested_fix", "description")

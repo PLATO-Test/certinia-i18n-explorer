@@ -165,10 +165,12 @@ class Session:
             await self.browser.start()
             self.browser_info = self.browser.info()
             event["browser"] = self.browser_info
+            event["browser_locale"] = self.browser.locale  # navigator.language and Accept-Language
             if self.browser.org is not None:
                 if self.passes is not None:  # pass 1: save the language, clean the week, set en_US:en_CA
                     self._wire_adjust()
                     record = await self._pass_step(self.passes.begin)
+                    record.browser_locale = self.browser.locale
                     event["cleanup"] = self._cleanup_event(record)
                     if getattr(self.browser, "adjust_requests", None):
                         event["adjust_requests"] = list(self.browser.adjust_requests)
@@ -362,7 +364,12 @@ class Session:
     # -- the passes (a Salesforce run with --lang) ----------------------------
     def _pass_fields(self) -> dict[str, Any]:
         record = self.passes.current if self.passes else None
-        return {"pass": record.number, "pass_lang": str(record.pair)} if record else {}
+        if record is None:
+            return {}
+        fields: dict[str, Any] = {"pass": record.number, "pass_lang": str(record.pair)}
+        if record.browser_locale:
+            fields["browser_locale"] = record.browser_locale
+        return fields
 
     def _pass_number(self) -> int | None:
         record = self.passes.current if self.passes else None
@@ -634,6 +641,7 @@ class Session:
             raise Refused(self.texts.msg("next_pass_refused", message=exc)) from None
         # the browser's Lightning session follows the user's language through a fresh login
         await self.browser.set_locale(browser_locale(record.pair))  # Accept-Language of the pass
+        record.browser_locale = self.browser.locale
         final, title = await self.browser.open_org()
         try:
             await self._check_language(record.pair)

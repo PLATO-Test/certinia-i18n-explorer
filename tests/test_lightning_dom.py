@@ -248,4 +248,4 @@ def test_the_browser_locale_follows_the_pass():
     finally:
         httpd.shutdown()
     assert languages == ["en-US", "de-DE", "zh-CN"]
-    assert [h.split(",")[0] for h in seen] == ["en-US", "de-DE", "zh-CN"]
+    assert seen == ["en-US", "de-DE", "zh-CN"]  # the whole header: what the report calls the browser locale

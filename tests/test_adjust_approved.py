@@ -15,6 +15,7 @@ from urllib.parse import parse_qs
 
 import pytest
 
+from certinia_i18n_explorer import browser
 from certinia_i18n_explorer.browser import (BrowserSession, Org, ToolError, adjust_request_ids, aura_succeeded,
                                               redact_aura_post)
 from certinia_i18n_explorer.texts import load_texts
@@ -24,7 +25,7 @@ pytest.importorskip("playwright.async_api")
 T1, T2, T3 = "aHW000000000101", "aHW000000000102", "aHW000000000103"
 
 PAGE = r"""<!doctype html><html lang=en><title>Home | Salesforce</title>
-<body><main><c-time-entry></c-time-entry><h1>Home</h1></main>
+<body><main><c-time-entry></c-time-entry><h1>Home</h1><button>Today</button></main>
 <script>
 const APPROVED = __APPROVED__;
 class TimeEntry extends HTMLElement {
@@ -152,6 +153,7 @@ def drive(session, ids):
 def test_each_approved_row_is_adjusted_through_its_menu_and_the_page_is_reloaded(browser_session):
     adjusted, error = drive(browser_session, [T1, T2])
     assert error is None and adjusted == [T1, T2]
+    assert browser_session.last_settle["settled"], browser_session.last_settle  # the reload settled, not at the cap
     assert [json.loads(parse_qs(p)["message"][0])["actions"][0]["params"]["params"]["timecardId"]
             for p in State.posts] == [T1, T2]
     reasons = [json.loads(parse_qs(p)["message"][0])["actions"][0]["params"]["params"]["adjustmentReason"]
@@ -159,11 +161,18 @@ def test_each_approved_row_is_adjusted_through_its_menu_and_the_page_is_reloaded
     assert reasons == ["i18n explorer cleanup"] * 2  # the reason was typed
 
 
-def test_a_foreign_timecard_is_aborted_by_the_guard_and_never_reaches_the_server(browser_session):
-    adjusted, error = drive(browser_session, [T1, T3])  # the page also holds T2, which the scan did not find
+def test_a_foreign_timecard_is_aborted_by_the_guard_and_never_reaches_the_server(browser_session, monkeypatch):
+    """The page also holds T2, which the scan did not find. The guard aborts its POST, so the click's wait for
+    the response runs to NAV_TIMEOUT_MS (shortened here); every POST that named the method is kept, redacted."""
+    monkeypatch.setattr(browser, "NAV_TIMEOUT_MS", 3000)
+    adjusted, error = drive(browser_session, [T1, T3])
     assert adjusted is None and "guard" in error and T2 in error and "SECRET-TOKEN" not in error
     assert [json.loads(parse_qs(p)["message"][0])["actions"][0]["params"]["params"]["timecardId"]
             for p in State.posts] == [T1]
+    assert "POSTs that named adjustTimecard" in error and "chars left out" in error
+    kept = browser_session.adjust_requests
+    assert any(k["timecard_ids"] == [] for k in kept)  # the extra POST without an Id was let through
+    assert all("SECRET-TOKEN" not in json.dumps(k) for k in kept)
 
 
 def test_the_number_of_approved_rows_must_equal_the_scan(browser_session):
@@ -208,15 +217,6 @@ def test_aura_response_parsing():
     assert aura_succeeded('while(1);\n{"actions":[{"state":"SUCCESS"}]}')
     assert not aura_succeeded('{"actions":[{"state":"SUCCESS"},{"state":"ERROR"}]}')
     assert not aura_succeeded("") and not aura_succeeded('{"actions":[]}') and not aura_succeeded("<html>")
-
-
-def test_every_post_that_names_the_method_is_kept_redacted_and_the_refusal_shows_it(browser_session):
-    adjusted, error = drive(browser_session, [T1, T3])
-    assert adjusted is None and "POSTs that named adjustTimecard" in error
-    assert "SECRET-TOKEN" not in error and T2 in error and "chars left out" in error
-    kept = browser_session.adjust_requests
-    assert any(k["timecard_ids"] == [] for k in kept)  # the extra POST without an Id was let through
-    assert all("SECRET-TOKEN" not in json.dumps(k) for k in kept)
 
 
 def test_redact_aura_post_leaves_out_the_token_and_the_context():

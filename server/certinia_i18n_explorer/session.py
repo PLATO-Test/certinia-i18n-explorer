@@ -467,6 +467,12 @@ class Session:
         Returns (lines for the result, fields for the trajectory)."""
         notes: list[str] = []
         extra: dict[str, Any] = {}
+        for dialog in self.browser.native_dialogs:  # recorded in the trajectory by _add_state
+            if dialog["type"] == "beforeunload":  # Chrome's own "Leave site?" text, never the application's
+                notes.append(self.texts.msg("native_beforeunload"))
+            else:
+                notes.append(self.texts.msg("native_dialog", kind=dialog["type"],
+                                            text=json.dumps(dialog["message"], ensure_ascii=False)))
         if toasts := await self.browser.take_toasts():
             extra["toasts"] = toasts
             for toast in toasts:

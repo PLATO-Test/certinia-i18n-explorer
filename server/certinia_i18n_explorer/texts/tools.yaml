@@ -92,6 +92,8 @@ messages:
   old_ui: "refused: {url} is the old Time Entry page, which this org does not use and this run does not test. The timesheet is the Time Entry tab on the home page (/lightning/page/home)."
   old_ui_left: "refused: the action led to {target}, the old Time Entry page, which this org does not use and this run does not test. The browser is back on {url}. The timesheet is the Time Entry tab on the home page."
   toast: "toast ({kind}): {text}"
+  native_dialog: "native {kind}: {text} (accepted)"
+  native_beforeunload: "native beforeunload: the browser's own \"leave this page?\" dialog (its text is Chrome's, not the application's: not a translation problem) (accepted: the page was left)"
   not_settled: "note: the page was still loading after {seconds} s (waiting for: {waiting}). Read it again before you judge that something is missing."
   clicked: "clicked · now {url} ({nav}) · dialog open: {dialog}"
   pressed: "pressed {key} · now {url} ({nav}) · dialog open: {dialog}"

@@ -267,9 +267,12 @@ def test_the_browser_locale_follows_the_pass():
 
 
 DIALOGS = """<!doctype html><html lang=en><title>Home | Salesforce</title><body><main><h1>Timesheet Entry</h1>
-<button onclick="document.getElementById('answer').textContent = String(confirm('Delete this timecard?'))">Delete</button>
-<button onclick="alert('Saved.'); document.getElementById('answer').textContent = 'after alert'">Save</button>
-<p id=answer>none</p></main></body></html>"""
+<button onclick="say(String(confirm('Supprimer cette feuille de temps ?')))">Delete</button>
+<button onclick="alert('Saved.'); say('after alert')">Save</button>
+<button onclick="say(prompt('Reason?', 'default reason'))">Reason</button>
+<label>Hours <input id=hours oninput="window.onbeforeunload = (e) => { e.preventDefault(); e.returnValue = ''; }"></label>
+<p id=answer>none</p></main>
+<script>function say(text) { document.getElementById('answer').textContent = text; }</script></body></html>"""
 
 
 class DialogSite(Handler):
@@ -279,32 +282,50 @@ class DialogSite(Handler):
             self.send_body("<!doctype html><script>location.replace('/lightning/page/home')</script>")
         elif path == "/lightning/page/home":
             self.send_body(DIALOGS)
+        elif path == "/lightning/page/other":
+            self.send_body("<!doctype html><html lang=en><title>Other</title><body><main><h1>Other</h1>"
+                           "<button>Today</button></main></body></html>")
         else:
             self.not_found()
 
 
-def test_a_native_dialog_is_accepted_and_recorded(salesforce_site, tmp_path):
-    """Decision (design §2): the agent's own click raised it, so a native confirm() or alert() is accepted, as a
-    person who meant the click would; each one is recorded in the trajectory with its type and message."""
+def test_a_native_dialog_is_accepted_recorded_and_shown_to_the_agent(salesforce_site, tmp_path):
+    """Decision (design §2): the agent's own action raised it, so a native dialog is accepted, as a person who
+    meant the action would. Its type and text are recorded in the trajectory and shown in the action's result;
+    a beforeunload ("leave this page?") is Chrome's own text, and the result says so."""
     salesforce_site(DialogSite)
+    hours = {"target": {"role": "textbox", "name": "Hours"}, "value": "8"}
 
     async def scenario():
         explorer = Explorer()
         await explorer.call("start_run", {"arguments": "--role staff"})
-        results = []
-        for name in ("Delete", "Save"):
-            results.append(await explorer.call("click", {"target": {"role": "button", "name": name}}))
-            results.append(await explorer.call("read_page", {}))
+        results = {}
+        for name in ("Delete", "Save", "Reason"):
+            results[name] = await explorer.call("click", {"target": {"role": "button", "name": name}})
+            results[name + " read"] = await explorer.call("read_page", {})
+        results["fill"] = await explorer.call("fill", hours)  # the page now asks before it is left
+        results["leave"] = await explorer.call("navigate", {"url": "/lightning/page/other"})
         await explorer.close()
         return results
 
-    delete, after_delete, save, after_save = asyncio.run(scenario())
-    assert not delete.is_error and not save.is_error
-    assert 'text "true"' in text_of(after_delete)  # confirm() returned true: accepted
-    assert 'text "after alert"' in text_of(after_save)
+    r = asyncio.run(scenario())
+    assert not any(result.is_error for result in r.values()), {k: text_of(v) for k, v in r.items()}
+    assert 'native confirm: "Supprimer cette feuille de temps ?" (accepted)' in text_of(r["Delete"])
+    assert 'text "true"' in text_of(r["Delete read"])  # confirm() returned true
+    assert 'native alert: "Saved." (accepted)' in text_of(r["Save"])
+    assert 'text "after alert"' in text_of(r["Save read"])
+    assert 'native prompt: "Reason?" (accepted)' in text_of(r["Reason"])
+    assert 'text "default reason"' in text_of(r["Reason read"])  # accepted with the page's own default
+    assert "native" not in text_of(r["Delete read"]) + text_of(r["fill"])  # said once, by the action that raised it
+    leave = text_of(r["leave"])
+    assert ("native beforeunload: the browser's own \"leave this page?\" dialog (its text is Chrome's, not the "
+            "application's: not a translation problem) (accepted: the page was left)") in leave, leave
+    assert 'title "Other"' in leave
+
     (run_dir,) = (tmp_path / "i18n-explorer-runs").iterdir()
     events = [json.loads(line) for line in (run_dir / "trajectory.jsonl").read_text(encoding="utf-8").splitlines()]
-    clicks = [e for e in events if e["tool"] == "click"]
-    assert [c.get("native_dialogs") for c in clicks] == [[{"type": "confirm", "message": "Delete this timecard?"}],
-                                                        [{"type": "alert", "message": "Saved."}]]
-    assert "native_dialogs" not in events[-1]  # recorded once, with the call that raised it
+    recorded = [(e["tool"], e.get("native_dialogs")) for e in events if e.get("native_dialogs")]
+    assert recorded == [("click", [{"type": "confirm", "message": "Supprimer cette feuille de temps ?"}]),
+                        ("click", [{"type": "alert", "message": "Saved."}]),
+                        ("click", [{"type": "prompt", "message": "Reason?"}]),
+                        ("navigate", [{"type": "beforeunload", "message": ""}])]

@@ -445,9 +445,11 @@ class BrowserSession:
 
     def _on_native_dialog(self, dialog) -> None:
         """A native alert/confirm/prompt is accepted: the agent's own action raised it, as a person who meant the
-        action would (Salesforce rarely uses them). Each is recorded in the trajectory (design §2, brief 21)."""
+        action would (Salesforce rarely uses them). Each is recorded in the trajectory, and the result of the action
+        that raised it shows its type and text; a beforeunload's text is Chrome's own (design §2, brief 21)."""
         self.native_dialogs.append({"type": dialog.type, "message": dialog.message})
-        asyncio.ensure_future(dialog.accept())
+        # a prompt is answered with its own default text, as OK on it does (Playwright's accept() would send "")
+        asyncio.ensure_future(dialog.accept(dialog.default_value) if dialog.type == "prompt" else dialog.accept())
 
     def _on_popup(self, page: Page) -> None:
         if page is not self.page:

@@ -104,14 +104,14 @@ as a wrong declared language.
   navigation, is reported once.
 - checkpoint: the checkpoint name, if you made the finding at one; otherwise null. For a
   problem in the English version that you notice in pass 2, the pass 1 checkpoint of that state.
-- locale: "fr" for a problem in the target-language pass, "en" for one in the English pass.
-  (The fr_* fields hold the target-language version, whatever the language is.)
-- fr_url, en_url: the URL in the address bar in the target-language pass and in the English
+- locale: "target" for a problem in the target-language pass, "en" for one in the English pass.
+  (The target_* fields hold the target-language version, whatever the language is.)
+- target_url, en_url: the URL in the address bar in the target-language pass and in the English
   pass. Salesforce URLs are the same in both languages; use null for a pass where you did
   not reach that state.
 - element: the element's data-testid as shown by read_page, or its role and accessible name
   (for example: button "Enregistrer"), or null if it has neither.
-- fr_text, en_text: the exact text, value or attribute in each version, copied as seen. Take
+- target_text, en_text: the exact text, value or attribute in each version, copied as seen. Take
   the English text from the checkpoint reference. The text of the version where the problem
   appears is required; the other is null if there is none.
 - suggested_fix: what it should be (corrected text or format), or null if you cannot say.

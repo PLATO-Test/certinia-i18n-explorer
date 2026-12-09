@@ -2,7 +2,8 @@
 
 Both modes launch the same full Chromium build (not the headless shell), so their results
 are comparable. The viewport is 1920x1080 unless --viewport sets it; the rest of the
-browser context is fixed: the America/Toronto timezone and an fr-CA Accept-Language.
+browser context is fixed: the America/Toronto timezone; the context's locale (navigator.language and the
+Accept-Language header) follows the pass: en-US, then the target language (`set_locale`).
 The main frame stays on one site: the scheme, host and port the base URL lands on after
 redirects (the effective origin), with or without a leading "www." on the host.
 navigate() refuses other sites, and a route guard answers any main-frame request (link,
@@ -49,7 +50,7 @@ MAX_SCREENSHOT_HEIGHT = 7900  # the model's image input refuses a side above 800
 
 DEVICE_SCALE_FACTOR = 1
 TIMEZONE_ID = "America/Toronto"
-ACCEPT_LANGUAGE = "fr-CA"
+BASELINE_LOCALE = "en-US"  # the browser locale of the first pass, and of a run without passes
 
 
 async def click_control(loc: Locator, role: str | None) -> None:
@@ -329,6 +330,7 @@ class BrowserSession:
     settle_cap_s: float = SETTLE_CAP_S
     last_settle: dict[str, Any] | None = None  # the last settle of the current call, for the trajectory
     adjust_requests: list[dict[str, Any]] = field(default_factory=list)  # POSTs naming adjustTimecard, redacted
+    locale: str = BASELINE_LOCALE  # the context's locale (BCP 47), set per pass by set_locale
     _pw: Playwright | None = None
     _browser: Browser | None = None
     _context: BrowserContext | None = None
@@ -372,11 +374,15 @@ class BrowserSession:
             if "Executable doesn't exist" in str(exc):
                 raise SetupError(f"Chromium is not installed. Run: {install_command()}") from None
             raise SetupError(f"Chromium could not start: {_short(exc)}") from None
+        await self._open_context()
+
+    async def _open_context(self) -> None:
+        """A browser context in self.locale with its one page, listeners and route guard."""
         self._context = await self._browser.new_context(
             viewport=self._viewport(),
             device_scale_factor=DEVICE_SCALE_FACTOR,
             timezone_id=TIMEZONE_ID,
-            locale=ACCEPT_LANGUAGE,
+            locale=self.locale,
         )
         self.page = await self._context.new_page()
         self._context.on("page", self._on_popup)  # after the main page exists
@@ -388,6 +394,20 @@ class BrowserSession:
             self._context.on("requestfinished", self._on_request_done)
             self._context.on("requestfailed", self._on_request_done)
         await self._context.route("**/*", self._guard)  # covers new tabs too
+
+    async def set_locale(self, locale: str) -> None:
+        """Use this browser locale from now on. A context's locale cannot change, so a different one
+        replaces the context (cookies are lost; the caller opens the org again through a fresh login)."""
+        if locale == self.locale:
+            return
+        old = self._context
+        self.locale = locale
+        self._popups.clear()
+        await self._open_context()
+        try:
+            await old.close()
+        except Exception:
+            pass
 
     async def close(self) -> None:
         for closer in (self._context, self._browser):

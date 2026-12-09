@@ -11,11 +11,11 @@ from certinia_i18n_explorer.texts import load_texts
 VALID = {
     "category": "missing_translation",
     "severity": "medium",
-    "locale": "fr",
-    "fr_url": "https://site.example/fr/contact",
+    "locale": "target",
+    "target_url": "https://site.example/fr/contact",
     "en_url": "https://site.example/en/contact",
     "element": "submit-button",
-    "fr_text": "Submit",
+    "target_text": "Submit",
     "en_text": "Submit",
     "suggested_fix": "Envoyer",
     "description": "The submit button is not translated.",
@@ -29,7 +29,7 @@ def store():
 
 def test_a_valid_report_is_recorded_with_id_and_evidence(store):
     assert store.report(dict(VALID), seq=7) == "recorded (finding 1)"
-    assert store.report(dict(VALID, fr_text="Cancel"), seq=9) == "recorded (finding 2)"
+    assert store.report(dict(VALID, target_text="Cancel"), seq=9) == "recorded (finding 2)"
     first, second = store.findings
     assert first["id"] == "F001" and second["id"] == "F002"
     assert first["evidence"] == ["trajectory.jsonl#seq=7"]
@@ -37,14 +37,14 @@ def test_a_valid_report_is_recorded_with_id_and_evidence(store):
 
 
 def test_every_field_error_is_returned_at_once(store):
-    reply = store.report({"category": "typo", "severity": "urgent", "locale": "fr", "fr_url": None,
+    reply = store.report({"category": "typo", "severity": "urgent", "locale": "target", "target_url": None,
                           "description": ""}, seq=3)
     assert reply.startswith("invalid: ")
     assert reply.endswith("Correct the fields and call report_finding again.")
     for part in ("'en_url' is a required property", "'element' is a required property",
                  "category: 'typo' is not one of", "severity: 'urgent' is not one of",
                  "description: '' should be non-empty",
-                 "fr_url: required when locale is 'fr', got None"):
+                 "target_url: required when locale is 'target', got None"):
         assert part in reply
     assert store.findings == []
     assert store.events[-1]["event"] == "invalid"
@@ -54,12 +54,12 @@ def test_the_url_and_text_of_the_affected_locale_are_required(store):
     reply = store.report(dict(VALID, locale="en", en_url=None, en_text=None), seq=1)
     assert "en_text: required when locale is 'en', got None" in reply
     assert "en_url: required when locale is 'en', got None" in reply
-    assert store.report(dict(VALID, fr_url=None, fr_text=None, locale="en"), seq=2) == "recorded (finding 1)"
+    assert store.report(dict(VALID, target_url=None, target_text=None, locale="en"), seq=2) == "recorded (finding 1)"
 
 
 def test_urls_must_be_absolute(store):
-    reply = store.report(dict(VALID, fr_url="/fr/contact"), seq=1)
-    assert "fr_url: '/fr/contact' does not match '^https?://'" in reply
+    reply = store.report(dict(VALID, target_url="/fr/contact"), seq=1)
+    assert "target_url: '/fr/contact' does not match '^https?://'" in reply
 
 
 def test_unknown_and_server_fields_are_rejected(store):
@@ -147,5 +147,5 @@ def test_an_invalid_browser_is_rejected(change):
 
 def test_the_schema_version_is_2_2_0():
     document = _document_with(None)
-    assert document["run"]["schema_version"] == "2.2.0"
-    assert load_schema()["$id"] == "urn:i18n-explorer:findings:2.2.0"
+    assert document["run"]["schema_version"] == "3.0.0"
+    assert load_schema()["$id"] == "urn:i18n-explorer:findings:3.0.0"

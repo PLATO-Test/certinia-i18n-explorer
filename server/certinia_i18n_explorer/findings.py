@@ -19,9 +19,9 @@ if TYPE_CHECKING:  # imported when a run starts: the server answers Claude Code 
     import jsonschema
 
 SCHEMA_FILE = Path(__file__).parent / "schema" / "findings.schema.json"
-SCHEMA_VERSION = "2.2.0"
+SCHEMA_VERSION = "3.0.0"
 SERVER_FIELDS = ("id", "evidence", "pass", "pass_lang", "checkpoint_pass")
-AGENT_FIELDS = ("category", "severity", "locale", "fr_url", "en_url", "element", "fr_text", "en_text",
+AGENT_FIELDS = ("category", "severity", "locale", "target_url", "en_url", "element", "target_text", "en_text",
                 "suggested_fix", "description")
 OPTIONAL_FIELDS = ("checkpoint",)  # an agent field a run without passes does not have
 
@@ -78,7 +78,7 @@ def normalize_element(element: str | None) -> str | None:
 
 def affected_url(report: dict[str, Any]) -> str | None:
     """The URL of the language version where the problem appears."""
-    return report.get("fr_url") if report.get("locale") == "fr" else report.get("en_url")
+    return report.get("target_url") if report.get("locale") == "target" else report.get("en_url")
 
 
 @dataclass
@@ -87,7 +87,7 @@ class FindingStore:
     messages: Any  # texts.Texts
     # (affected URL, seq, the pass to take it from or None, checkpoint or None) -> evidence paths
     evidence_for: Callable[[str | None, int, int | None, str | None], list[str]]
-    # A run with two passes: {"pass": n, "pass_lang": "fr:fr_CA", "checkpoints": [names of this pass],
+    # A run with two passes: {"pass": n, "pass_lang": "de:de_DE", "checkpoints": [names of this pass],
     # "english_checkpoints": [names of pass 1, the English pass]}
     pass_context: Callable[[], dict[str, Any] | None] = lambda: None
     findings: list[dict[str, Any]] = field(default_factory=list)

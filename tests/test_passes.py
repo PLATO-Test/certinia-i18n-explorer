@@ -13,7 +13,7 @@ from certinia_i18n_explorer import server as server_module
 from certinia_i18n_explorer.browser import Org, SetupError
 from certinia_i18n_explorer.findings import load_schema
 from certinia_i18n_explorer.options import OptionsError, parse
-from certinia_i18n_explorer.passes import PassError, PassRecord, Passes, lang_matches
+from certinia_i18n_explorer.passes import PassError, PassRecord, Passes, browser_locale, lang_matches
 from certinia_i18n_explorer.server import Explorer
 from certinia_i18n_explorer.session import RunInfo, Session
 from certinia_i18n_explorer.budget import Limits
@@ -461,6 +461,8 @@ class FakeBrowser:
         self.settle_cap_s = 30
         self.blocked_navigations, self.native_dialogs = [], []
         self.opened = 0
+        self.locales = []  # the browser locale at each open_org
+        self.locale = "en-US"
         self.closed = False
 
     async def start(self):
@@ -473,8 +475,12 @@ class FakeBrowser:
         return {"name": "chromium", "version": "1", "playwright_version": "1", "mode": "headless",
                 "viewport": {"width": 1, "height": 1}}
 
+    async def set_locale(self, locale):
+        self.locale = locale
+
     async def open_org(self):
         self.opened += 1
+        self.locales.append(self.locale)
         return self.page.url, "Home"
 
     async def adjust_approved(self, ids):
@@ -544,6 +550,7 @@ def test_a_run_with_two_passes(tmp_path):
     again = run(session.call("next_pass", {}))
     assert "already called" in text_of(again)
     assert session.browser.opened == 2  # a fresh frontdoor URL for each pass
+    assert session.browser.locales == ["en-US", "fr-CA"]  # Accept-Language: the baseline, then the target
     assert (tmp_path / "run" / "screenshots" / "checkpoint-p1-timecard-empty.png").is_file()
     assert (tmp_path / "run" / "checkpoints" / "p2-timecard-empty.txt").is_file()
 
@@ -553,8 +560,8 @@ def test_a_run_with_two_passes(tmp_path):
         == [("start_run", 1, "en_US:en_CA"), ("checkpoint", 1, "en_US:en_CA"), ("next_pass", 2, "fr:fr_CA"),
             ("checkpoint", 2, "fr:fr_CA"), ("checkpoint", 2, "fr:fr_CA"), ("next_pass", 2, "fr:fr_CA")]
 
-    finding = {"category": "missing_translation", "severity": "low", "locale": "fr", "fr_url": session.browser.page.url,
-               "en_url": None, "element": None, "fr_text": "Save", "en_text": None, "suggested_fix": None,
+    finding = {"category": "missing_translation", "severity": "low", "locale": "target", "target_url": session.browser.page.url,
+               "en_url": None, "element": None, "target_text": "Save", "en_text": None, "suggested_fix": None,
                "description": "d", "checkpoint": "timecard-empty"}
     assert "recorded" in text_of(run(session.call("report_finding", finding)))
     bad = text_of(run(session.call("report_finding", dict(finding, checkpoint="nope"))))
@@ -675,13 +682,13 @@ def test_a_finding_in_pass_two_does_not_get_pass_one_evidence(tmp_path):
     run(session.start("x"))
     run(session.call("checkpoint", {"name": "home"}))  # a pass 1 screenshot of this very page
     run(session.call("next_pass", {}))
-    finding = {"category": "missing_translation", "severity": "low", "locale": "fr", "fr_url": session.browser.page.url,
-               "en_url": None, "element": None, "fr_text": "Save", "en_text": None, "suggested_fix": None,
+    finding = {"category": "missing_translation", "severity": "low", "locale": "target", "target_url": session.browser.page.url,
+               "en_url": None, "element": None, "target_text": "Save", "en_text": None, "suggested_fix": None,
                "description": "d"}
     run(session.call("report_finding", finding))
     assert not any("-p1-" in e for e in session.store.findings[0]["evidence"])
     run(session.call("checkpoint", {"name": "home"}))
-    run(session.call("report_finding", dict(finding, fr_text="Cancel")))
+    run(session.call("report_finding", dict(finding, target_text="Cancel")))
     assert "checkpoint-p2-home.png" in " ".join(session.store.findings[1]["evidence"])
 
 
@@ -695,10 +702,10 @@ def test_an_english_finding_in_pass_two_names_its_pass_one_checkpoint(tmp_path):
     run(session.call("next_pass", {}))
     run(session.call("checkpoint", {"name": "home"}))
     url = session.browser.page.url
-    english = {"category": "plural", "severity": "low", "locale": "en", "fr_url": None, "en_url": url,
-               "element": None, "fr_text": None, "en_text": "1 Saved timecards", "suggested_fix": None,
+    english = {"category": "plural", "severity": "low", "locale": "en", "target_url": None, "en_url": url,
+               "element": None, "target_text": None, "en_text": "1 Saved timecards", "suggested_fix": None,
                "description": "d", "checkpoint": "submit-dialog"}
-    french = dict(english, locale="fr", fr_url=url, en_url=None, fr_text="1 cartes", en_text=None)
+    french = dict(english, locale="target", target_url=url, en_url=None, target_text="1 cartes", en_text=None)
     assert "recorded (finding 1)" in text_of(run(session.call("report_finding", english)))
     assert "recorded (finding 2)" in text_of(run(session.call("report_finding", dict(english, checkpoint="home"))))
     assert "recorded (finding 3)" in text_of(run(session.call("report_finding", dict(english, checkpoint=None))))
@@ -725,8 +732,8 @@ def test_in_pass_two_an_english_finding_cannot_name_a_checkpoint_of_pass_two_onl
     run(session.start("--role staff --lang fr:fr_CA"))
     run(session.call("next_pass", {}))
     run(session.call("checkpoint", {"name": "only-in-two"}))
-    finding = {"category": "plural", "severity": "low", "locale": "en", "fr_url": None,
-               "en_url": session.browser.page.url, "element": None, "fr_text": None, "en_text": "x",
+    finding = {"category": "plural", "severity": "low", "locale": "en", "target_url": None,
+               "en_url": session.browser.page.url, "element": None, "target_text": None, "en_text": "x",
                "suggested_fix": None, "description": "d", "checkpoint": "only-in-two"}
     text = text_of(run(session.call("report_finding", finding)))
     assert "is not a checkpoint of pass 1 (a finding with locale en names a checkpoint of the English pass)" \
@@ -787,3 +794,10 @@ def test_a_failed_adjust_at_the_start_is_a_setup_error_and_restores(tmp_path):
         run(session.start("x"))
     run(session.close())
     assert org.pair == Pair("de", "de_DE")
+
+
+@pytest.mark.parametrize("pair, expected", [
+    (Pair("en_US", "en_CA"), "en-US"), (Pair("fr", "fr_CA"), "fr-CA"), (Pair("de", "de_DE"), "de-DE"),
+    (Pair("zh_CN", "zh_CN"), "zh-CN"), (Pair("pt_BR", "pt_BR"), "pt-BR")])
+def test_the_browser_locale_of_a_pass(pair, expected):
+    assert browser_locale(pair) == expected

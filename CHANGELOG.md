@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.10.0] - 2026-12-09
+
+### Changed
+
+- **Findings schema 3.0.0 (breaking): neutral names for the target language.** `fr_url` → `target_url`,
+  `fr_text` → `target_text`, and the `locale` value `fr` → `target` (`en` is unchanged). New optional
+  `run.target` (`language`, `locale`, `name`), recorded once per run with two passes, says what "target" is.
+  Why: a German run (brief 16) had its German text in `fr_text` and a report that said "Canadian French", "FR URL"
+  and "Other or undeclared language" for every German page.
+- `report.md` takes the language from the run: "reads both English and German", "Appears in: German version",
+  `DE URL` / `DE text`, and a coverage group for the target language's pages (by `<html lang>`), not only for `fr`.
+  A run without `run.target` says "the target language" and `TARGET`.
+- `languages.yaml`: every language has a `name` (English), used in the report.
+- The agent prompt (`explorer.md` and the three presets): only the field names (`target_url`, `target_text`) and the
+  `locale` value (`target`) change, because the schema they report against changed.
+
+- The browser's language follows the pass instead of a fixed `fr-CA`: `en-US` in pass 1 and in a run without
+  passes, then the target locale of `--lang` (`de_DE` gives `de-DE`, `zh_CN` gives `zh-CN`) for pass 2. This is the
+  context's `locale` (`navigator.language` and `Accept-Language`); a context's locale cannot change, so `next_pass`
+  opens a new context (`BrowserSession.set_locale`) before it logs in again. The page's language still comes
+  from the Salesforce user. Test: `tests/test_lightning_dom.py::test_the_browser_locale_follows_the_pass`.
+
 ## [0.9.1] - 2026-12-08
 
 ### Changed

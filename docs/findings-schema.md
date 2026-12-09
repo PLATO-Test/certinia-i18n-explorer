@@ -2,14 +2,15 @@
 
 `findings.json` in every run folder follows the JSON Schema
 [`server/certinia_i18n_explorer/schema/findings.schema.json`](../server/certinia_i18n_explorer/schema/findings.schema.json)
-(draft 2020-12, `$id` `urn:i18n-explorer:findings:2.2.0`).
+(draft 2020-12, `$id` `urn:i18n-explorer:findings:3.0.0`).
 
-**Current version: 2.2.0.** The version is in `run.schema_version`. It follows semantic
+**Current version: 3.0.0.** The version is in `run.schema_version`. It follows semantic
 versioning: a new optional field is a minor version; a removed, renamed or retyped field,
 or a new required one, is a major version. Changes are listed in the [changelog](../CHANGELOG.md).
 
 | Version | Plugin | Change |
 |---|---|---|
+| 3.0.0 | 0.10.0 | Findings for any target language. Renamed: `fr_url` → `target_url`, `fr_text` → `target_text`; `locale` value `fr` → `target` (`en` unchanged). New optional `run.target` (`language`, `locale`, `name`) records which language "target" is. The `en_*` fields stay the baseline. To read a 2.x file: `fr_*` are `target_*` and `locale` `fr` is `target`. |
 | 2.2.0 | 0.8.0 | The cleanup before a pass handles every status: new optional `passes[]` fields `rejected_timecards`, `adjusted_timecards`, `canceled_timecards`. `deleted_timecards` now lists every timecard deleted (Saved, Rejected, and the Submitted ones after their Reject), not only the Saved ones. Existing fields are unchanged. |
 | 2.1.0 | 0.7.0 | New optional finding field `checkpoint_pass` (set by the server). `checkpoint` of a finding about the English version (`locale` `en`) is a checkpoint of pass 1, also when the finding is reported in pass 2. Existing fields are unchanged. |
 | 2.0.0 | 0.5.0 | `run.charter` is renamed `run.usecase` (charters are now use cases, `--usecase`). A document with `run.charter` does not validate against 2.0.0. Other fields are unchanged. |
@@ -31,7 +32,7 @@ or a new required one, is a major version. Changes are listed in the [changelog]
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schema_version` | `"2.2.0"` | Version of this schema. |
+| `schema_version` | `"3.0.0"` | Version of this schema. |
 | `run_id` | string | Also the run folder's name: `<YYYYMMDD-HHMMSS>-<host>[-<port>]`, local time. |
 | `plugin_version` | string | Version of the plugin that produced the run. |
 | `preset` | `default`, `quick`, `opus-low` or `opus-medium` | Since 1.1.0; `opus-low` and `opus-medium` since 1.4.0. The preset the run was started with: `default` (`/i18n-explore`), `quick` (`/i18n-explore-quick`), `opus-low` (`/i18n-explore-opus-low`) or `opus-medium` (`/i18n-explore-opus-medium`). |
@@ -49,6 +50,7 @@ or a new required one, is a major version. Changes are listed in the [changelog]
 | `finish_summary` | string or null | The agent's own summary of what it covered. |
 | `observed` | object or null | Since 1.1.0. What the agent actually ran on; see [below](#runobserved). Null until the agent stops, and when nothing was recorded. |
 | `browser` | object or null | Since 1.2.0. The browser the run used; see [below](#runbrowser). The server writes the run's files only once the browser has started, so it is always set; the schema allows null. |
+| `target` | object | Since 3.0.0. A run with two passes: the target language, so a reader knows what `target` means in the findings: `language` (the User language key, `de`), `locale` (`de_DE`) and `name` (English name from `languages.yaml`: `German`; the key itself if the file has none). `report.md` takes the language name and the `DE` label of its fields from it. Absent in a run without passes; the report then says "the target language" and `TARGET`. |
 | `language_original` | string or null | Since 1.5.0. A run with two passes (`--lang`): the user's own language and locale before the run, `<LanguageLocaleKey>:<LocaleSidKey>`. |
 | `language_restored` | boolean or null | Since 1.5.0. True once they are back; false if restoring failed and the user must set them back by hand; null while the run is in progress. |
 | `passes` | object[] | Since 1.5.0. The passes started so far: `pass` (1, 2), `pass_lang` (`<LanguageLocaleKey>:<LocaleSidKey>`), `deleted_timecards` (Ids of every timecard deleted before the pass: the Saved and Rejected ones, and the Submitted ones after their Reject), since 2.2.0 `rejected_timecards` (the Submitted ones the approver rejected; also in `deleted_timecards`), `adjusted_timecards` (the Approved ones adjusted to Canceled) and `canceled_timecards` (the Canceled ones found and left), and `checkpoints` (names). |
@@ -99,12 +101,12 @@ The agent reports every field except `id` and `evidence`, which the server adds.
 |---|---|---|
 | `id` | string | `F001`, `F002`, … in reporting order. |
 | `category` | enum | See [categories](#categories). |
-| `severity` | enum | `high`: a French-speaking user would understand something materially different, or could not complete a task. `medium`: clearly wrong or untranslated. `low`: minor or cosmetic. |
-| `locale` | `fr` or `en` | The version in which the problem appears: `fr` the target-language pass (the `fr_*` fields hold the target-language version, whatever the language is), `en` the English pass. |
-| `fr_url` | string or null | Full URL in the target-language pass, as in the address bar. Required when `locale` is `fr`. Salesforce URLs are the same in both passes. |
+| `severity` | enum | `high`: a user of the target language would understand something materially different, or could not complete a task. `medium`: clearly wrong or untranslated. `low`: minor or cosmetic. |
+| `locale` | `target` or `en` | The version in which the problem appears: `target` the target-language pass (`run.target`; the `target_*` fields hold that version), `en` the English pass. Before 3.0.0 `target` was `fr`. |
+| `target_url` | string or null | Full URL in the target-language pass, as in the address bar. Required when `locale` is `target`. Salesforce URLs are the same in both passes. |
 | `en_url` | string or null | Full URL in the English pass. Required when `locale` is `en`. |
 | `element` | string or null | The element's `data-testid` (Salesforce has none: normally its role and accessible name, `button "Enregistrer"`). A value with exactly one testid written as `[testid=X]`, `testid=X` or `<role> [testid=X]` is recorded as `X`; `trajectory.jsonl` keeps the value as reported. |
-| `fr_text` | string or null | The exact text, value, attribute or image file name in the target-language pass. Required when `locale` is `fr`. |
+| `target_text` | string or null | The exact text, value, attribute or image file name in the target-language pass. Required when `locale` is `target`. |
 | `en_text` | string or null | The same in the English pass. Required when `locale` is `en`. |
 | `suggested_fix` | string or null | What it should be: corrected text or format. |
 | `description` | string | What is wrong, in English. |
@@ -119,7 +121,7 @@ error in one message and reports again.
 
 ## Categories
 
-The meanings are written for French, the target language so far; for another target language read "French" as that language.
+The meanings are written for French, the language the tool was calibrated on; for another target language read "French" (and "Canadian French", "Quebec French") as that language and its locale.
 
 | Category | Meaning |
 |---|---|

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:i18n-explorer:findings:2.2.0",
+  "$id": "urn:i18n-explorer:findings:3.0.0",
   "title": "i18n-explorer findings",
   "description": "The findings.json file written by one i18n-explorer run: run metadata and the localization problems the agent reported.",
   "type": "object",
@@ -33,7 +33,7 @@
         "finish_summary"
       ],
       "properties": {
-        "schema_version": { "const": "2.2.0" },
+        "schema_version": { "const": "3.0.0" },
         "run_id": {
           "type": "string",
           "minLength": 1,
@@ -110,6 +110,17 @@
         "browser": {
           "description": "Added in 1.2.0. The browser the run used. Null if the browser did not start.",
           "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/browser" }]
+        },
+        "target": {
+          "type": "object",
+          "description": "Added in 3.0.0. A run with two passes: the target language of the run (the second pass), so a reader knows what the target_* fields and locale target mean.",
+          "additionalProperties": false,
+          "required": ["language", "locale", "name"],
+          "properties": {
+            "language": { "type": "string", "pattern": "^[A-Za-z_]+$", "description": "The Salesforce LanguageLocaleKey, for example de or zh_CN." },
+            "locale": { "type": "string", "pattern": "^[A-Za-z_]+$", "description": "The Salesforce LocaleSidKey, for example de_DE." },
+            "name": { "type": "string", "minLength": 1, "description": "The language's English name, for example German (the key itself when languages.yaml has no name for it)." }
+          }
         },
         "language_original": {
           "type": ["string", "null"],
@@ -217,10 +228,10 @@
         "category",
         "severity",
         "locale",
-        "fr_url",
+        "target_url",
         "en_url",
         "element",
-        "fr_text",
+        "target_text",
         "en_text",
         "suggested_fix",
         "description",
@@ -254,13 +265,13 @@
         },
         "severity": { "enum": ["high", "medium", "low"] },
         "locale": {
-          "enum": ["fr", "en"],
-          "description": "The language version in which the problem appears."
+          "enum": ["target", "en"],
+          "description": "The language version in which the problem appears: target (the run's target language, run.target) or en (the English baseline). Before 3.0.0 the value was fr."
         },
-        "fr_url": {
+        "target_url": {
           "type": ["string", "null"],
           "pattern": "^https?://",
-          "description": "Full URL of the French page, as in the address bar. Required when locale is fr."
+          "description": "Full URL of the page in the target language, as in the address bar. Required when locale is target. Before 3.0.0: fr_url."
         },
         "en_url": {
           "type": ["string", "null"],
@@ -271,10 +282,10 @@
           "type": ["string", "null"],
           "description": "The element: its data-testid, or its role and accessible name."
         },
-        "fr_text": {
+        "target_text": {
           "type": ["string", "null"],
           "minLength": 1,
-          "description": "The exact text, value, attribute or image file name on the French page. Required when locale is fr."
+          "description": "The exact text, value, attribute or image file name on the page in the target language. Required when locale is target. Before 3.0.0: fr_text."
         },
         "en_text": {
           "type": ["string", "null"],
@@ -298,8 +309,8 @@
       },
       "allOf": [
         {
-          "if": { "properties": { "locale": { "const": "fr" } }, "required": ["locale"] },
-          "then": { "properties": { "fr_url": { "type": "string" }, "fr_text": { "type": "string" } } }
+          "if": { "properties": { "locale": { "const": "target" } }, "required": ["locale"] },
+          "then": { "properties": { "target_url": { "type": "string" }, "target_text": { "type": "string" } } }
         },
         {
           "if": { "properties": { "locale": { "const": "en" } }, "required": ["locale"] },

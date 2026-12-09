@@ -98,8 +98,8 @@ At the end Claude shows a summary and the path of the report, for example
 
 Open `report.md`. The top table shows the status (`completed`), the passes, and `User's language ...
 restored`. Then come the summary by category and severity, one section per finding (the element, the
-English and French texts, what is wrong, a suggested fix, links to the screenshot and the trajectory),
-and coverage. The findings come from an AI model: have someone who reads English and Canadian French review
+English and target-language texts, what is wrong, a suggested fix, links to the screenshot and the trajectory),
+and coverage. The findings come from an AI model: have someone who reads English and the target language review
 each one before acting on it. The files are described in [What you get](../README.md#what-you-get).
 
 To write your own use case, see [Writing a use case](../README.md#writing-a-use-case).

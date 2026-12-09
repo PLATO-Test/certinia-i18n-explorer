@@ -26,11 +26,11 @@ from . import coverage, report_md
 from .browser import BrowserSession, Refused, SetupError, Target, ToolError, origin_of
 from .budget import Budget, Limits
 from .findings import SCHEMA_VERSION, FindingStore, report_schema, validate_document, write_json
-from .passes import TOTAL_PASSES, Checkpoint, PassError, Passes, lang_matches
+from .passes import TOTAL_PASSES, Checkpoint, PassError, Passes, browser_locale, lang_matches
 from .texts import Texts
 from .usecases import UseCase
 
-READ_PAGE_CAP = 16000  # 12,000 cut the French notes dialog over a filled grid (13,433), run 20261208-115134
+READ_PAGE_CAP = 16000  # 12,000 cut the notes dialog over a filled grid (13,433), run 20261208-115134
 # After a limit reaches 100%, unreported findings must not be lost: report_finding is
 # still accepted this many more times, and finish once; every other tool is refused.
 GRACE_REPORTS = 25
@@ -343,7 +343,8 @@ class Session:
         document = self.document()
         validate_document(document, self.schema)
         write_json(self.run_dir / "findings.json", document)
-        report = report_md.render(document, coverage.build(self.events))
+        target = (document["run"].get("target") or {}).get("language")
+        report = report_md.render(document, coverage.build(self.events, target))
         tmp = self.run_dir / "report.md.tmp"
         tmp.write_text(report, encoding="utf-8", newline="\n")
         tmp.replace(self.run_dir / "report.md")
@@ -632,6 +633,7 @@ class Session:
         except PassError as exc:
             raise Refused(self.texts.msg("next_pass_refused", message=exc)) from None
         # the browser's Lightning session follows the user's language through a fresh login
+        await self.browser.set_locale(browser_locale(record.pair))  # Accept-Language of the pass
         final, title = await self.browser.open_org()
         try:
             await self._check_language(record.pair)

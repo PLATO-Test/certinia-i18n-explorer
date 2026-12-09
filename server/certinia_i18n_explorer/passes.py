@@ -77,6 +77,14 @@ class PassRecord:
                 "canceled_timecards": list(self.canceled), "checkpoints": list(self.checkpoints)}
 
 
+def browser_locale(pair: Pair, baseline: Pair | None = None) -> str:
+    """The browser locale (BCP 47) of a pass: en-US for the baseline, else the pair's locale (de_DE -> de-DE,
+    zh_CN -> zh-CN, fr_CA -> fr-CA)."""
+    if pair == (baseline or parse_pair(BASELINE, {})):
+        return "en-US"
+    return pair.locale.replace("_", "-")
+
+
 def lang_matches(pair: Pair, html_lang: str | None) -> bool:
     """Does <html lang> show the pair's language? Lightning gives `en-US` for en_US and `fr` for fr."""
     primary = lambda s: re.split(r"[-_]", (s or "").strip().lower())[0]  # noqa: E731
@@ -369,6 +377,10 @@ class Passes:
         return name
 
     def document(self) -> dict:
-        return {"language_original": str(self.original) if self.original else None,
+        language = self.switcher.languages.get(self.target.language)
+        target = {"language": self.target.language, "locale": self.target.locale,
+                  "name": (language.name if language else "") or self.target.language}
+        return {"target": target,
+                "language_original": str(self.original) if self.original else None,
                 "language_restored": self.restored,
                 "passes": [r.as_dict() for r in self.records]}

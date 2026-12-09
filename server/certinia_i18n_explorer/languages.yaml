@@ -1,4 +1,5 @@
 # Language config (design §3): per Salesforce language key (User.LanguageLocaleKey)
+#   name    the language's English name, used in reports (German, French, ...)
 #   locale  default LocaleSidKey when --langs gives a language without a locale
 #   expect  full | partial | none: how much of the UI should be in this language
 #           (with none, English text is not a bug; partial: Salesforce platform strings only)
@@ -19,91 +20,109 @@
 # the org adds Translation Workbench overrides. Not yet verified per language.
 
 en_US:
+  name: English
   locale: en_US
   expect: full
   notes: the baseline language; Certinia ships its UI in English
   source: &certinia https://help.certinia.com/main/2026.3/Content/PSA/Features/Translations/Setup_Translations.htm
 de:
+  name: German
   locale: de_DE
   expect: partial
   notes: &platform Salesforce platform strings only; PSA strings need Translation Workbench overrides in the org
   source: *certinia
 es:
+  name: Spanish
   locale: es_ES
   expect: partial
   notes: *platform
   source: *certinia
 es_MX:
+  name: Mexican Spanish
   locale: es_MX
   expect: partial
   notes: *platform
   source: *certinia
 fr:
+  name: French
   locale: fr_CA
   expect: partial
   notes: the project's target (fr-CA); Salesforce has no fr_CA language, only the fr_CA locale. Salesforce platform strings only; PSA strings need Translation Workbench overrides in the org
   source: *certinia
 it:
+  name: Italian
   locale: it_IT
   expect: partial
   notes: *platform
   source: *certinia
 ja:
+  name: Japanese
   locale: ja_JP
   expect: partial
   notes: *platform
   source: *certinia
 ko:
+  name: Korean
   locale: ko_KR
   expect: partial
   notes: *platform
   source: *certinia
 zh_CN:
+  name: Simplified Chinese
   locale: zh_CN
   expect: partial
   notes: *platform
   source: *certinia
 zh_TW:
+  name: Traditional Chinese
   locale: zh_TW
   expect: partial
   notes: *platform
   source: *certinia
 pt_BR:
+  name: Brazilian Portuguese
   locale: pt_BR
   expect: partial
   notes: *platform
   source: *certinia
 nl_NL:
+  name: Dutch
   locale: nl_NL
   expect: partial
   notes: *platform
   source: *certinia
 da:
+  name: Danish
   locale: da_DK
   expect: partial
   notes: *platform
   source: *certinia
 fi:
+  name: Finnish
   locale: fi_FI
   expect: partial
   notes: *platform
   source: *certinia
 "no":            # quoted: PyYAML reads a bare no as false
+  name: Norwegian
   locale: no_NO
   expect: partial
   notes: *platform
   source: *certinia
 sv:
+  name: Swedish
   locale: sv_SE
   expect: partial
   notes: *platform
   source: *certinia
 ru:
+  name: Russian
   locale: ru_RU
   expect: partial
   notes: *platform
   source: *certinia
 th:
+  name: Thai
   locale: th_TH
   expect: partial
   notes: *platform

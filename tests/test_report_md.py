@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -24,7 +25,7 @@ EVENTS = [
 
 
 def report() -> str:
-    return render(DOCUMENT, coverage.build(EVENTS))
+    return render(DOCUMENT, coverage.build(EVENTS, "fr"))
 
 
 def test_run_metadata():
@@ -61,7 +62,32 @@ def test_the_pass_rows_count_in_the_singular_and_the_plural():
 
 
 def test_human_review_note():
-    assert "must review each one before acting on it" in report()
+    assert "A person who reads both English and French must review each one before acting on it" in report()
+
+
+def test_a_german_run_has_no_french_in_its_report():
+    target = {"language": "de", "locale": "de_DE", "name": "German"}
+    document = json.loads(json.dumps(DOCUMENT).replace("/fr/", "/de/"))
+    document["run"]["target"] = target
+    document["run"]["passes"] = [{"pass": 2, "pass_lang": "de:de_DE", "checkpoints": [], "deleted_timecards": []}]
+    events = json.loads(json.dumps(EVENTS).replace("/fr/", "/de/").replace("fr-CA", "de-DE"))
+    text = render(document, coverage.build(events, "de"))
+    assert "A person who reads both English and German must review each one" in text
+    assert "- **Appears in:** German version" in text
+    assert "- **DE URL:** <https://site.example/de/contact>" in text
+    assert "- **DE text:** `` Total : $1,234.50 `net` ``" in text
+    assert "### German\n\n3 pages" in text
+    assert "### English" in text and "### Other or undeclared language" in text
+    # the only French left is what the fixture's own findings quote in their descriptions and fixes
+    stripped = text.replace("Veuillez entrer une adresse courriel valide", "").replace("French contact form", "")
+    assert not re.search(r"French|Canadian|\bFR\b|fr_", stripped)
+
+
+def test_a_run_without_a_recorded_target_says_the_target_language():
+    run = {k: v for k, v in DOCUMENT["run"].items() if k != "target"}
+    text = render({**DOCUMENT, "run": run}, coverage.build(EVENTS))
+    assert "reads both English and the target language must review" in text
+    assert "- **TARGET URL:** <https://site.example/fr/contact>" in text
 
 
 def test_summary_table_by_category_and_severity():

@@ -50,6 +50,7 @@ class Language:
     expect: str
     notes: str = ""
     source: str = ""
+    name: str = ""  # the language's English name, for reports; empty: the key is used
 
 
 def load_languages(path: Path = LANGUAGES_FILE) -> dict[str, Language]:
@@ -67,7 +68,8 @@ def load_languages(path: Path = LANGUAGES_FILE) -> dict[str, Language]:
         if expect not in EXPECT:
             raise LangError(f"{path}: language '{key}': expect must be one of {', '.join(EXPECT)}")
         languages[key] = Language(key, str(entry["locale"]), expect,
-                                  str(entry.get("notes") or ""), str(entry.get("source") or ""))
+                                  str(entry.get("notes") or ""), str(entry.get("source") or ""),
+                                  str(entry.get("name") or ""))
     return languages
 
 

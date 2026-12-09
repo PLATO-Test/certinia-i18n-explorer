@@ -8,10 +8,12 @@ import re
 from datetime import datetime
 from typing import Any
 
+from .coverage import primary_of
 from .options import PRESETS
 
 SEVERITIES = ("high", "medium", "low")
-LANGUAGE_NAMES = {"fr": "French", "en": "English", "other": "Other or undeclared language"}
+OTHER_LANGUAGE = "Other or undeclared language"
+DEFAULT_TARGET = "the target language"  # a run without run.target
 STATUS_TEXT = {
     "completed": "completed",
     "budget_exhausted": "budget exhausted",
@@ -21,7 +23,7 @@ STATUS_TEXT = {
 LIMIT_NAMES = {"tool_calls": "tool calls", "screenshots": "screenshots", "time": "time"}
 REVIEW_NOTE = ("> **Review required.** These findings were produced by an AI agent. They are not "
                "deterministic and may be incomplete or wrong. A person who reads both English and "
-               "Canadian French must review each one before acting on it.")
+               "{target} must review each one before acting on it.")
 QUICK_NOTE = ("> **Quick preset.** This run used the quick preset: cheaper and faster, but it finds "
               "fewer problems. For a full check, use `/i18n-explore` (the default preset).")
 OPUS_NOTE = ("> **Opus preset.** This run used the {preset} preset, on Claude Opus: it uses a "
@@ -187,8 +189,19 @@ def _summary_table(findings: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
-def _finding(f: dict[str, Any]) -> list[str]:
-    where = "French" if f["locale"] == "fr" else "English"
+def target_name(run: dict[str, Any]) -> str:
+    """The run's target language as a name (German), or a neutral phrase when the run did not record one."""
+    return (run.get("target") or {}).get("name") or DEFAULT_TARGET
+
+
+def target_label(run: dict[str, Any]) -> str:
+    """The short label of the target language in field names: DE for de_DE, ZH for zh_CN; TARGET if unknown."""
+    return primary_of((run.get("target") or {}).get("language")).upper() or "TARGET"
+
+
+def _finding(f: dict[str, Any], run: dict[str, Any]) -> list[str]:
+    where = target_name(run) if f["locale"] == "target" else "English"
+    label = target_label(run)
     checkpoint = ""
     if f.get("checkpoint"):
         checkpoint = f" · checkpoint {code(f['checkpoint'])}"
@@ -202,17 +215,18 @@ def _finding(f: dict[str, Any]) -> list[str]:
         "",
         f"- **Appears in:** {where} version",
         *in_pass,
-        f"- **FR URL:** {link(f['fr_url'])}",
+        f"- **{label} URL:** {link(f['target_url'])}",
         f"- **EN URL:** {link(f['en_url'])}",
         f"- **Element:** {code(f['element'])}",
         f"- **EN text:** {code(f['en_text'])}",
-        f"- **FR text:** {code(f['fr_text'])}",
+        f"- **{label} text:** {code(f['target_text'])}",
         f"- **Suggested fix:** {code(f['suggested_fix'])}",
         f"- **Evidence:** {_evidence(f['evidence'])}",
     ]
 
 
-def _coverage(coverage: dict[str, Any]) -> list[str]:
+def _coverage(coverage: dict[str, Any], run: dict[str, Any]) -> list[str]:
+    names = {"en": "English", primary_of((run.get("target") or {}).get("language")): target_name(run)}
     lines = ["Taken from the trajectory: the pages and states the agent reached, by the page's declared "
              "language. There is no site map, so pages the agent did not reach are not listed."]
     languages = coverage.get("languages") or {}
@@ -220,7 +234,7 @@ def _coverage(coverage: dict[str, Any]) -> list[str]:
         lines += ["", "No pages were reached."]
     for lang, data in languages.items():
         pages = data["pages"]
-        lines += ["", f"### {LANGUAGE_NAMES.get(lang, lang)}", "",
+        lines += ["", f"### {names.get(lang) or (OTHER_LANGUAGE if lang == 'other' else lang)}", "",
                   f"{len(pages)} pages · {data['dialogs_opened']} dialogs opened · "
                   f"{data['forms_submitted']} form submissions", "",
                   "| Page | Dialogs opened | Forms submitted |", "|---|---|---|"]
@@ -237,7 +251,7 @@ def _coverage(coverage: dict[str, Any]) -> list[str]:
 
 def render(document: dict[str, Any], coverage: dict[str, Any]) -> str:
     run, findings = document["run"], document["findings"]
-    lines = [f"# i18n-explorer report: {run['base_url']}", "", REVIEW_NOTE, ""]
+    lines = [f"# i18n-explorer report: {run['base_url']}", "", REVIEW_NOTE.format(target=target_name(run)), ""]
     if run.get("preset") in PRESET_NOTES:
         lines += [PRESET_NOTES[run["preset"]].format(preset=run["preset"]), ""]
     lines += ["## Run", "", *_metadata(run, len(findings))]
@@ -247,6 +261,6 @@ def render(document: dict[str, Any], coverage: dict[str, Any]) -> str:
     if findings:
         lines += ["", "## Findings"]
         for f in findings:
-            lines += ["", *_finding(f)]
-    lines += ["", "## Coverage", "", *_coverage(coverage), ""]
+            lines += ["", *_finding(f, run)]
+    lines += ["", "## Coverage", "", *_coverage(coverage, run), ""]
     return "\n".join(lines)

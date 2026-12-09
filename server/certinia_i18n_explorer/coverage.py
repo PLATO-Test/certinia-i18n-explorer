@@ -7,22 +7,30 @@ missed.
 
 from typing import Any, Iterable
 
-LANGUAGES = ("fr", "en")
+BASELINE = "en"
 UNKNOWN = "other"
 
 
-def language_of(lang: str | None) -> str:
-    """fr-CA -> fr, en -> en, anything else (or no lang attribute) -> other."""
-    primary = (lang or "").strip().lower().replace("_", "-").split("-")[0]
-    return primary if primary in LANGUAGES else UNKNOWN
+def primary_of(lang: str | None) -> str:
+    """de_DE -> de, fr-CA -> fr, zh_CN -> zh; empty for none."""
+    return (lang or "").strip().lower().replace("_", "-").split("-")[0]
+
+
+def language_of(lang: str | None, target: str | None = None) -> str:
+    """The page's language as a key: en, the run's target language (its primary code, as in de), or other
+    (anything else, or no lang attribute)."""
+    primary = primary_of(lang)
+    return primary if primary and primary in (BASELINE, primary_of(target)) else UNKNOWN
 
 
 def _page(pages: dict[str, dict[str, Any]], path: str, seq: int) -> dict[str, Any]:
     return pages.setdefault(path, {"path": path, "first_seq": seq, "dialogs": [], "forms": []})
 
 
-def build(events: Iterable[dict[str, Any]]) -> dict[str, Any]:
-    """Per language: pages reached, dialogs opened and forms submitted (with how filled)."""
+def build(events: Iterable[dict[str, Any]], target: str | None = None) -> dict[str, Any]:
+    """Per language: pages reached, dialogs opened and forms submitted (with how filled).
+
+    target is the run's target language (run.target.language), so its pages get their own group."""
     languages: dict[str, dict[str, dict[str, Any]]] = {}
     blocked: list[str] = []
     for event in events:
@@ -32,7 +40,7 @@ def build(events: Iterable[dict[str, Any]]) -> dict[str, Any]:
                 blocked.append(url)
         submit = event.get("submit")
         if submit and event.get("path_before"):
-            pages = languages.setdefault(language_of(event.get("lang_before")), {})
+            pages = languages.setdefault(language_of(event.get("lang_before"), target), {})
             page = _page(pages, event["path_before"], seq)
             form = submit.get("form_testid") or f"form #{submit.get('form_index', 0) + 1}"
             entry = next((f for f in page["forms"] if f["form"] == form), None)
@@ -44,13 +52,13 @@ def build(events: Iterable[dict[str, Any]]) -> dict[str, Any]:
         path = event.get("path")
         if not path:
             continue
-        pages = languages.setdefault(language_of(event.get("lang")), {})
+        pages = languages.setdefault(language_of(event.get("lang"), target), {})
         page = _page(pages, path, seq)
         if event.get("dialog_open"):
             for dialog in event.get("dialogs") or []:
                 if dialog not in page["dialogs"]:
                     page["dialogs"].append(dialog)
-    ordered = {lang: languages[lang] for lang in (*LANGUAGES, UNKNOWN) if lang in languages}
+    ordered = {lang: languages[lang] for lang in (BASELINE, primary_of(target), UNKNOWN) if lang in languages}
     return {
         "languages": {
             lang: {

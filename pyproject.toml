@@ -25,4 +25,5 @@ packages = ["server/certinia_i18n_explorer"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests"]  # helpers.py and sfdoubles.py, in any import mode
 addopts = "-ra"

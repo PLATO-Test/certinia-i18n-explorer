@@ -16,16 +16,11 @@ position. Driven through Explorer.call, as the agent calls the tools. Needs Chro
 """
 
 import asyncio
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from certinia_i18n_explorer import server as server_module
-from certinia_i18n_explorer.browser import Org
 from certinia_i18n_explorer.server import Explorer
-
-pytest.importorskip("playwright.async_api")
+from helpers import Handler, text_of
 
 GRID = r"""<!doctype html><html lang=en><title>Home | Salesforce</title>
 <style>.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
@@ -109,46 +104,20 @@ customElements.define("c-time-entry", TimeEntry);
 </script></body></html>"""
 
 
-class Site(BaseHTTPRequestHandler):
-    def log_message(self, *args):
-        pass
-
+class Site(Handler):
     def do_GET(self):
         path = self.path.split("?")[0]
         if path == "/secur/frontdoor.jsp":
-            body = "<!doctype html><script>location.replace('/lightning/page/home')</script>"
+            self.send_body("<!doctype html><script>location.replace('/lightning/page/home')</script>")
         elif path == "/lightning/page/home":
-            body = GRID
+            self.send_body(GRID)
         else:
-            self.send_response(404)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-            return
-        data = body.encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
+            self.not_found()
 
 
 @pytest.fixture
-def site(tmp_path, monkeypatch):
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Site)
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    port = httpd.server_address[1]
-    url = f"http://127.0.0.1:{port}"
-    org = Org(name="local", hosts=frozenset({"127.0.0.1"}), origin=url, scheme="http", port=port)
-    monkeypatch.setenv("I18N_EXPLORER_PROJECT_DIR", str(tmp_path))
-    monkeypatch.setattr(server_module, "salesforce", lambda opts: (
-        url + "/lightning/page/home", org, lambda: url + "/secur/frontdoor.jsp?otp=x"))
-    yield url
-    httpd.shutdown()
-    httpd.server_close()
-
-
-def text_of(result) -> str:
-    return "\n".join(block.text for block in result.content if block.type == "text")
+def site(salesforce_site):
+    return salesforce_site(Site)
 
 
 def cell(row, column, **extra):

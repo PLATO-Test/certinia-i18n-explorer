@@ -4,11 +4,11 @@ import importlib.util
 import json
 import re
 import subprocess
-import sys
 import tomllib
 from importlib.metadata import version
 from pathlib import Path
 
+from helpers import load_sync_venv
 from certinia_i18n_explorer.options import PRESETS, Preset
 from certinia_i18n_explorer.server import RECORD_AGENT, RECORD_SCHEMA, Explorer
 
@@ -194,11 +194,3 @@ def test_session_start_hook_retries_after_a_failed_step(monkeypatch, tmp_path):
     assert not (tmp_path / "data" / "venv" / sync_venv.STAMP).exists()
     # the browser's install command is the Playwright CLI of the locked version
     assert sync_venv.install_browser("root")[-4:] == ["playwright", "install", "--no-shell", "chromium"]
-
-
-def load_sync_venv(monkeypatch):
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)  # hooks/ ships with the plugin
-    spec = importlib.util.spec_from_file_location("sync_venv", ROOT / "hooks" / "sync_venv.py")
-    sync_venv = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(sync_venv)
-    return sync_venv

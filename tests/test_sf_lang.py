@@ -1,67 +1,9 @@
-import json
-from pathlib import Path
 
 import pytest
 
 from certinia_i18n_explorer import sf_lang
-from certinia_i18n_explorer.sf_auth import Role
 from certinia_i18n_explorer.sf_lang import LangError, LanguageSwitcher, Pair, load_languages, parse_pair
-
-FIXTURE = Path(__file__).parent / "fixtures" / "user_locale_describe.json"
-ROLE = Role("staff", "ts-staff", "staff@example.com.test")
-USER_ID = "005FAKE0000001"
-FAKE_TOKEN = "00DFAKE!fake-access-token"
-
-
-def describe_result():
-    return json.loads(FIXTURE.read_text(encoding="utf-8"))["result"]
-
-
-class FakeOrg:
-    """A mocked sf runner with one User record; records every call."""
-
-    def __init__(self, language="en_US", locale="en_CA", username="staff@example.com.test",
-                 fail_update=None, ignore_update=False, stale_reads=0):
-        self.pair = Pair(language, locale)
-        self.username = username
-        self.fail_update = fail_update  # a predicate on the update values, or None
-        self.ignore_update = ignore_update
-        self.stale_reads = stale_reads  # reads after an update that still return the old pair
-        self.calls = []
-
-    @property
-    def updates(self):
-        return [c for c in self.calls if c[:3] == ["data", "update", "record"]]
-
-    def __call__(self, args):
-        self.calls.append(args)
-        assert args[-3:] == ["--target-org", ROLE.alias, "--json"]
-        if args[:2] == ["org", "display"]:
-            return 0, {"result": {"username": self.username, "accessToken": FAKE_TOKEN}}
-        if args[:2] == ["sobject", "describe"]:
-            return 0, {"result": describe_result()}
-        if args[:2] == ["data", "query"]:
-            soql = args[args.index("--query") + 1]
-            if "SELECT Id, Username" in soql:
-                return 0, {"result": {"records": [{"Id": USER_ID, "Username": self.username}]}}
-            assert f"Id = '{USER_ID}'" in soql
-            if self.stale_reads and self.updates:
-                self.stale_reads -= 1
-                return 0, {"result": {"records": [{"LanguageLocaleKey": "xx", "LocaleSidKey": "xx_XX"}]}}
-            return 0, {"result": {"records": [{"LanguageLocaleKey": self.pair.language,
-                                               "LocaleSidKey": self.pair.locale}]}}
-        if args[:3] == ["data", "update", "record"]:
-            assert args[args.index("--sobject") + 1] == "User"
-            assert args[args.index("--record-id") + 1] == USER_ID
-            values = args[args.index("--values") + 1]
-            if self.fail_update and self.fail_update(values):
-                return 1, {"name": "SfError", "message": "INVALID_FIELD: boom\nstack"}
-            if not self.ignore_update:
-                kv = dict(v.split("=", 1) for v in values.split())
-                self.pair = Pair(kv["LanguageLocaleKey"], kv["LocaleSidKey"])
-            return 0, {"result": {"id": USER_ID, "success": True}}
-        raise AssertionError(f"unexpected call {args}")
-
+from sfdoubles import FAKE_TOKEN, ROLE, FakeOrg, describe_result
 
 def switcher(org, languages=None):
     return LanguageSwitcher(ROLE, org, "https://example.my.salesforce.com", languages)

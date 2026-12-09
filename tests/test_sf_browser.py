@@ -8,17 +8,15 @@ not Salesforce and not the internet.
 
 import asyncio
 import json
-import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from certinia_i18n_explorer import server as server_module
 from certinia_i18n_explorer.browser import BrowserSession, Org, Refused, off_limits, redact
-from certinia_i18n_explorer.options import HOME as HOME_PATH, OptionsError, parse
+from certinia_i18n_explorer.options import OptionsError, parse
 from certinia_i18n_explorer.server import Explorer
 from certinia_i18n_explorer.texts import load_texts
+from helpers import Handler, local_org, serve, text_of
 
 SANDBOX = "https://platotech--test.sandbox.my.salesforce.com"
 ORG = Org.from_instance_url(SANDBOX)
@@ -152,57 +150,26 @@ fetch('/aura?r=1').then(() => {
 EMPTY = "<!doctype html><html lang=en><title>Empty</title><body><main><h1>Only a heading</h1></main></body></html>"
 
 
-class Site(BaseHTTPRequestHandler):
-    def log_message(self, *args):
-        pass
-
-    def _send(self, body: str, content_type: str = "text/html; charset=utf-8") -> None:
-        data = body.encode()
-        self.send_response(200)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
-
+class Site(Handler):
     def do_GET(self):
         path = self.path.split("?")[0]
         if path == "/secur/frontdoor.jsp":  # like Salesforce: 200, then a script redirect
-            self._send("<!doctype html><script>setTimeout(() => location.replace('/lightning/page/home'), 100)"
-                       "</script>")
+            self.send_body("<!doctype html><script>setTimeout(() => location.replace('/lightning/page/home'), 100)"
+                           "</script>")
         elif path == "/aura":
             time.sleep(1.2)  # Apex answers while the DOM sits still
-            self._send("{}", "application/json")
+            self.send_body("{}", "application/json")
         elif path == "/lightning/page/home":
-            self._send(HOME)
+            self.send_body(HOME)
         elif path == "/lightning/page/empty":
-            self._send(EMPTY)
+            self.send_body(EMPTY)
         else:
-            self.send_response(404)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-
-
-@pytest.fixture
-def port():
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Site)
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    yield httpd.server_address[1]
-    httpd.shutdown()
-    httpd.server_close()
-
-
-def text_of(result) -> str:
-    return "\n".join(block.text for block in result.content if block.type == "text")
+            self.not_found()
 
 
 def test_a_salesforce_run_settles_collects_toasts_refuses_setup_and_hides_the_frontdoor_url(
-        port, tmp_path, monkeypatch):
-    monkeypatch.setenv("I18N_EXPLORER_PROJECT_DIR", str(tmp_path))
-    site = f"http://127.0.0.1:{port}"
-    org = Org(name="local", hosts=frozenset({"127.0.0.1"}), origin=site, scheme="http", port=port)
-    frontdoor = f"{site}/secur/frontdoor.jsp?otp={SECRET}&startURL=%2Flightning%2Fpage%2Fhome"
-    monkeypatch.setattr(server_module, "salesforce",
-                        lambda opts: (site + HOME_PATH, org, lambda: frontdoor))
+        salesforce_site, tmp_path):
+    site = salesforce_site(Site, otp=SECRET)
 
     async def scenario():
         explorer = Explorer()
@@ -268,3 +235,32 @@ def test_a_salesforce_run_settles_collects_toasts_refuses_setup_and_hides_the_fr
         if file.is_file() and file.suffix != ".png":
             content = file.read_text(encoding="utf-8")
             assert SECRET not in content and "frontdoor.jsp?otp" not in content, file.name
+
+
+def test_the_browser_locale_follows_the_pass():
+    """navigator.language and the Accept-Language header: en-US first, then the target; no fixed fr-CA."""
+    seen: list[str] = []
+
+    class Echo(Handler):
+        def do_GET(self):
+            seen.append(self.headers.get("Accept-Language", ""))
+            self.send_body("<html><body>ok</body></html>")
+
+    async def scenario(site) -> list[str]:
+        session = BrowserSession(base_url=site + "/", messages=load_texts(), org=local_org(site))
+        await session.start()
+        try:
+            out = []
+            for locale in (None, "de-DE", "zh-CN"):
+                if locale:
+                    await session.set_locale(locale)
+                await session.page.goto(site + "/")
+                out.append(await session.page.evaluate("navigator.language"))
+            return out
+        finally:
+            await session.close()
+
+    with serve(Echo) as site:
+        languages = asyncio.run(scenario(site))
+    assert languages == ["en-US", "de-DE", "zh-CN"]
+    assert seen == ["en-US", "de-DE", "zh-CN"]  # the whole header: what the report calls the browser locale

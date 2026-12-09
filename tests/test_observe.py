@@ -11,7 +11,6 @@ from certinia_i18n_explorer.findings import load_schema
 from certinia_i18n_explorer.observe import long_path, observe, usage
 from certinia_i18n_explorer.server import Explorer
 from certinia_i18n_explorer.session import RunInfo, Session
-from certinia_i18n_explorer.texts import load_texts
 
 RUN_ID = "20261005-120000-localhost-5002"
 NOW = datetime(2026, 10, 5, 12, 3, tzinfo=timezone.utc)

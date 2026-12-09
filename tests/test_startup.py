@@ -1,26 +1,18 @@
 """The SessionStart hook waits for this session's server; the server answers before its heavy imports."""
 
-import importlib.util
 import json
 import os
 import subprocess
 import sys
 import threading
 import time
-from pathlib import Path
 
+from helpers import load_sync_venv
 from certinia_i18n_explorer import startup
 
-ROOT = Path(__file__).resolve().parents[1]
 SESSION = "0b6f4c1e-7d2a-4c55-9e1a-2f3b4c5d6e7f"
 
 
-def load_sync_venv(monkeypatch):
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)  # hooks/ ships with the plugin
-    spec = importlib.util.spec_from_file_location("sync_venv", ROOT / "hooks" / "sync_venv.py")
-    sync_venv = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(sync_venv)
-    return sync_venv
 
 
 def fast(sync_venv, monkeypatch, start=0.3, ready=1.0):

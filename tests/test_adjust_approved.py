@@ -9,18 +9,15 @@ the scan is never posted: the route guard aborts it. Needs Chromium.
 
 import asyncio
 import json
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs
+from pathlib import Path
+from urllib.parse import parse_qs, urlencode
 
 import pytest
 
 from certinia_i18n_explorer import browser
-from certinia_i18n_explorer.browser import (BrowserSession, Org, ToolError, adjust_request_ids, aura_succeeded,
-                                              redact_aura_post)
+from certinia_i18n_explorer.browser import BrowserSession, ToolError, adjust_request_ids, aura_succeeded, redact_aura_post
 from certinia_i18n_explorer.texts import load_texts
-
-pytest.importorskip("playwright.async_api")
+from helpers import Handler, local_org, serve
 
 T1, T2, T3 = "aHW000000000101", "aHW000000000102", "aHW000000000103"
 
@@ -85,59 +82,39 @@ class State:
     leave_unsaved = False
 
 
-class Site(BaseHTTPRequestHandler):
-    def log_message(self, *args):
-        pass
-
-    def _send(self, body, kind="text/html; charset=utf-8"):
-        data = body.encode()
-        self.send_response(200)
-        self.send_header("Content-Type", kind)
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
-
+class Site(Handler):
     def do_GET(self):
         path = self.path.split("?")[0]
         if path == "/secur/frontdoor.jsp":
-            self._send("<!doctype html><script>location.replace('/lightning/page/home')</script>")
+            self.send_body("<!doctype html><script>location.replace('/lightning/page/home')</script>")
         elif path == "/lightning/page/home":
             page = PAGE.replace("__APPROVED__", json.dumps(State.approved))
             if State.leave_unsaved and State.posts:  # the page still shows the Unsaved copy after the reload
                 page = page.replace("<h1>Home</h1>", "<h1>Home</h1><div role=row><span>Unsaved</span></div>")
-            self._send(page)
+            self.send_body(page)
         else:
-            self.send_response(404)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
+            self.not_found()
 
     def do_POST(self):
         post = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
         message = json.loads(parse_qs(post)["message"][0])
         params = message["actions"][0]["params"].get("params")
         if not params:  # the extra POST that only names the method
-            self._send("{}", "application/json")
+            self.send_body("{}", "application/json")
             return
         State.posts.append(post)
         done = params["timecardId"]
         if not State.leave_unsaved:
             State.approved = [t for t in State.approved if t != done]
-        self._send(State.answer, "application/json")
+        self.send_body(State.answer, "application/json")
 
 
 @pytest.fixture
 def browser_session():
     State.approved, State.posts, State.answer, State.leave_unsaved = [T1, T2], [], SUCCESS, False
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Site)
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    port = httpd.server_address[1]
-    url = f"http://127.0.0.1:{port}"
-    org = Org(name="local", hosts=frozenset({"127.0.0.1"}), origin=url, scheme="http", port=port)
-    session = BrowserSession(base_url=url + "/lightning/page/home", messages=load_texts(), org=org,
+    with serve(Site) as url:
+        yield BrowserSession(base_url=url + "/lightning/page/home", messages=load_texts(), org=local_org(url),
                              opener=lambda: url + "/secur/frontdoor.jsp?otp=x")
-    yield session
-    httpd.shutdown()
-    httpd.server_close()
 
 
 def drive(session, ids):
@@ -198,7 +175,6 @@ def test_an_unsaved_row_left_after_the_reload_is_an_error(browser_session):
 
 
 def message(*actions):
-    from urllib.parse import urlencode
     return urlencode({"message": json.dumps({"actions": list(actions)}), "aura.token": "t"})
 
 
@@ -232,7 +208,6 @@ def test_the_real_bodies_of_a_live_adjust():
     """The two POSTs of run 20261208-152143 that name adjustTimecard (token and context left out): a telemetry
     call whose interactionKey names it (no timecard Id; the first guard refused it, runs 2 and 3), then the
     action itself."""
-    from pathlib import Path
     telemetry, action = json.loads((Path(__file__).parent / "fixtures" / "adjust_requests.json").read_text("utf-8"))
     assert adjust_request_ids(telemetry["body"]) == []
     assert adjust_request_ids(action["body"]) == ["aHWAq0000001pmrOAA"]

@@ -3,144 +3,19 @@
 The sf CLI is a mock (a User with a language, a Contact, timecard headers); the browser is a stub.
 """
 
-import asyncio
 import json
 from types import SimpleNamespace
 
 import pytest
 
 from certinia_i18n_explorer import server as server_module
-from certinia_i18n_explorer.browser import Org, SetupError, ToolError, redact
-from certinia_i18n_explorer.findings import load_schema
+from certinia_i18n_explorer.browser import Org, SetupError, ToolError
 from certinia_i18n_explorer.options import OptionsError, parse
-from certinia_i18n_explorer.passes import PassError, PassRecord, Passes, browser_locale, lang_matches
+from certinia_i18n_explorer.passes import PassError, PassRecord, browser_locale, lang_matches
 from certinia_i18n_explorer.server import Explorer
-from certinia_i18n_explorer.session import RunInfo, Session
-from certinia_i18n_explorer.budget import Limits
-from certinia_i18n_explorer.sf_auth import Role
 from certinia_i18n_explorer.sf_lang import Pair
-from certinia_i18n_explorer.texts import load_texts
-from test_sf_lang import FAKE_TOKEN, ROLE, USER_ID, FakeOrg
-
-CONTACT_ID = "003FAKE0000001"
-MANAGER = Role("manager", "ts-manager", "manager@example.com.test")
-MANAGER_ID = "005FAKE0000002"
-OTHER_ID = "005FAKE0000003"
-WORKITEM = "04iFAKE00000001"
-
-
-def timecard(record_id, status="Saved"):
-    return {"Id": record_id, "pse__Status__c": status, "pse__Submitted__c": status in ("Submitted", "Approved")}
-
-
-class PsaOrg(FakeOrg):
-    """FakeOrg plus the resource Contact, the week's timecard headers (Id, status, Submitted), the delete,
-    the Manager, the approval workitems and the manager's alias (user lookup and the REST Reject)."""
-
-    def __init__(self, timecards=(), contacts=1, fail_delete=None, manager=MANAGER.username, manager_alias_user=None,
-                 workitem_status="Pending", workitem_actor=MANAGER_ID, workitems=None, reject_ok=True,
-                 manager_logged_in=True, **kw):
-        super().__init__(**kw)
-        self.timecards = list(timecards)
-        self.contacts = contacts
-        self.fail_delete = fail_delete
-        self.manager = manager  # the Username of staff's User.Manager
-        self.manager_alias_user = manager_alias_user or MANAGER.username
-        self.workitem_status, self.workitem_actor, self.workitems = workitem_status, workitem_actor, workitems
-        self.reject_ok = reject_ok
-        self.manager_logged_in = manager_logged_in
-        self.deleted, self.rejects, self.log = [], [], []
-
-    def _manager_call(self, args):
-        assert args[-3:] == ["--target-org", MANAGER.alias, "--json"]
-        self.calls.append(args)
-        self.log.append("manager:" + " ".join(args[:2]))
-        if not self.manager_logged_in:
-            return 1, {"name": "NamedOrgNotFoundError", "message": "No authorization information found"}
-        if args[:2] == ["org", "display"]:
-            return 0, {"result": {"username": self.manager_alias_user}}
-        if args[:2] == ["data", "query"]:
-            return 0, {"result": {"records": [{"Id": MANAGER_ID, "Username": self.manager_alias_user}]}}
-        if args[:3] == ["api", "request", "rest"]:
-            assert args[3] == "/services/data/v68.0/process/approvals/" and args[args.index("--method") + 1] == "POST"
-            body_arg = args[args.index("--body") + 1]
-            assert body_arg.startswith("@")
-            body = json.loads(open(body_arg[1:], encoding="utf-8").read())  # the file exists during the call
-            request = body["requests"][0]
-            assert request["actionType"] == "Reject" and request["comments"]
-            self.rejects.append(request["contextId"])
-            if not self.reject_ok:
-                return 0, {"result": {"statusCode": 400, "headers": {"x": "secret"}, "body": [{"success": False}]}}
-            target = next(t for t in self.timecards if t.get("_workitem", WORKITEM) == request["contextId"])
-            target["pse__Status__c"], target["pse__Submitted__c"] = "Rejected", False
-            return 0, {"result": {"statusCode": 200, "headers": {"x": "secret"},
-                                  "body": [{"success": True, "instanceStatus": "Rejected"}]}}
-        raise AssertionError(f"unexpected manager call {args}")
-
-    def __call__(self, args):
-        if args[-2:-1] == [MANAGER.alias]:
-            return self._manager_call(args)
-        if args[:2] == ["data", "query"]:
-            soql = args[args.index("--query") + 1]
-            if "FROM Contact" in soql:
-                assert f"pse__Salesforce_User__c = '{USER_ID}'" in soql
-                self.calls.append(args)
-                return 0, {"result": {"records": [{"Id": CONTACT_ID}] * self.contacts}}
-            if "FROM pse__Timecard_Header__c" in soql:
-                assert f"pse__Resource__c = '{CONTACT_ID}'" in soql
-                assert "pse__Start_Date__c <= TODAY AND pse__End_Date__c >= TODAY" in soql
-                self.calls.append(args)
-                self.log.append("scan")
-                return 0, {"result": {"records": [{k: v for k, v in t.items() if not k.startswith("_")}
-                                                  for t in self.timecards]}}
-            if "FROM User WHERE Id" in soql and "Manager.Username" in soql:
-                self.calls.append(args)
-                manager = ({"Username": self.manager} if self.manager else None)
-                return 0, {"result": {"records": [{"ManagerId": MANAGER_ID if self.manager else None,
-                                                   "Manager": manager}]}}
-            if "FROM ProcessInstanceWorkitem" in soql:
-                self.calls.append(args)
-                self.log.append("workitems")
-                rows = [{"Id": t.get("_workitem", WORKITEM), "ActorId": self.workitem_actor,
-                         "ProcessInstance": {"Status": self.workitem_status, "TargetObjectId": t["Id"]}}
-                        for t in self.timecards if t["pse__Status__c"] == "Submitted"]
-                return 0, {"result": {"records": rows if self.workitems is None else self.workitems}}
-        if args[:3] == ["data", "delete", "record"]:
-            self.calls.append(args)
-            assert args[args.index("--sobject") + 1] == "pse__Timecard_Header__c"
-            record_id = args[args.index("--record-id") + 1]
-            if self.fail_delete == record_id:
-                return 1, {"name": "SfError", "message": "ENTITY_IS_LOCKED"}
-            self.log.append(f"delete:{record_id}")
-            self.deleted.append(record_id)
-            self.timecards = [t for t in self.timecards if t["Id"] != record_id]
-            return 0, {"result": {"id": record_id, "success": True}}
-        return super().__call__(args)
-
-    @property
-    def writes(self):
-        return [c for c in self.calls if c[:2] in (["data", "update"], ["data", "delete"])
-                or c[:3] == ["api", "request", "rest"]]
-
-
-class Adjuster:
-    """The injected adjust: records its calls, and cancels the Approved timecards like the page would."""
-
-    def __init__(self, org, cancel=True):
-        self.org, self.cancel, self.calls = org, cancel, []
-
-    def __call__(self, ids):
-        self.calls.append((list(ids), str(self.org.pair)))  # the user's language when it ran
-        self.org.log.append("adjust")
-        if self.cancel:
-            for t in self.org.timecards:
-                if t["Id"] in ids:
-                    t["pse__Status__c"], t["pse__Submitted__c"] = "Canceled", False
-        return list(ids)
-
-
-def passes(org, target="fr:fr_CA", adjust=None, roles=(ROLE, MANAGER)):
-    return Passes(ROLE, org, "https://example.my.salesforce.com", target, roles=roles, adjust=adjust)
+from sfdoubles import (FAKE_TOKEN, FRONTDOOR_SECRET, FRONTDOOR_URL, MANAGER_ID, OTHER_ID, ROLE, WORKITEM, Adjuster,
+                       FakeBrowser, PsaOrg, make_session, passes, result_text, run, timecard)
 
 
 # --- --lang ---------------------------------------------------------------------------------
@@ -445,95 +320,6 @@ def test_checkpoint_names_and_references():
 
 # --- the session: the tools and every way out -----------------------------------------------------
 
-class FakePage:
-    url = "https://example.lightning.force.com/lightning/page/home"
-
-
-FRONTDOOR_SECRET = "otpFAKE0123456789"  # a one-time login token the browser knows (BrowserSession._secrets)
-FRONTDOOR_URL = f"https://example.my.salesforce.com/secur/frontdoor.jsp?otp={FRONTDOOR_SECRET}&startURL=%2F"
-
-
-class FakeBrowser:
-    """The parts of BrowserSession a Salesforce run uses; the page's language follows the user's."""
-
-    def __init__(self, org, shows=None):
-        self.sf = org
-        self.shows = shows  # the html lang to show whatever the user's language is
-        self.org = Org.from_instance_url("https://example.my.salesforce.com")
-        self.page = FakePage()
-        self.origin = self.org.origin
-        self.settle_cap_s = 30
-        self.blocked_navigations, self.native_dialogs = [], []
-        self.opened = 0
-        self.locales = []  # the browser locale at each open_org
-        self.locale = "en-US"
-        self.closed = False
-
-    async def start(self):
-        pass
-
-    async def close(self):
-        self.closed = True
-
-    def info(self):
-        return {"name": "chromium", "version": "1", "playwright_version": "1", "mode": "headless",
-                "viewport": {"width": 1, "height": 1}}
-
-    async def set_locale(self, locale):
-        self.locale = locale
-
-    async def open_org(self):
-        self.opened += 1
-        self.locales.append(self.locale)
-        return self.page.url, "Home"
-
-    async def adjust_approved(self, ids):
-        """The page's Adjust: cancels the Approved timecards in the mocked org."""
-        self.adjusted_in = str(self.sf.pair)
-        for t in self.sf.timecards:
-            if t["Id"] in ids:
-                t["pse__Status__c"], t["pse__Submitted__c"] = "Canceled", False
-        return list(ids)
-
-    async def state(self):
-        language = self.shows or self.sf.pair.language
-        return {"url": self.page.url, "path": "/lightning/page/home", "lang": language, "dialog_open": False,
-                "dialogs": [], "forms": 0, "testids": []}
-
-    async def take_toasts(self):
-        return []
-
-    def take_settle(self):
-        return None
-
-    def redact(self, text):
-        return redact(text, (FRONTDOOR_SECRET,))
-
-    async def read_page(self, cap):  # the page shows a login link: its token must not reach an output
-        return f"page text in {(await self.state())['lang']}\nlink {FRONTDOOR_URL}"
-
-    async def screenshot(self, full_page, path):
-        path.write_bytes(b"png")
-        return b"png", False
-
-
-def make_session(tmp_path, org, target="fr:fr_CA", shows=None):
-    info = RunInfo(run_id="run", base_url="https://example.my.salesforce.com/lightning/page/home",
-                   plugin_version="0", preset="default", model_configured="m", effort_configured="high",
-                   run_dir=tmp_path / "run", display_dir="run", role="staff")
-    browser = FakeBrowser(org, shows)
-    return Session(info=info, texts=load_texts(), limits=Limits(), browser=browser, schema=load_schema(),
-                   passes=passes(org, target))
-
-
-def run(coro):
-    return asyncio.run(coro)
-
-
-def text_of(result):
-    return "\n".join(b["text"] for b in result["content"] if b["type"] == "text")
-
-
 async def two_passes(session):
     await session.start("--role staff --lang fr:fr_CA")
     first = await session.call("checkpoint", {"name": "timecard-empty"})
@@ -547,12 +333,12 @@ def test_a_run_with_two_passes(tmp_path):
     org = PsaOrg(language="de", locale="de_DE")
     session = make_session(tmp_path, org)
     first, second, ref, none = run(two_passes(session))
-    assert "pass 1 of 2 (en_US:en_CA)" in text_of(first) and "reference" not in text_of(first)
-    assert "pass 2 of 2" in text_of(second) and "fr:fr_CA" in text_of(second) and "timecard-empty" in text_of(second)
-    assert "reference from pass 1" in text_of(ref) and "page text in en_US" in text_of(ref)
-    assert "no reference" in text_of(none) and not none.get("is_error")
+    assert "pass 1 of 2 (en_US:en_CA)" in result_text(first) and "reference" not in result_text(first)
+    assert "pass 2 of 2" in result_text(second) and "fr:fr_CA" in result_text(second) and "timecard-empty" in result_text(second)
+    assert "reference from pass 1" in result_text(ref) and "page text in en_US" in result_text(ref)
+    assert "no reference" in result_text(none) and not none.get("is_error")
     again = run(session.call("next_pass", {}))
-    assert "already called" in text_of(again)
+    assert "already called" in result_text(again)
     assert session.browser.opened == 2  # a fresh frontdoor URL for each pass
     assert session.browser.locales == ["en-US", "fr-CA"]  # Accept-Language: the baseline, then the target
     assert (tmp_path / "run" / "screenshots" / "checkpoint-p1-timecard-empty.png").is_file()
@@ -567,10 +353,10 @@ def test_a_run_with_two_passes(tmp_path):
     finding = {"category": "missing_translation", "severity": "low", "locale": "target", "target_url": session.browser.page.url,
                "en_url": None, "element": None, "target_text": "Save", "en_text": None, "suggested_fix": None,
                "description": f"d {FRONTDOOR_URL} {FRONTDOOR_SECRET}", "checkpoint": "timecard-empty"}
-    assert "recorded" in text_of(run(session.call("report_finding", finding)))
-    bad = text_of(run(session.call("report_finding", dict(finding, checkpoint="nope"))))
+    assert "recorded" in result_text(run(session.call("report_finding", finding)))
+    bad = result_text(run(session.call("report_finding", dict(finding, checkpoint="nope"))))
     assert "not a checkpoint of this pass" in bad and "timecard-empty" in bad
-    result = text_of(run(session.call("finish", {"summary": "done"})))
+    result = result_text(run(session.call("finish", {"summary": "done"})))
     assert "language restored to de:de_DE" in result and org.pair == Pair("de", "de_DE")
     document = json.loads((tmp_path / "run" / "findings.json").read_text("utf-8"))
     f = document["findings"][0]
@@ -609,7 +395,7 @@ def test_the_tools_are_refused_without_passes(tmp_path):
     run(session.start("--role staff"))
     for tool, args in (("checkpoint", {"name": "x"}), ("next_pass", {})):
         result = run(session.call(tool, args))
-        assert "no passes" in text_of(result)
+        assert "no passes" in result_text(result)
     assert org.writes == []
 
 
@@ -642,7 +428,7 @@ def test_a_language_the_browser_does_not_show_is_reported_by_next_pass(tmp_path)
     run(session.start("x"))
     session.browser.shows = "en"  # the page stays English after the switch
     result = run(session.call("next_pass", {}))
-    assert result.get("is_error") and "not in the pass's language" in text_of(result)
+    assert result.get("is_error") and "not in the pass's language" in result_text(result)
     run(session.close())
     assert org.pair == Pair("de", "de_DE")
 
@@ -653,7 +439,7 @@ def test_a_blocked_week_refuses_next_pass_and_the_run_goes_on(tmp_path):
     run(session.start("x"))
     org.timecards = [timecard("a0X000000000009", "Draft")]
     result = run(session.call("next_pass", {}))
-    assert "does not handle" in text_of(result) and org.pair == Pair("en_US", "en_CA")
+    assert "does not handle" in result_text(result) and org.pair == Pair("en_US", "en_CA")
     run(session.close())
     assert org.pair == Pair("de", "de_DE")
 
@@ -663,7 +449,7 @@ def test_a_failed_restore_reaches_the_agent_and_blocks_the_next_run(tmp_path, mo
     session = make_session(tmp_path, org)
     run(session.start("x"))
     org.fail_update = lambda values: True
-    result = text_of(run(session.call("finish", {"summary": "s"})))
+    result = result_text(run(session.call("finish", {"summary": "s"})))
     assert "could not restore" in result and "set it back by hand" in result
     explorer = Explorer()
     explorer.session = session
@@ -729,12 +515,12 @@ def test_an_english_finding_in_pass_two_names_its_pass_one_checkpoint(tmp_path):
                "element": None, "target_text": None, "en_text": "1 Saved timecards", "suggested_fix": None,
                "description": "d", "checkpoint": "submit-dialog"}
     french = dict(english, locale="target", target_url=url, en_url=None, target_text="1 cartes", en_text=None)
-    assert "recorded (finding 1)" in text_of(run(session.call("report_finding", english)))
-    assert "recorded (finding 2)" in text_of(run(session.call("report_finding", dict(english, checkpoint="home"))))
-    assert "recorded (finding 3)" in text_of(run(session.call("report_finding", dict(english, checkpoint=None))))
-    refused = text_of(run(session.call("report_finding", french)))  # a French finding: its own pass only
+    assert "recorded (finding 1)" in result_text(run(session.call("report_finding", english)))
+    assert "recorded (finding 2)" in result_text(run(session.call("report_finding", dict(english, checkpoint="home"))))
+    assert "recorded (finding 3)" in result_text(run(session.call("report_finding", dict(english, checkpoint=None))))
+    refused = result_text(run(session.call("report_finding", french)))  # a French finding: its own pass only
     assert "'submit-dialog' is not a checkpoint of this pass (checkpoints: home)" in refused, refused
-    assert "recorded (finding 4)" in text_of(run(session.call("report_finding", dict(french, checkpoint="home"))))
+    assert "recorded (finding 4)" in result_text(run(session.call("report_finding", dict(french, checkpoint="home"))))
     run(session.call("finish", {"summary": "done"}))
 
     findings = json.loads((tmp_path / "run" / "findings.json").read_text("utf-8"))["findings"]
@@ -758,7 +544,7 @@ def test_in_pass_two_an_english_finding_cannot_name_a_checkpoint_of_pass_two_onl
     finding = {"category": "plural", "severity": "low", "locale": "en", "target_url": None,
                "en_url": session.browser.page.url, "element": None, "target_text": None, "en_text": "x",
                "suggested_fix": None, "description": "d", "checkpoint": "only-in-two"}
-    text = text_of(run(session.call("report_finding", finding)))
+    text = result_text(run(session.call("report_finding", finding)))
     assert "is not a checkpoint of pass 1 (a finding with locale en names a checkpoint of the English pass)" \
         " (checkpoints: none)" in text, text
 
@@ -789,7 +575,7 @@ def test_a_run_cleans_every_status_and_says_so(tmp_path):
     assert "2 timecards deleted (of them 1 rejected first), 1 Approved adjusted to Canceled, 1 Canceled left" in started
     assert session.browser.adjusted_in == "en_US:en_CA" and org.rejects == [WORKITEM]
     org.timecards.append(timecard(A5, "Approved"))
-    second = text_of(run(session.call("next_pass", {})))
+    second = result_text(run(session.call("next_pass", {})))
     assert "1 Approved adjusted to Canceled" in second and session.browser.adjusted_in == "en_US:en_CA"
     assert org.pair == Pair("fr", "fr_CA")
     run(session.call("finish", {"summary": "s"}))

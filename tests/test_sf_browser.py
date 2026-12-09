@@ -9,9 +9,11 @@ not Salesforce and not the internet.
 import asyncio
 import json
 import time
+from types import SimpleNamespace
 
 import pytest
 
+from certinia_i18n_explorer import server as server_module
 from certinia_i18n_explorer.browser import BrowserSession, Org, Refused, off_limits, origin_of, redact
 from certinia_i18n_explorer.server import Explorer
 from certinia_i18n_explorer.texts import load_texts
@@ -170,75 +172,119 @@ class Site(Handler):
             self.not_found()
 
 
+@pytest.fixture(scope="module")
+def salesforce_run(tmp_path_factory):
+    """One run on the imitation of Salesforce, shared by the tests below: read, a click that raises a toast, a
+    fill, the ways out of the org and to Setup and the old Time Entry page, and a page that never settles."""
+    project = tmp_path_factory.mktemp("salesforce-run")
+    with serve(Site) as site, pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("I18N_EXPLORER_PROJECT_DIR", str(project))
+        frontdoor = f"{site}/secur/frontdoor.jsp?otp={SECRET}&startURL=%2Flightning%2Fpage%2Fhome"
+        monkeypatch.setattr(server_module, "salesforce",
+                            lambda opts: (site + "/lightning/page/home", local_org(site), lambda: frontdoor))
+
+        async def scenario():
+            explorer = Explorer()
+            r = {"start": await explorer.call("start_run", {"arguments": "--role staff --max-tool-calls 30"})}
+            r["read"] = await explorer.call("read_page", {})
+            r["today"] = await explorer.call("click", {"target": {"role": "button", "name": "Today"}})
+            r["fill"] = await explorer.call("fill", {"target": {"role": "textbox", "name": "Hours"}, "value": "8"})
+            r["setup_link"] = await explorer.call("click", {"target": {"role": "link", "name": "Setup"}})
+            r["setup_tab"] = await explorer.call("click", {"target": {"role": "link", "name": "Setup tab"}})
+            r["elsewhere"] = await explorer.call("click", {"target": {"role": "link", "name": "Elsewhere"}})
+            r["nav_setup"] = await explorer.call("navigate", {"url": "/lightning/setup/SetupOneHome/home"})
+            r["old_link"] = await explorer.call("click", {"target": {"role": "link", "name": "Time Entry"}})
+            r["old_menu"] = await explorer.call("click", {"target": {"role": "button", "name": "Time Entry menu"}})
+            r["nav_old"] = await explorer.call("navigate", {"url": "/lightning/n/pse__Time_Entry"})
+            r["nav_off"] = await explorer.call("navigate", {"url": "https://elsewhere.example/x"})
+            explorer.session.browser.settle_cap_s = 1.5
+            r["empty"] = await explorer.call("navigate", {"url": "/lightning/page/empty"})
+            r["finish"] = await explorer.call("finish", {"summary": "salesforce browser test"})
+            await explorer.close()
+            return r
+
+        results = asyncio.run(scenario())
+    (run_dir,) = (project / "i18n-explorer-runs").iterdir()
+    return SimpleNamespace(
+        site=site, home=f"{site}/lightning/page/home", run_dir=run_dir,
+        text={k: text_of(v) for k, v in results.items()}, errors={k for k, v in results.items() if v.is_error},
+        events=[json.loads(line) for line in (run_dir / "trajectory.jsonl").read_text(encoding="utf-8").splitlines()])
+
+
 @pytest.mark.browser
-def test_a_salesforce_run_settles_collects_toasts_refuses_setup_and_hides_the_frontdoor_url(
-        salesforce_site, tmp_path):
-    site = salesforce_site(Site, otp=SECRET)
+def test_salesforce_run_no_step_is_an_error(salesforce_run):
+    assert salesforce_run.errors == set(), salesforce_run.text
 
-    async def scenario():
-        explorer = Explorer()
-        r = {"start": await explorer.call("start_run", {"arguments": "--role staff --max-tool-calls 30"})}
-        r["read"] = await explorer.call("read_page", {})
-        r["today"] = await explorer.call("click", {"target": {"role": "button", "name": "Today"}})
-        r["fill"] = await explorer.call("fill", {"target": {"role": "textbox", "name": "Hours"}, "value": "8"})
-        r["setup_link"] = await explorer.call("click", {"target": {"role": "link", "name": "Setup"}})
-        r["setup_tab"] = await explorer.call("click", {"target": {"role": "link", "name": "Setup tab"}})
-        r["elsewhere"] = await explorer.call("click", {"target": {"role": "link", "name": "Elsewhere"}})
-        r["nav_setup"] = await explorer.call("navigate", {"url": "/lightning/setup/SetupOneHome/home"})
-        r["old_link"] = await explorer.call("click", {"target": {"role": "link", "name": "Time Entry"}})
-        r["old_menu"] = await explorer.call("click", {"target": {"role": "button", "name": "Time Entry menu"}})
-        r["nav_old"] = await explorer.call("navigate", {"url": "/lightning/n/pse__Time_Entry"})
-        r["nav_off"] = await explorer.call("navigate", {"url": "https://elsewhere.example/x"})
-        explorer.session.browser.settle_cap_s = 1.5
-        r["empty"] = await explorer.call("navigate", {"url": "/lightning/page/empty"})
-        r["finish"] = await explorer.call("finish", {"summary": "salesforce browser test"})
-        await explorer.close()
-        return r
 
-    r = asyncio.run(scenario())
-    home = f"{site}/lightning/page/home"
-    assert not r["start"].is_error, text_of(r["start"])
-    assert f'opened {home} as role staff · title "Home | Salesforce"' in text_of(r["start"])
-    # settle waited for the slow request: the content is there at once
-    assert "Nothing to see here yet" in text_of(r["read"])
-    assert "Loading..." not in text_of(r["read"])
-    assert 'toast (info): "You are currently viewing the current week."' in text_of(r["today"])
-    assert "Info notification" not in text_of(r["today"])
+@pytest.mark.browser
+def test_salesforce_run_opens_the_org_as_the_role(salesforce_run):
+    assert f'opened {salesforce_run.home} as role staff · title "Home | Salesforce"' in salesforce_run.text["start"]
+    assert salesforce_run.events[0]["url"] == salesforce_run.home
+    run = json.loads((salesforce_run.run_dir / "findings.json").read_text(encoding="utf-8"))["run"]
+    assert (run["base_url"], run["effective_origin"]) == (salesforce_run.home, salesforce_run.site)
+
+
+@pytest.mark.browser
+def test_salesforce_run_settles_on_the_slow_request(salesforce_run):
+    assert "Nothing to see here yet" in salesforce_run.text["read"] and "Loading..." not in salesforce_run.text["read"]
+    start = salesforce_run.events[0]
+    assert start["settle"]["settled"] and start["settle"]["ms"] >= 1000, start["settle"]
+    fill = next(e for e in salesforce_run.events if e["tool"] == "fill")
+    assert fill["settle"]["settled"], fill
+    assert 'value now "8"' in salesforce_run.text["fill"]
+
+
+@pytest.mark.browser
+def test_salesforce_run_a_page_that_never_settles_says_so(salesforce_run):
+    assert "note: the page was still loading after 1.5 s (waiting for: content)." in salesforce_run.text["empty"]
+
+
+@pytest.mark.browser
+def test_salesforce_run_collects_the_toast_of_an_action(salesforce_run):
+    text = salesforce_run.text["today"]
+    assert 'toast (info): "You are currently viewing the current week."' in text and "Info notification" not in text
+    today = next(e for e in salesforce_run.events if e["tool"] == "click" and e["args"]["target"]["name"] == "Today")
+    assert today["toasts"] == [{"kind": "info", "title": "", "message": "You are currently viewing the current week."}]
+
+
+@pytest.mark.browser
+def test_salesforce_run_refuses_setup_by_link_new_tab_and_navigate(salesforce_run):
+    site, home, text = salesforce_run.site, salesforce_run.home, salesforce_run.text
     for name in ("setup_link", "setup_tab"):
-        assert not r[name].is_error, text_of(r[name])
         assert (f"refused: the action led to {site}/lightning/setup/SetupOneHome/home, which is Setup or log out "
-                f"and off limits in this run. The browser is back on {home}.") in text_of(r[name]), name
-    assert ("refused: the action led out of the Salesforce org to https://elsewhere.example/x. "
-            f"The browser is back on {home}.") in text_of(r["elsewhere"])
-    assert "refused: /lightning/setup/SetupOneHome/home is Setup or log out" in text_of(r["nav_setup"])
+                f"and off limits in this run. The browser is back on {home}.") in text[name], name
+    assert "refused: /lightning/setup/SetupOneHome/home is Setup or log out" in text["nav_setup"]
+
+
+@pytest.mark.browser
+def test_salesforce_run_refuses_the_old_time_entry_page(salesforce_run):
+    site, home, text = salesforce_run.site, salesforce_run.home, salesforce_run.text
     for name in ("old_link", "old_menu"):
         assert (f"refused: the action led to {site}/lightning/n/pse__Time_Entry, the old Time Entry page, which "
                 f"this org does not use and this run does not test. The browser is back on {home}. The timesheet "
-                "is the Time Entry tab on the home page.") in text_of(r[name]), (name, text_of(r[name]))
+                "is the Time Entry tab on the home page.") in text[name], (name, text[name])
     assert ("refused: /lightning/n/pse__Time_Entry is the old Time Entry page, which this org does not use and "
             "this run does not test. The timesheet is the Time Entry tab on the home page (/lightning/page/home).") \
-        in text_of(r["nav_old"])
-    assert "refused: https://elsewhere.example/x is not in the Salesforce org (127.0.0.1)" in text_of(r["nav_off"])
-    assert ("note: the page was still loading after 1.5 s (waiting for: content)."
-            in text_of(r["empty"])), text_of(r["empty"])
+        in text["nav_old"]
 
-    (run_dir,) = (tmp_path / "i18n-explorer-runs").iterdir()
-    events = [json.loads(line) for line in (run_dir / "trajectory.jsonl").read_text(encoding="utf-8").splitlines()]
-    start = events[0]
-    assert start["settle"]["settled"] and start["settle"]["ms"] >= 1000, start["settle"]
-    assert start["url"] == home
-    today = next(e for e in events if e["tool"] == "click" and e["args"]["target"]["name"] == "Today")
-    assert today["toasts"] == [{"kind": "info", "title": "",
-                                "message": "You are currently viewing the current week."}]
-    fill = next(e for e in events if e["tool"] == "fill")
-    assert fill["settle"]["settled"], fill
-    assert 'value now "8"' in text_of(r["fill"])
-    run = json.loads((run_dir / "findings.json").read_text(encoding="utf-8"))["run"]
-    assert (run["base_url"], run["effective_origin"]) == (home, site)
-    for file in run_dir.rglob("*"):
-        if file.is_file() and file.suffix != ".png":
-            content = file.read_text(encoding="utf-8")
-            assert SECRET not in content and "frontdoor.jsp?otp" not in content, file.name
+
+@pytest.mark.browser
+def test_salesforce_run_refuses_other_sites(salesforce_run):
+    assert ("refused: the action led out of the Salesforce org to https://elsewhere.example/x. "
+            f"The browser is back on {salesforce_run.home}.") in salesforce_run.text["elsewhere"]
+    assert "refused: https://elsewhere.example/x is not in the Salesforce org (127.0.0.1)" in salesforce_run.text["nav_off"]
+    blocked = [e.get("blocked_navigations") for e in salesforce_run.events if e["tool"] == "click"
+               and e["args"]["target"]["name"] == "Elsewhere"]
+    assert blocked == [["https://elsewhere.example/x"]]
+
+
+@pytest.mark.browser
+def test_salesforce_run_no_output_holds_the_frontdoor_url(salesforce_run):
+    files = [f for f in salesforce_run.run_dir.rglob("*") if f.is_file() and f.suffix != ".png"]
+    assert {f.name for f in files} >= {"findings.json", "report.md", "trajectory.jsonl"}
+    for file in files:
+        content = file.read_text(encoding="utf-8")
+        assert SECRET not in content and "frontdoor.jsp?otp" not in content, file.name
 
 
 @pytest.mark.browser

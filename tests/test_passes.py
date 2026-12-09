@@ -16,7 +16,7 @@ from certinia_i18n_explorer.passes import PassError, PassRecord, browser_locale,
 from certinia_i18n_explorer.server import Explorer
 from certinia_i18n_explorer.sf_lang import Pair
 from sfdoubles import (FAKE_TOKEN, FRONTDOOR_SECRET, FRONTDOOR_URL, MANAGER_ID, OTHER_ID, ROLE, WORKITEM, Adjuster,
-                       FakeBrowser, PsaOrg, make_session, passes, result_text, run, timecard)
+                       FakeBrowser, FakePage, PsaOrg, make_session, passes, result_text, run, timecard)
 
 
 # --- the language check -------------------------------------------------------------------
@@ -314,55 +314,106 @@ def test_checkpoint_names_and_references():
 
 # --- the session: the tools and every way out -----------------------------------------------------
 
-async def two_passes(session):
-    await session.start("--role staff --lang fr:fr_CA")
-    first = await session.call("checkpoint", {"name": "timecard-empty"})
-    second = await session.call("next_pass", {})
-    ref = await session.call("checkpoint", {"name": "timecard-empty"})
-    none = await session.call("checkpoint", {"name": "only-in-two"})
-    return first, second, ref, none
+@pytest.fixture(scope="module")
+def two_pass_run(tmp_path_factory):
+    """One whole run with two passes, shared by the tests below: start (the week holds a Saved and a Submitted
+    timecard), a checkpoint, next_pass, the same checkpoint and a new one, a second next_pass, a finding, a
+    refused finding, finish. The page shows a login link and the finding quotes it (outputs must hide it)."""
+    org = PsaOrg([timecard(A1), timecard(A2, "Submitted")], language="de", locale="de_DE")
+    session = make_session(tmp_path_factory.mktemp("two-passes"), org)
+    finding = {"category": "missing_translation", "severity": "low", "locale": "target",
+               "target_url": FakePage.url, "en_url": None, "element": None, "target_text": "Save", "en_text": None,
+               "suggested_fix": None, "description": f"d {FRONTDOOR_URL} {FRONTDOOR_SECRET}",
+               "checkpoint": "timecard-empty"}
+
+    async def scenario():
+        r = {"start": await session.start("--role staff --lang fr:fr_CA")}
+        r["first"] = await session.call("checkpoint", {"name": "timecard-empty"})
+        r["next"] = await session.call("next_pass", {})
+        r["reference"] = await session.call("checkpoint", {"name": "timecard-empty"})
+        r["no_reference"] = await session.call("checkpoint", {"name": "only-in-two"})
+        r["next_again"] = await session.call("next_pass", {})
+        r["finding"] = await session.call("report_finding", finding)
+        r["bad_finding"] = await session.call("report_finding", dict(finding, checkpoint="nope"))
+        r["finish"] = await session.call("finish", {"summary": "done"})
+        return r
+
+    results = run(scenario())
+    run_dir = session.run_dir
+    return SimpleNamespace(
+        org=org, session=session, run_dir=run_dir, results={k: v if isinstance(v, str) else result_text(v)
+                                                            for k, v in results.items()},
+        errors={k for k, v in results.items() if isinstance(v, dict) and v.get("is_error")},
+        events=[json.loads(line) for line in (run_dir / "trajectory.jsonl").read_text("utf-8").splitlines()],
+        document=json.loads((run_dir / "findings.json").read_text("utf-8")))
 
 
-def test_a_run_with_two_passes(tmp_path):
-    org = PsaOrg(language="de", locale="de_DE")
-    session = make_session(tmp_path, org)
-    first, second, ref, none = run(two_passes(session))
-    assert "pass 1 of 2 (en_US:en_CA)" in result_text(first) and "reference" not in result_text(first)
-    assert "pass 2 of 2" in result_text(second) and "fr:fr_CA" in result_text(second) and "timecard-empty" in result_text(second)
-    assert "reference from pass 1" in result_text(ref) and "page text in en_US" in result_text(ref)
-    assert "no reference" in result_text(none) and not none.get("is_error")
-    again = run(session.call("next_pass", {}))
-    assert "already called" in result_text(again)
-    assert session.browser.opened == 2  # a fresh frontdoor URL for each pass
-    assert session.browser.locales == ["en-US", "fr-CA"]  # Accept-Language: the baseline, then the target
-    assert (tmp_path / "run" / "screenshots" / "checkpoint-p1-timecard-empty.png").is_file()
-    assert (tmp_path / "run" / "checkpoints" / "p2-timecard-empty.txt").is_file()
+def test_two_passes_no_step_is_an_error(two_pass_run):
+    assert two_pass_run.errors == set(), two_pass_run.results
 
-    # trajectory and outputs say which pass each action belongs to
-    events = [json.loads(line) for line in (tmp_path / "run" / "trajectory.jsonl").read_text("utf-8").splitlines()]
+
+def test_two_passes_the_results_name_the_pass_and_the_references(two_pass_run):
+    r = two_pass_run.results
+    assert "pass 1 of 2 · language en_US:en_CA" in r["start"] and "2 timecards deleted (of them 1 rejected first)" in r["start"]
+    assert "pass 1 of 2 (en_US:en_CA)" in r["first"] and "reference" not in r["first"]
+    assert "pass 2 of 2" in r["next"] and "fr:fr_CA" in r["next"] and "checkpoints of pass 1: timecard-empty" in r["next"]
+    assert "reference from pass 1" in r["reference"] and "page text in en_US" in r["reference"]
+    assert "no reference: pass 1 has no checkpoint named only-in-two" in r["no_reference"]
+    assert "already called" in r["next_again"]
+
+
+def test_two_passes_a_fresh_login_and_the_browser_locale_per_pass(two_pass_run):
+    browser = two_pass_run.session.browser
+    assert browser.opened == 2  # a fresh frontdoor URL for each pass
+    assert browser.locales == ["en-US", "fr-CA"]  # Accept-Language: the baseline, then the target
+
+
+def test_two_passes_checkpoints_keep_a_screenshot_and_the_text(two_pass_run):
+    run_dir = two_pass_run.run_dir
+    assert (run_dir / "screenshots" / "checkpoint-p1-timecard-empty.png").is_file()
+    text = (run_dir / "checkpoints" / "p2-timecard-empty.txt").read_text("utf-8")
+    assert text.startswith(FakePage.url + "\n\npage text in fr") and "frontdoor.jsp?[redacted]" in text
+
+
+def test_two_passes_the_trajectory_says_which_pass_each_action_belongs_to(two_pass_run):
+    events = two_pass_run.events
     assert [(e["tool"], e["pass"], e["pass_lang"]) for e in events if e["tool"] in ("start_run", "checkpoint", "next_pass")] \
         == [("start_run", 1, "en_US:en_CA"), ("checkpoint", 1, "en_US:en_CA"), ("next_pass", 2, "fr:fr_CA"),
             ("checkpoint", 2, "fr:fr_CA"), ("checkpoint", 2, "fr:fr_CA"), ("next_pass", 2, "fr:fr_CA")]
-
-    finding = {"category": "missing_translation", "severity": "low", "locale": "target", "target_url": session.browser.page.url,
-               "en_url": None, "element": None, "target_text": "Save", "en_text": None, "suggested_fix": None,
-               "description": f"d {FRONTDOOR_URL} {FRONTDOOR_SECRET}", "checkpoint": "timecard-empty"}
-    assert "recorded" in result_text(run(session.call("report_finding", finding)))
-    bad = result_text(run(session.call("report_finding", dict(finding, checkpoint="nope"))))
-    assert "not a checkpoint of this pass" in bad and "timecard-empty" in bad
-    result = result_text(run(session.call("finish", {"summary": "done"})))
-    assert "language restored to de:de_DE" in result and org.pair == Pair("de", "de_DE")
-    document = json.loads((tmp_path / "run" / "findings.json").read_text("utf-8"))
-    f = document["findings"][0]
-    assert (f["pass"], f["pass_lang"], f["checkpoint"]) == (2, "fr:fr_CA", "timecard-empty")
-    assert document["run"]["language_original"] == "de:de_DE" and document["run"]["language_restored"] is True
-    assert [(p["pass"], p["browser_locale"]) for p in document["run"]["passes"]] == [(1, "en-US"), (2, "fr-CA")]
     assert [(e["tool"], e["browser_locale"]) for e in events if e["tool"] in ("start_run", "next_pass")] \
         == [("start_run", "en-US"), ("next_pass", "fr-CA"), ("next_pass", "fr-CA")]
-    assert [(p["pass"], p["pass_lang"], p["checkpoints"]) for p in document["run"]["passes"]] == [
-        (1, "en_US:en_CA", ["timecard-empty"]), (2, "fr:fr_CA", ["timecard-empty", "only-in-two"])]
-    assert_report_is_rendered_from_the_outputs(tmp_path / "run")
-    assert_no_secrets(tmp_path / "run")
+    assert events[0]["cleanup"] == {"pass": 1, "deleted": [A1, A2], "rejected": [A2], "adjusted": [], "canceled": []}
+
+
+def test_two_passes_a_finding_names_a_checkpoint_of_its_pass(two_pass_run):
+    r = two_pass_run.results
+    assert "recorded (finding 1)" in r["finding"]
+    assert "not a checkpoint of this pass" in r["bad_finding"] and "timecard-empty" in r["bad_finding"]
+    (f,) = two_pass_run.document["findings"]
+    assert (f["pass"], f["pass_lang"], f["checkpoint"]) == (2, "fr:fr_CA", "timecard-empty")
+
+
+def test_two_passes_finish_restores_the_language(two_pass_run):
+    assert "language restored to de:de_DE" in two_pass_run.results["finish"]
+    assert two_pass_run.org.pair == Pair("de", "de_DE")
+    run_ = two_pass_run.document["run"]
+    assert (run_["status"], run_["language_original"], run_["language_restored"]) == ("completed", "de:de_DE", True)
+
+
+def test_two_passes_findings_json_records_the_passes(two_pass_run):
+    passes_ = two_pass_run.document["run"]["passes"]
+    assert [(p["pass"], p["pass_lang"], p["browser_locale"], p["checkpoints"]) for p in passes_] == [
+        (1, "en_US:en_CA", "en-US", ["timecard-empty"]), (2, "fr:fr_CA", "fr-CA", ["timecard-empty", "only-in-two"])]
+    assert (passes_[0]["deleted_timecards"], passes_[0]["rejected_timecards"]) == ([A1, A2], [A2])
+
+
+def test_two_passes_report_md_is_the_outputs_rendered(two_pass_run):
+    assert_report_is_rendered_from_the_outputs(two_pass_run.run_dir)
+
+
+def test_two_passes_no_output_holds_a_token(two_pass_run):
+    assert two_pass_run.org.rejects == [WORKITEM]  # the Reject ran, so its headers were there to leak
+    assert_no_secrets(two_pass_run.run_dir)
 
 
 def assert_report_is_rendered_from_the_outputs(run_dir):

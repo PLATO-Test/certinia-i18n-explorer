@@ -74,10 +74,14 @@ customElements.define("c-time-entry", TimeEntry);
 </script></body></html>"""
 
 
+SUCCESS = 'while(1);\n{"actions":[{"id":"1;a","state":"SUCCESS","returnValue":null}]}'
+
+
 class State:
-    approved = [T1, T2]
+    """What the imitation server holds; the fixture resets every field before each test."""
+    approved: list[str] = []
     posts: list[str] = []
-    answer = "while(1);\n{\"actions\":[{\"id\":\"1;a\",\"state\":\"SUCCESS\",\"returnValue\":null}]}"
+    answer = SUCCESS
     leave_unsaved = False
 
 
@@ -123,7 +127,7 @@ class Site(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def browser_session():
-    State.approved, State.posts, State.leave_unsaved = [T1, T2], [], False
+    State.approved, State.posts, State.answer, State.leave_unsaved = [T1, T2], [], SUCCESS, False
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), Site)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     port = httpd.server_address[1]
@@ -184,7 +188,6 @@ def test_a_response_that_is_not_success_stops(browser_session):
     State.answer = '{"actions":[{"id":"1;a","state":"ERROR","error":[{"message":"boom"}]}]}'
     adjusted, error = drive(browser_session, [T1, T2])
     assert adjusted is None and "not SUCCESS" in error
-    State.answer = "while(1);\n" + '{"actions":[{"id":"1;a","state":"SUCCESS"}]}'
 
 
 def test_an_unsaved_row_left_after_the_reload_is_an_error(browser_session):

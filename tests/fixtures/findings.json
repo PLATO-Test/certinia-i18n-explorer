@@ -1,27 +1,26 @@
 {
   "run": {
     "schema_version": "3.1.1",
-    "run_id": "20260101-120000-site.example",
-    "plugin_version": "0.1.0",
+    "run_id": "20261209-100000-example.my.salesforce.com",
+    "plugin_version": "0.12.0",
     "preset": "default",
-    "target": { "language": "fr", "locale": "fr_CA", "name": "French" },
-    "model_configured": "claude-sonnet-5",
+    "model_configured": "claude-sonnet-5-5",
     "effort_configured": "high",
-    "base_url": "https://site.example/",
-    "typed_origin": "https://site.example",
-    "effective_origin": "https://www.site.example",
-    "started_at": "2026-01-01T12:00:00-05:00",
-    "finished_at": "2026-01-01T12:21:30-05:00",
+    "base_url": "https://example.my.salesforce.com/lightning/page/home",
+    "typed_origin": "https://example.my.salesforce.com",
+    "effective_origin": "https://example.lightning.force.com",
+    "started_at": "2026-12-09T10:00:00-05:00",
+    "finished_at": "2026-12-09T10:21:30-05:00",
     "duration_s": 1290.0,
     "status": "completed",
     "limits": { "max_tool_calls": 120, "max_screenshots": 20, "max_minutes": 25.0 },
     "budget_used": { "tool_calls": 97, "screenshots": 6, "minutes": 21.5, "exhausted": null },
-    "finish_summary": "Covered the home, contact and account pages in both languages.",
+    "finish_summary": "Followed UC-01 in English, then in French: the timecard, its validation and the submit dialog.",
     "observed": {
       "source": "subagent_stop_hook",
-      "recorded_at": "2026-01-01T12:21:33-05:00",
+      "recorded_at": "2026-12-09T10:21:33-05:00",
       "agent_type": "certinia-i18n-explorer:explorer",
-      "models": { "claude-sonnet-5": 21 },
+      "models": { "claude-sonnet-5-5": 21 },
       "effort_levels": { "high": 21 },
       "effort_at_stop": "high"
     },
@@ -31,7 +30,33 @@
       "playwright_version": "1.56.0",
       "mode": "headless",
       "viewport": { "width": 1920, "height": 1080 }
-    }
+    },
+    "usecase": { "id": "UC-01", "title": "Create a timecard for the current week from an assignment" },
+    "target": { "language": "fr", "locale": "fr_CA", "name": "French" },
+    "language_original": "de:de_DE",
+    "language_restored": true,
+    "passes": [
+      {
+        "pass": 1,
+        "pass_lang": "en_US:en_CA",
+        "browser_locale": "en-US",
+        "deleted_timecards": ["aHW000000000001", "aHW000000000002"],
+        "rejected_timecards": ["aHW000000000002"],
+        "adjusted_timecards": ["aHW000000000003"],
+        "canceled_timecards": ["aHW000000000004"],
+        "checkpoints": ["timecard-empty", "timecard-error", "submit-dialog"]
+      },
+      {
+        "pass": 2,
+        "pass_lang": "fr:fr_CA",
+        "browser_locale": "fr-CA",
+        "deleted_timecards": ["aHW000000000005"],
+        "rejected_timecards": [],
+        "adjusted_timecards": [],
+        "canceled_timecards": ["aHW000000000004"],
+        "checkpoints": ["timecard-empty", "timecard-error"]
+      }
+    ]
   },
   "findings": [
     {
@@ -39,42 +64,54 @@
       "category": "untranslated_validation",
       "severity": "high",
       "locale": "target",
-      "target_url": "https://site.example/fr/contact",
-      "en_url": "https://site.example/en/contact",
-      "element": "contact-email-error",
-      "target_text": "Please enter a valid email",
-      "en_text": "Please enter a valid email",
-      "suggested_fix": "Veuillez entrer une adresse courriel valide",
-      "description": "The email validation message is in English on the French contact form.",
-      "evidence": ["screenshots/014.png", "trajectory.jsonl#seq=14"]
+      "target_url": "https://example.lightning.force.com/lightning/page/home",
+      "en_url": "https://example.lightning.force.com/lightning/page/home",
+      "element": null,
+      "target_text": "Hours must be a number",
+      "en_text": "Hours must be a number",
+      "suggested_fix": "Les heures doivent être un nombre",
+      "description": "The hours validation message stays in English in the French timesheet.",
+      "checkpoint": "timecard-error",
+      "pass": 2,
+      "pass_lang": "fr:fr_CA",
+      "checkpoint_pass": 2,
+      "evidence": ["screenshots/checkpoint-p2-timecard-error.png", "trajectory.jsonl#seq=41"]
     },
     {
       "id": "F002",
       "category": "number_currency_format",
       "severity": "medium",
       "locale": "target",
-      "target_url": "https://site.example/fr/account",
+      "target_url": "https://example.lightning.force.com/lightning/page/home",
       "en_url": null,
-      "element": "button \"Payer | maintenant\"",
-      "target_text": "Total : $1,234.50 `net`",
+      "element": "button \"Enregistrer | fermer\"",
+      "target_text": "Total : 1,234.50 `h`",
       "en_text": null,
-      "suggested_fix": "Total : 1 234,50 $",
-      "description": "The amount uses English separators and a leading dollar sign.",
-      "evidence": ["trajectory.jsonl#seq=31"]
+      "suggested_fix": "Total : 1 234,50 h",
+      "description": "The week's total uses English separators.",
+      "checkpoint": null,
+      "pass": 2,
+      "pass_lang": "fr:fr_CA",
+      "checkpoint_pass": null,
+      "evidence": ["trajectory.jsonl#seq=52"]
     },
     {
       "id": "F003",
-      "category": "lang_attribute",
+      "category": "plural",
       "severity": "low",
       "locale": "en",
       "target_url": null,
-      "en_url": "https://site.example/en/help",
+      "en_url": "https://example.lightning.force.com/lightning/page/home",
       "element": null,
       "target_text": null,
-      "en_text": "fr",
-      "suggested_fix": "en",
-      "description": "The English help page declares lang=\"fr\".",
-      "evidence": ["trajectory.jsonl#seq=40"]
+      "en_text": "1 Saved timecards",
+      "suggested_fix": "1 Saved timecard",
+      "description": "The English submit dialog uses the plural for one timecard.",
+      "checkpoint": "submit-dialog",
+      "pass": 2,
+      "pass_lang": "fr:fr_CA",
+      "checkpoint_pass": 1,
+      "evidence": ["screenshots/checkpoint-p1-submit-dialog.png", "trajectory.jsonl#seq=12"]
     }
   ]
 }

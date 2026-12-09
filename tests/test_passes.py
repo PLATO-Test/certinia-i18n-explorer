@@ -8,8 +8,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from certinia_i18n_explorer import coverage
 from certinia_i18n_explorer import server as server_module
 from certinia_i18n_explorer.browser import Org, SetupError, ToolError
+from certinia_i18n_explorer.report_md import render
 from certinia_i18n_explorer.passes import PassError, PassRecord, browser_locale, lang_matches
 from certinia_i18n_explorer.server import Explorer
 from certinia_i18n_explorer.sf_lang import Pair
@@ -359,11 +361,16 @@ def test_a_run_with_two_passes(tmp_path):
         == [("start_run", "en-US"), ("next_pass", "fr-CA"), ("next_pass", "fr-CA")]
     assert [(p["pass"], p["pass_lang"], p["checkpoints"]) for p in document["run"]["passes"]] == [
         (1, "en_US:en_CA", ["timecard-empty"]), (2, "fr:fr_CA", ["timecard-empty", "only-in-two"])]
-    report = (tmp_path / "run" / "report.md").read_text("utf-8")
-    assert "| Pass 1 | `en_US:en_CA` · browser locale `en-US` ·" in report
-    assert "| Pass 2 | `fr:fr_CA` · browser locale `fr-CA` · 2 checkpoints" in report and "restored" in report
-    assert "- **Pass:** 2 (`fr:fr_CA`) · checkpoint `timecard-empty`" in report
+    assert_report_is_rendered_from_the_outputs(tmp_path / "run")
     assert_no_secrets(tmp_path / "run")
+
+
+def assert_report_is_rendered_from_the_outputs(run_dir):
+    """report.md is findings.json and the trajectory's coverage, rendered (the renderer: test_report_md.py)."""
+    document = json.loads((run_dir / "findings.json").read_text("utf-8"))
+    events = [json.loads(line) for line in (run_dir / "trajectory.jsonl").read_text("utf-8").splitlines()]
+    expected = render(document, coverage.build(events, document["run"]["target"]["language"]))
+    assert (run_dir / "report.md").read_text("utf-8") == expected
 
 
 SECRETS = (FAKE_TOKEN, "secret", "SECRET-TOKEN", FRONTDOOR_SECRET, "frontdoor.jsp?otp")
@@ -523,9 +530,7 @@ def test_an_english_finding_in_pass_two_names_its_pass_one_checkpoint(tmp_path):
     assert findings[1]["evidence"][0] == "screenshots/checkpoint-p1-home.png"
     assert all("-p2-" not in e for e in findings[2]["evidence"])
     assert findings[3]["evidence"][0] == "screenshots/checkpoint-p2-home.png"
-    report = (tmp_path / "run" / "report.md").read_text("utf-8")
-    assert "- **Pass:** 2 (`fr:fr_CA`) · checkpoint `submit-dialog` (pass 1)" in report
-    assert "- **Pass:** 2 (`fr:fr_CA`) · checkpoint `home`\n" in report
+    assert_report_is_rendered_from_the_outputs(tmp_path / "run")
 
 
 def test_in_pass_two_an_english_finding_cannot_name_a_checkpoint_of_pass_two_only(tmp_path):
@@ -575,8 +580,7 @@ def test_a_run_cleans_every_status_and_says_so(tmp_path):
     first = document["run"]["passes"][0]
     assert (first["deleted_timecards"], first["rejected_timecards"], first["adjusted_timecards"],
             first["canceled_timecards"]) == ([A1, A2], [A2], [A3], [A4])
-    report = (tmp_path / "run" / "report.md").read_text("utf-8")
-    assert "2 timecards deleted, 1 of them rejected first, 1 adjusted to Canceled, 1 Canceled left before it" in report
+    assert_report_is_rendered_from_the_outputs(tmp_path / "run")
     events = [json.loads(line) for line in (tmp_path / "run" / "trajectory.jsonl").read_text("utf-8").splitlines()]
     assert events[0]["cleanup"] == {"pass": 1, "deleted": [A1, A2], "rejected": [A2], "adjusted": [A3],
                                     "canceled": [A4]}

@@ -1,3 +1,6 @@
+"""report.md from a findings document of a Salesforce run with two passes (tests/fixtures/findings.json) and the
+coverage of its trajectory. The renderer is pure: no run is needed."""
+
 import json
 import re
 from pathlib import Path
@@ -9,56 +12,84 @@ from certinia_i18n_explorer.options import PRESETS
 from certinia_i18n_explorer.report_md import code, render
 
 DOCUMENT = json.loads((Path(__file__).parent / "fixtures" / "findings.json").read_text(encoding="utf-8"))
+HOME = "/lightning/page/home"
+TIMECARD = "/lightning/r/pse__Timecard_Header__c/aHW000000000001/view"
 EVENTS = [
-    {"seq": 0, "tool": "start_run", "path": "/", "lang": "en"},
-    {"seq": 1, "tool": "click", "path": "/fr/", "lang": "fr-CA", "dialog_open": False},
-    {"seq": 2, "tool": "click", "path": "/fr/contact", "lang": "fr-CA", "dialog_open": True,
-     "dialogs": ["help-dialog"]},
-    {"seq": 3, "tool": "click", "path_before": "/fr/contact", "lang_before": "fr-CA", "path": "/fr/contact",
-     "lang": "fr-CA", "submit": {"form_index": 0, "form_testid": "contact-form", "fill": "empty"}},
-    {"seq": 4, "tool": "press", "path_before": "/fr/contact", "lang_before": "fr-CA", "path": "/fr/merci",
-     "lang": "fr-CA", "submit": {"form_index": 0, "form_testid": None, "fill": "filled"}},
-    {"seq": 5, "tool": "click", "path": "/en/", "lang": "en", "blocked_navigations": ["https://social.example/x"]},
-    {"seq": 6, "tool": "navigate", "path": "/legacy", "lang": None},
+    {"seq": 0, "tool": "start_run", "path": HOME, "lang": "en", "pass": 1},
+    {"seq": 1, "tool": "click", "path": HOME, "lang": "en", "dialog_open": True, "dialogs": ["Submit Timecard"]},
+    {"seq": 2, "tool": "click", "path": TIMECARD, "lang": "en", "blocked_navigations": ["https://elsewhere.example/x"]},
+    {"seq": 3, "tool": "next_pass", "path": HOME, "lang": "fr", "pass": 2},
+    {"seq": 4, "tool": "click", "path": HOME, "lang": "fr", "dialog_open": True, "dialogs": ["Submit Timecard"]},
+    {"seq": 5, "tool": "press", "path_before": HOME, "lang_before": "fr", "path": HOME, "lang": "fr",
+     "submit": {"form_index": 0, "form_testid": None, "fill": "filled"}},
+    {"seq": 6, "tool": "navigate", "path": "/lightning/n/other", "lang": None},
     {"seq": 7, "tool": "report_finding"},
 ]
 
 
-def report() -> str:
-    return render(DOCUMENT, coverage.build(EVENTS, "fr"))
+def report(document=DOCUMENT, events=EVENTS, target="fr") -> str:
+    return render(document, coverage.build(events, target))
+
+
+def with_run(**changes) -> dict:
+    return {**DOCUMENT, "run": {**DOCUMENT["run"], **changes}}
 
 
 def test_run_metadata():
     text = report()
-    assert text.startswith("# i18n-explorer report: https://site.example/")
-    for row in ("| Target | <https://site.example/> |", "| Status | completed |",
+    assert text.startswith("# i18n-explorer report: https://example.my.salesforce.com/lightning/page/home\n")
+    for row in ("| Target | <https://example.my.salesforce.com/lightning/page/home> |",
+                "| Use case | UC-01: Create a timecard for the current week from an assignment |",
+                "| Site | <https://example.lightning.force.com> (opened from <https://example.my.salesforce.com>) |",
+                "| Status | completed |",
                 "| Duration | 21 min 30 s |", "| Preset | default |",
-                "| Model | configured: claude-sonnet-5 · used: claude-sonnet-5 (21 responses) |",
+                "| Model | configured: claude-sonnet-5-5 · used: claude-sonnet-5-5 (21 responses) |",
                 "| Effort | configured: high · used: high (21 responses) · at the agent's stop: high |",
                 "| Agent | certinia-i18n-explorer:explorer |",
                 "| Browser | Chromium 141.0.7390.37 (Playwright 1.56.0) · headless · 1920×1080 |",
-                "| Plugin version | 0.1.0 |",
+                "| Plugin version | 0.12.0 |",
                 "| Budget used | 97/120 tool calls · 6/20 screenshots · 21.5/25 min |",
-                "| Started | 2026-01-01 12:00:00 -0500 |"):
-        assert row in text
-    assert "**Agent's summary:** Covered the home" in text
+                "| Started | 2026-12-09 10:00:00 -0500 |",
+                "| Findings | 3 |"):
+        assert row in text, row
+    assert "**Agent's summary:** Followed UC-01 in English" in text
     assert "cost" not in text.lower()
 
 
-def test_the_pass_rows_count_in_the_singular_and_the_plural():
-    passes = [{"pass": 1, "pass_lang": "en_US:en_CA", "checkpoints": ["a"], "deleted_timecards": [], "rejected_timecards": [], "adjusted_timecards": [],
-               "canceled_timecards": []},
-              {"pass": 2, "pass_lang": "fr:fr_CA", "checkpoints": ["a", "b"], "deleted_timecards": ["aHW1", "aHW2"], "rejected_timecards": ["aHW2"],
-               "adjusted_timecards": ["aHW3"], "canceled_timecards": ["aHW4"]}]
-    document = {**DOCUMENT, "run": {**DOCUMENT["run"], "passes": passes,
-                                    "language_original": "en_US:en_CA", "language_restored": True}}
-    text = render(document, coverage.build(EVENTS))
+def test_the_passes_the_cleanup_and_the_restore():
+    text = report()
+    assert ("| Pass 1 | `en_US:en_CA` · browser locale `en-US` · 3 checkpoints · 2 timecards deleted, 1 of them rejected "
+            "first, 1 adjusted to Canceled, 1 Canceled left before it |") in text
+    assert ("| Pass 2 | `fr:fr_CA` · browser locale `fr-CA` · 2 checkpoints · 1 timecard deleted, 1 Canceled left "
+            "before it |") in text
+    assert "| User's language | `de:de_DE` · restored |" in text
+    assert text.index("| Pass 1 |") < text.index("| Pass 2 |") < text.index("| User's language |")
+
+
+@pytest.mark.parametrize("restored, state", [(False, "NOT restored: set it back by hand"), (None, "not restored yet")])
+def test_a_language_not_restored_says_so(restored, state):
+    assert f"| User's language | `de:de_DE` · {state} |" in report(with_run(language_restored=restored))
+
+
+def test_a_pass_without_a_browser_locale_or_cleanup():
+    passes = [{"pass": 1, "pass_lang": "en_US:en_CA", "checkpoints": ["a"], "deleted_timecards": []}]
+    text = report(with_run(passes=passes))
     assert "| Pass 1 | `en_US:en_CA` · 1 checkpoint · 0 timecards deleted before it |" in text
-    assert ("| Pass 2 | `fr:fr_CA` · 2 checkpoints · 2 timecards deleted, 1 of them rejected first, "
-            "1 adjusted to Canceled, 1 Canceled left before it |") in text
-    one = {**passes[1], "deleted_timecards": ["aHW1"], "rejected_timecards": []}
-    assert "1 timecard deleted, 1 adjusted" in render({**document, "run": {**document["run"], "passes": [one]}},
-                                                     coverage.build(EVENTS))
+
+
+def test_a_run_without_passes_or_use_case_has_no_such_rows():
+    run = {k: v for k, v in DOCUMENT["run"].items() if k not in ("passes", "usecase", "language_original",
+                                                                 "language_restored", "target")}
+    text = render({"run": run, "findings": []}, coverage.build([]))
+    assert "| Pass " not in text and "| User's language |" not in text and "| Use case |" not in text
+
+
+def test_the_pass_and_checkpoint_of_each_finding():
+    text = report()
+    assert "- **Pass:** 2 (`fr:fr_CA`) · checkpoint `timecard-error`\n" in text
+    assert "- **Pass:** 2 (`fr:fr_CA`)\n" in text  # F002 names no checkpoint
+    # an English finding made in pass 2 names its checkpoint of the English pass
+    assert "- **Pass:** 2 (`fr:fr_CA`) · checkpoint `submit-dialog` (pass 1)\n" in text
 
 
 def test_human_review_note():
@@ -66,51 +97,51 @@ def test_human_review_note():
 
 
 def test_a_german_run_has_no_french_in_its_report():
-    target = {"language": "de", "locale": "de_DE", "name": "German"}
-    document = json.loads(json.dumps(DOCUMENT).replace("/fr/", "/de/"))
-    document["run"]["target"] = target
-    document["run"]["passes"] = [{"pass": 2, "pass_lang": "de:de_DE", "checkpoints": [], "deleted_timecards": []}]
-    events = json.loads(json.dumps(EVENTS).replace("/fr/", "/de/").replace("fr-CA", "de-DE"))
-    text = render(document, coverage.build(events, "de"))
+    document = json.loads(json.dumps(DOCUMENT).replace("fr:fr_CA", "de:de_DE").replace("fr-CA", "de-DE"))
+    document["run"]["target"] = {"language": "de", "locale": "de_DE", "name": "German"}
+    events = json.loads(json.dumps(EVENTS).replace('"fr"', '"de"'))
+    text = report(document, events, "de")
     assert "A person who reads both English and German must review each one" in text
     assert "- **Appears in:** German version" in text
-    assert "- **DE URL:** <https://site.example/de/contact>" in text
-    assert "- **DE text:** `` Total : $1,234.50 `net` ``" in text
-    assert "### German\n\n3 pages" in text
+    assert "- **DE URL:** <https://example.lightning.force.com/lightning/page/home>" in text
+    assert "- **DE text:** `` Total : 1,234.50 `h` ``" in text
+    assert "### German\n\n1 pages" in text
     assert "### English" in text and "### Other or undeclared language" in text
-    # the only French left is what the fixture's own findings quote in their descriptions and fixes
-    stripped = text.replace("Veuillez entrer une adresse courriel valide", "").replace("French contact form", "")
+    # the only French left is what the fixture's agent wrote: a suggested fix, a description and the summary
+    stripped = (text.replace("Les heures doivent être un nombre", "").replace("the French timesheet", "")
+                .replace("then in French", ""))
     assert not re.search(r"French|Canadian|\bFR\b|fr_", stripped)
 
 
 def test_a_run_without_a_recorded_target_says_the_target_language():
     run = {k: v for k, v in DOCUMENT["run"].items() if k != "target"}
-    text = render({**DOCUMENT, "run": run}, coverage.build(EVENTS))
+    text = report({**DOCUMENT, "run": run}, target=None)
     assert "reads both English and the target language must review" in text
-    assert "- **TARGET URL:** <https://site.example/fr/contact>" in text
+    assert "- **TARGET URL:** <https://example.lightning.force.com/lightning/page/home>" in text
 
 
 def test_summary_table_by_category_and_severity():
     text = report()
     assert "| untranslated_validation | 1 | 0 | 0 | 1 |" in text
     assert "| number_currency_format | 0 | 1 | 0 | 1 |" in text
+    assert "| plural | 0 | 0 | 1 | 1 |" in text
     assert "| **Total** | **1** | **1** | **1** | **3** |" in text
 
 
 def test_one_section_per_finding_with_every_field():
     text = report()
     assert "### F001 · untranslated_validation · high" in text
-    assert "- **FR URL:** <https://site.example/fr/contact>" in text
-    assert "- **EN URL:** <https://site.example/en/contact>" in text
-    assert "- **Suggested fix:** `Veuillez entrer une adresse courriel valide`" in text
-    assert ("- **Evidence:** [screenshots/014.png](screenshots/014.png), "
-            "[trajectory.jsonl, entry 14](trajectory.jsonl)") in text
+    assert "- **FR URL:** <https://example.lightning.force.com/lightning/page/home>" in text
+    assert "- **Suggested fix:** `Les heures doivent être un nombre`" in text
+    assert ("- **Evidence:** [screenshots/checkpoint-p2-timecard-error.png](screenshots/checkpoint-p2-timecard-error.png), "
+            "[trajectory.jsonl, entry 41](trajectory.jsonl)") in text
     assert "- **EN URL:** —" in text
     assert "- **Appears in:** English version" in text
+    assert "- **Element:** `button \"Enregistrer | fermer\"`" in text
 
 
 def test_text_with_backticks_stays_intact():
-    assert "- **FR text:** `` Total : $1,234.50 `net` ``" in report()
+    assert "- **FR text:** `` Total : 1,234.50 `h` ``" in report()
     assert code("a`b") == "``a`b``"
     assert code("line one\nline two") == "`line one ⏎ line two`"
     assert code(None) == "—"
@@ -118,11 +149,13 @@ def test_text_with_backticks_stays_intact():
 
 def test_coverage_per_language():
     text = report()
-    assert "### French\n\n3 pages · 1 dialogs opened · 2 form submissions" in text
-    assert "| `/fr/contact` | `help-dialog` | `contact-form`: empty; `form #1`: filled |" in text
-    assert "### English\n\n2 pages · 0 dialogs opened · 0 form submissions" in text
-    assert "### Other or undeclared language" in text
-    assert "blocked: 1 (`https://social.example/x`)" in text
+    assert "### English\n\n2 pages · 1 dialogs opened · 0 form submissions" in text
+    assert f"| `{HOME}` | `Submit Timecard` | — |" in text
+    assert f"| `{TIMECARD}` | — | — |" in text
+    assert "### French\n\n1 pages · 1 dialogs opened · 1 form submissions" in text
+    assert f"| `{HOME}` | `Submit Timecard` | `form #1`: filled |" in text
+    assert "### Other or undeclared language\n\n1 pages" in text
+    assert "blocked: 1 (`https://elsewhere.example/x`)" in text
 
 
 def test_no_findings_and_incomplete_run():
@@ -132,6 +165,13 @@ def test_no_findings_and_incomplete_run():
     assert "incomplete: finish was not called" in text
     assert "| Finished | — |" in text
     assert "No pages were reached." in text
+
+
+def test_budget_exhausted():
+    used = dict(DOCUMENT["run"]["budget_used"], tool_calls=120, exhausted="tool_calls")
+    text = report(with_run(status="budget_exhausted", budget_used=used))
+    assert "| Status | budget exhausted |" in text
+    assert "| Budget used | 120/120 tool calls · 6/20 screenshots · 21.5/25 min · limit reached: tool calls |" in text
 
 
 def test_quick_preset_notice():
@@ -192,7 +232,7 @@ def test_browser_row_shows_the_mode():
 
 def test_values_that_were_not_observed():
     text = render({"run": dict(DOCUMENT["run"], observed=None), "findings": []}, coverage.build([]))
-    assert "| Model | configured: claude-sonnet-5 · used: not observed |" in text
+    assert "| Model | configured: claude-sonnet-5-5 · used: not observed |" in text
     assert "| Effort | configured: high · used: not observed |" in text
     assert "| Agent |" not in text
     observed = dict(DOCUMENT["run"]["observed"], models=None, effort_levels=None, effort_at_stop=None)
@@ -201,9 +241,9 @@ def test_values_that_were_not_observed():
     assert "| Agent | certinia-i18n-explorer:explorer |" in text
 
 
-def test_the_site_row_shows_the_effective_origin_and_the_typed_one_when_it_differs():
-    assert "| Site | <https://www.site.example> (opened from <https://site.example>) |" in report()
-    same = {**DOCUMENT, "run": {**DOCUMENT["run"], "effective_origin": "https://site.example"}}
-    assert "| Site | <https://site.example> |" in render(same, coverage.build(EVENTS))
+def test_the_site_row_shows_the_lightning_origin_and_the_my_domain_it_was_opened_from():
+    assert "| Site | <https://example.lightning.force.com> (opened from <https://example.my.salesforce.com>) |" in report()
+    same = with_run(typed_origin="https://example.lightning.force.com")
+    assert "| Site | <https://example.lightning.force.com> |" in report(same)
     older = {**DOCUMENT, "run": {k: v for k, v in DOCUMENT["run"].items() if not k.endswith("_origin")}}
-    assert "| Site |" not in render(older, coverage.build(EVENTS))
+    assert "| Site |" not in report(older)

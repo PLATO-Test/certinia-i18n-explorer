@@ -10,10 +10,11 @@ from collections import Counter
 from typing import Any, Iterable
 
 BOOKKEEPING = ("start_run", "next_pass", "finish", "report_finding")  # not things done in the application
-# The tools the agent uses in the application, in the order of the server's tool list (session.input_schemas;
-# a test keeps the two in step): the order of the rows of the report's calls table.
+# Every tool the budget counts, in the order of the server's tool list (session.input_schemas; a test keeps the
+# two in step): the rows of the report's calls table, so its total equals "Budget used". start_run is not in
+# it: the budget does not count it.
 TOOL_ORDER = ("navigate", "read_page", "screenshot", "click", "fill", "select", "press", "inspect", "page_info",
-              "checkpoint")
+              "checkpoint", "next_pass", "report_finding", "finish")
 NO_PASS = 0  # a run without --lang has no passes: its events go to one group
 
 
@@ -42,12 +43,14 @@ def build(events: Iterable[dict[str, Any]]) -> dict[str, Any]:
             if url not in blocked:
                 blocked.append(url)
         tool = event.get("tool")
-        if tool in (None, *BOOKKEEPING):
+        if tool in (None, "start_run"):
             continue
         number = event.get("pass") or NO_PASS
         data = passes.setdefault(number, {"checkpoints": [], "dialogs": Counter(), "toasts": Counter(),
                                           "calls": Counter()})
-        data["calls"][tool] += 1
+        data["calls"][tool] += 1  # every call the budget counts, so the table adds up to "Budget used"
+        if tool in BOOKKEEPING:
+            continue
         if event.get("checkpoint") and event["checkpoint"] not in data["checkpoints"]:
             data["checkpoints"].append(event["checkpoint"])
         now = set(_dialog_names(event)) if event.get("dialog_open") else set()

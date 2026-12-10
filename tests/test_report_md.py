@@ -158,7 +158,7 @@ def test_coverage_is_the_salesforce_one():
     assert "| # | Pass 1 | Pass 2 |\n|--:|---|---|\n| 1 | `Submit Timecard` | `Soumettre` |" in text
     assert "| 1 | success: `Timecards submitted successfully.` | success: `Cartes soumises.` |" in text
     assert ("| Tool | Pass 1 | Pass 2 |\n|---|---:|---:|\n| `click` | 2 | 2 |\n| `checkpoint` | 3 | 2 |\n"
-            "| **Total** | **5** | **4** |") in text
+            "| `next_pass` |  | 1 |\n| `report_finding` |  | 1 |\n| **Total** | **5** | **6** |") in text
     assert "blocked: 1 (`https://elsewhere.example/x`)" in text
     for gone in ("form submissions", "| Page |", "Forms submitted", "pages ·", "`section`"):
         assert gone not in text, gone
@@ -264,7 +264,8 @@ def test_the_calls_table_follows_the_servers_tool_order_and_leaves_zero_empty():
     from certinia_i18n_explorer.coverage import BOOKKEEPING, TOOL_ORDER
     from certinia_i18n_explorer.findings import load_schema
     from certinia_i18n_explorer.session import input_schemas
-    assert list(TOOL_ORDER) == [t for t in input_schemas(load_schema()) if t not in BOOKKEEPING]
+    assert list(TOOL_ORDER) == [t for t in input_schemas(load_schema()) if t != "start_run"]
+    assert "start_run" in BOOKKEEPING and set(BOOKKEEPING) - {"start_run"} <= set(TOOL_ORDER)
     events = [{"seq": i, "tool": tool, "pass": n} for i, (tool, n) in enumerate(
         [("checkpoint", 1), ("press", 2), ("click", 1), ("navigate", 1), ("read_page", 2), ("click", 1)])]
     text = report(events=events)
@@ -273,3 +274,16 @@ def test_the_calls_table_follows_the_servers_tool_order_and_leaves_zero_empty():
     assert rows == ["navigate", "read_page", "click", "press", "checkpoint"]
     assert "| `navigate` | 1 |  |" in text and "| `press` |  | 1 |" in text
     assert "| **Total** | **4** | **2** |" in text
+
+
+def test_the_calls_table_adds_up_to_the_budget_used():
+    # every call the budget counts is a row (next_pass, report_finding and finish too); start_run is not counted
+    tools = [("start_run", 1), ("read_page", 1), ("checkpoint", 1), ("next_pass", 2), ("report_finding", 2),
+             ("report_finding", 2), ("checkpoint", 2), ("finish", 2)]
+    events = [{"seq": i, "tool": tool, "pass": n} for i, (tool, n) in enumerate(tools)]
+    text = report(events=events)
+    rows = [line.split(" | ")[0].strip("| ").strip("`") for line in text.split("### Calls")[1].splitlines()
+            if line.startswith("| `")]
+    assert rows == ["read_page", "checkpoint", "next_pass", "report_finding", "finish"]
+    assert "| `report_finding` |  | 2 |" in text and "| **Total** | **2** | **5** |" in text
+    assert sum(1 for tool, _ in tools if tool != "start_run") == 7

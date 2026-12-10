@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.16.1] - 2026-12-10
+
+### Changed
+
+- **The report's calls table adds up to "Budget used".** It now has a row for every call the budget counts:
+  `next_pass`, `report_finding` and `finish` too, after the application tools, in the server's tool order.
+  Before, it left them out, so its total (41) did not match the run's 56 calls.
+
 ## [0.16.0] - 2026-12-10
 
 ### Changed

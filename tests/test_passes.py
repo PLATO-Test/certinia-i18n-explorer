@@ -4,6 +4,7 @@ The Salesforce org is a fake (tests/sfdoubles.py: a User with a language, a Cont
 API and the sf CLI's token fetch); the browser is a stub.
 """
 
+import asyncio
 import json
 from types import SimpleNamespace
 
@@ -17,9 +18,9 @@ from certinia_i18n_explorer.passes import PassError, PassRecord, browser_locale,
 from certinia_i18n_explorer.server import Explorer
 from certinia_i18n_explorer.sf_lang import Pair
 from certinia_i18n_explorer.sf_rest import Response
-from sfdoubles import (FAKE_TOKEN, FRONTDOOR_SECRET, FRONTDOOR_URL, MANAGER, MANAGER_ID, MANAGER_TOKEN, OTHER_ID, ROLE,
+from sfdoubles import (SINGLEACCESS, FAKE_TOKEN, FRONTDOOR_SECRET, FRONTDOOR_URL, MANAGER, MANAGER_ID, MANAGER_TOKEN, OTHER_ID, ROLE,
                        WORKITEM, Adjuster,
-                       FakeBrowser, FakePage, PsaOrg, call_ok, make_session, passes, result_text, run, timecard)
+                       FakeBrowser, FakePage, PsaOrg, call_ok, connector, make_session, passes, result_text, run, timecard)
 
 
 # --- the language check -------------------------------------------------------------------
@@ -501,9 +502,9 @@ def test_an_expired_token_is_refreshed_once_and_the_run_goes_on(tmp_path):
     org.expire("ts-staff")  # between the two passes
     org.timecards.append(timecard(A2))
     call_ok(session, "next_pass", {})
-    assert org.token_fetches == {"ts-staff": 2} and org.deleted == [A1, A2] and org.pair == Pair("fr", "fr_CA")
+    assert org.token_fetches == {"ts-staff": 2, "ts-manager": 1} and org.deleted == [A1, A2] and org.pair == Pair("fr", "fr_CA")
     refreshed = f"{FAKE_TOKEN}-2"
-    assert session.passes.secrets() == (FAKE_TOKEN, refreshed)
+    assert set(session.passes.secrets()) == {FAKE_TOKEN, MANAGER_TOKEN, refreshed}
     call_ok(session, "checkpoint", {"name": "timecard-empty"})  # the page shows the refreshed token
     assert refreshed in run(session.browser.read_page(1000))
     call_ok(session, "finish", {"summary": "s"})
@@ -599,8 +600,9 @@ def test_a_failed_restore_reaches_the_agent_and_blocks_the_next_run(tmp_path, mo
     explorer.session = session
     run(explorer.close())
     assert explorer.unrestored and "de:de_DE" in explorer.unrestored
-    monkeypatch.setattr(server_module, "salesforce", lambda opts: ("https://x.my.salesforce.com/", None, None))
-    monkeypatch.setattr(server_module, "passes_for", lambda opts: None)
+    monkeypatch.setattr(server_module, "salesforce",
+                        lambda opts: server_module.SalesforceRun("https://x.my.salesforce.com/", None, None))
+    monkeypatch.setattr(server_module, "passes_for", lambda opts, sf: None)
     refused = run(explorer.start_run("--role staff --lang fr:fr_CA"))
     assert refused.is_error and "could not restore" in refused.content[0].text
 
@@ -610,9 +612,10 @@ def test_a_blocked_start_closes_the_session_and_restores(tmp_path, monkeypatch):
     org = PsaOrg([timecard("a0X000000000001", "Draft")], language="de", locale="de_DE")
     monkeypatch.setenv("I18N_EXPLORER_PROJECT_DIR", str(tmp_path))
     monkeypatch.setattr(server_module, "salesforce",
-                        lambda opts: ("https://example.my.salesforce.com/lightning/page/home",
-                                      Org.from_instance_url("https://example.my.salesforce.com"), lambda: ""))
-    monkeypatch.setattr(server_module, "passes_for", lambda opts: passes(org, opts.lang))
+                        lambda opts: server_module.SalesforceRun(
+                            "https://example.my.salesforce.com/lightning/page/home",
+                            Org.from_instance_url("https://example.my.salesforce.com"), lambda: ""))
+    monkeypatch.setattr(server_module, "passes_for", lambda opts, sf: passes(org, opts.lang))
 
     async def go():
         explorer = Explorer()
@@ -763,9 +766,10 @@ def test_a_start_error_never_shows_an_api_token(tmp_path, monkeypatch):
     org = PsaOrg(language="de", locale="de_DE")
     monkeypatch.setenv("I18N_EXPLORER_PROJECT_DIR", str(tmp_path))
     monkeypatch.setattr(server_module, "salesforce",
-                        lambda opts: ("https://example.my.salesforce.com/lightning/page/home",
-                                      Org.from_instance_url("https://example.my.salesforce.com"), lambda: ""))
-    monkeypatch.setattr(server_module, "passes_for", lambda opts: passes(org, opts.lang))
+                        lambda opts: server_module.SalesforceRun(
+                            "https://example.my.salesforce.com/lightning/page/home",
+                            Org.from_instance_url("https://example.my.salesforce.com"), lambda: ""))
+    monkeypatch.setattr(server_module, "passes_for", lambda opts, sf: passes(org, opts.lang))
 
     class Stub(FakeBrowser):
         def __init__(self, *a, **kw):
@@ -779,3 +783,133 @@ def test_a_start_error_never_shows_an_api_token(tmp_path, monkeypatch):
     text = result.content[0].text
     assert result.is_error and "cannot open the page" in text and "00DFAKE!" not in text
     assert org.pair == Pair("de", "de_DE")
+
+
+# --- the login link is REST: one singleaccess call per opening, tokens fetched once -----------------------
+
+def singleaccess(org):
+    return [c for c in org.calls if c[2] == SINGLEACCESS]
+
+
+def test_each_opening_is_one_singleaccess_call_with_staffs_token_and_the_cli_gives_one_token_per_role(tmp_path):
+    org = PsaOrg([timecard(A1)], language="de", locale="de_DE")
+    session = make_session(tmp_path, org)
+    run(session.start("--role staff --lang fr:fr_CA"))
+    assert [c[0] for c in singleaccess(org)] == ["ts-staff"]
+    call_ok(session, "next_pass", {})
+    assert [(c[0], c[3]) for c in singleaccess(org)] == [("ts-staff", "/lightning/page/home")] * 2
+    assert org.token_fetches == {"ts-staff": 1, "ts-manager": 1}
+    assert not any(c[1] in ("PATCH", "DELETE", "POST") and c[2] == SINGLEACCESS for c in org.calls)
+
+
+def test_a_run_without_lang_has_an_api_token_too_and_no_output_holds_it_or_the_login_link(tmp_path):
+    org = PsaOrg()
+    session = make_session(tmp_path, org, target=None)
+    run(session.start("--role staff"))
+    shown = call_ok(session, "read_page", {})
+    assert FAKE_TOKEN not in shown and FRONTDOOR_SECRET not in shown and "[redacted]" in shown
+    call_ok(session, "finish", {"summary": f"done {FAKE_TOKEN} {FRONTDOOR_URL}"})
+    assert [c[0] for c in singleaccess(org)] == ["ts-staff"] and org.token_fetches == {"ts-staff": 1}
+    for file in (tmp_path / "run").rglob("*"):
+        if file.is_file() and file.suffix != ".png":
+            content = file.read_text(encoding="utf-8")
+            assert FAKE_TOKEN not in content and FRONTDOOR_SECRET not in content and "frontdoor.jsp?otp" not in content, file.name
+
+
+def test_the_adjust_of_approved_timecards_opens_the_org_through_the_shared_connector(tmp_path):
+    org = PsaOrg([timecard(A3, "Approved")], language="de", locale="de_DE")
+    session = make_session(tmp_path, org)
+    run(session.start("--role staff --lang fr:fr_CA"))
+    assert session.browser.adjusted_in == "en_US:en_CA"
+    assert [c[0] for c in singleaccess(org)] == ["ts-staff", "ts-staff"]  # the adjust's opening, then the run's
+    assert org.token_fetches == {"ts-staff": 1, "ts-manager": 1}
+    call_ok(session, "finish", {"summary": "s"})
+
+
+def test_a_failed_browser_start_joins_the_token_prefetch_and_restores(tmp_path, monkeypatch):
+    org = PsaOrg(language="de", locale="de_DE")
+    connect = connector(org)
+    started = []
+    real_prefetch = connect.prefetch
+
+    def slow_prefetch(roles):
+        real_prefetch(roles)
+        started.append("tokens")
+
+    connect.prefetch = slow_prefetch
+    monkeypatch.setenv("I18N_EXPLORER_PROJECT_DIR", str(tmp_path))
+    monkeypatch.setattr(server_module, "salesforce", lambda opts: server_module.SalesforceRun(
+        "https://example.my.salesforce.com/lightning/page/home",
+        Org.from_instance_url("https://example.my.salesforce.com"), lambda: "", connect, (ROLE, MANAGER), ROLE,
+        (ROLE, MANAGER)))
+    monkeypatch.setattr(server_module, "passes_for", lambda opts, sf: passes(org, opts.lang, connect=connect))
+
+    class Stub(FakeBrowser):
+        def __init__(self, *a, **kw):
+            super().__init__(org)
+
+        async def start(self):
+            raise SetupError("Chromium is not installed")
+
+    monkeypatch.setattr(server_module, "BrowserSession", Stub)
+    result = run(Explorer().start_run("--role staff --lang fr:fr_CA"))
+    assert result.is_error and "Chromium is not installed" in result.content[0].text
+    assert started == ["tokens"]  # the thread was joined before the error came out
+    assert org.token_fetches == {"ts-staff": 1, "ts-manager": 1} and org.pair == Pair("de", "de_DE")
+
+
+def test_start_run_and_next_pass_events_carry_the_timing_parts(tmp_path):
+    org = PsaOrg([timecard(A3, "Approved")], language="de", locale="de_DE")
+    session = make_session(tmp_path, org)
+    run(session.start("--role staff --lang fr:fr_CA"))  # the Approved adjust opens the org once more
+    call_ok(session, "next_pass", {})
+    events = {e["tool"]: e for e in session.events}
+    assert set(events["start_run"]["timing"]) == {"browser_start_s", "tokens_s", "cleanup_s", "opens", "language_check_s"}
+    assert len(events["start_run"]["timing"]["opens"]) == 2
+    assert all(set(o) == {"frontdoor_s", "load_s"} for o in events["start_run"]["timing"]["opens"])
+    assert set(events["next_pass"]["timing"]) == {"cleanup_s", "context_s", "opens", "language_check_s"}
+    assert len(events["next_pass"]["timing"]["opens"]) == 1
+    assert "timing" not in events["start_run"]["result"]  # not shown to the agent
+
+
+def test_a_checkpoint_returns_the_page_text_then_pass_twos_reference(two_pass_run):
+    r = two_pass_run.results
+    # pass 1: the head line, then the page text as read_page returns it (redacted); no reference
+    assert r["first"].split("\n", 1)[0].startswith("checkpoint timecard-empty saved")
+    assert "page text in en_US" in r["first"] and "reference" not in r["first"]
+    assert FAKE_TOKEN not in r["first"] and FRONTDOOR_SECRET not in r["first"]
+    # pass 2: the current text (fr) first, the English reference second, under its label
+    now, label = r["reference"].index("page text in fr"), r["reference"].index("reference from pass 1")
+    assert now < label and "page text in en_US" in r["reference"][label:]
+    assert "page text in fr" in r["no_reference"] and "no reference: pass 1 has no checkpoint" in r["no_reference"]
+
+
+def test_cancelling_the_start_waits_for_the_token_prefetch_thread(tmp_path):
+    """The cancellation reaches the caller only after the sf CLI thread has finished (checked inside the loop:
+    asyncio.run's executor shutdown would join the thread anyway)."""
+    import threading
+    from sfdoubles import INSTANCE
+    from certinia_i18n_explorer.sf_rest import Connector
+
+    org = PsaOrg()
+    session = make_session(tmp_path, org, target=None)
+    running, release, finished = threading.Event(), threading.Event(), []
+
+    def source(role):
+        running.set()
+        release.wait(10)
+        finished.append(role.alias)
+        return "00DFAKE!blocked-token"
+
+    session.rest = Connector(INSTANCE, source, transport=org.http, sleep=lambda s: None)
+
+    async def scenario():
+        task = asyncio.create_task(session.start("--role staff"))
+        await asyncio.to_thread(running.wait, 10)
+        asyncio.get_running_loop().call_later(0.3, release.set)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        return list(finished)
+
+    assert run(scenario()) == [ROLE.alias]

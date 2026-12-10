@@ -28,12 +28,20 @@ tools:
     name, or (a cell of a grid or table) by row plus column: row is text in that row (for
     example a task name), column is the visible text of the column header (for example
     "Mon 7"). If several elements or rows match, pass index (0-based). Returns the
-    resulting URL, whether the page navigated, and whether a dialog is open.
+    resulting URL, whether the page navigated, and whether a dialog is open. index counts
+    the matches the browser exposes to assistive technology: controls marked aria-hidden do
+    not count, and a page usually marks everything behind an open modal dialog that way,
+    even though read_page lists it. So a button of the dialog is then usually index 0 or
+    needs no index.
   fill: >-
     Clear a text field and type a value into it. An empty value clears the field. The
     field is addressed as in click. With a grid cell (row plus column) it enters the value
     in one call: it opens the cell's editor, types, commits with Enter, closes any editor
-    that opened in the next row, and returns the cell's new value and its row.
+    that opened in the next row, and returns the cell's new value and its row. To enter
+    several cells of one grid row in one call, pass target {row} (no column) and values
+    instead of value, for example {"target": {"row": "Analysis"}, "values": {"Mon 7": "8",
+    "Tue 8": "8"}}: the cells are filled in that order, and it stops at the first cell that
+    does not take its value.
   select: >-
     Choose an option of a select element by its visible label or its value.
   press: >-
@@ -50,9 +58,9 @@ tools:
   checkpoint: >-
     Name the state the page is in now (for example timecard-empty, validation-empty-hours,
     submitted) and save its text, URL and a screenshot under that name. Only in a run with
-    --lang, which has two passes. In the second pass, a checkpoint with a name used in the
-    first pass returns the English text of that state, so you can compare it with what you
-    see. A name is 1-60 characters (letters, digits, '.', '_', '-') and is used once per pass.
+    --lang, which has two passes. Returns the page's text, as read_page does, so you need
+    not call read_page before or after it; in the second pass also the English text of that
+    state (the checkpoint of that name in the first pass), so you can compare. A name is 1-60 characters (letters, digits, '.', '_', '-') and is used once per pass.
     Does not count against the screenshot budget.
   next_pass: >-
     Only in a run with --lang. Ends the English pass and starts the second pass: cleans the
@@ -102,6 +110,14 @@ messages:
   filled_cell: "filled {target} with \"{typed}\" and pressed Enter · cell now \"{value}\" · row now: {row}"
   filled_cell_other: "filled {target}: asked for \"{asked}\", the field held \"{typed}\" (it did not take the value as typed); pressed Enter · cell now \"{value}\" · row now: {row}"
   cell_not_accepted: "not accepted: after Enter the editor of {target} stayed open with \"{typed}\", so the edit was cancelled (Escape) · cell now \"{value}\" · row now: {row}"
+  fill_row_head: "filled row {row}: {done} of {total} cells{stopped}"
+  fill_row_stopped: ", stopped at {column}"
+  fill_row_cell: "  {column}: {asked} · cell now {value}"
+  fill_row_cell_other: "  {column}: asked for {asked}, the field held {typed} (it did not take the value as typed); pressed Enter · cell now {value}"
+  fill_row_cell_not_accepted: "  {column}: not accepted: after Enter the editor stayed open with {typed}, so the edit was cancelled (Escape) · cell now {value}"
+  fill_row_cell_error: "  {column}: {message}"
+  fill_row_not_attempted: "not attempted: {columns}"
+  fill_row_now: "row now: {row}"
   cell_no_editor: "no editor opened in {target} after a click and Enter: the cell is not editable"
   selected_rows: "selected rows now ({count}): {rows}"
   selected_rows_none: "selected rows now: none"
@@ -119,6 +135,8 @@ Repeat what you did in pass 1 and compare. A checkpoint with a name from pass 1 
   language_not_shown: "the browser shows <html lang=\"{shown}\"> but the pass runs in {lang}. The page is not in the pass's language, so nothing it shows can be judged. Call finish and tell the user."
   no_passes: "refused: this run has no passes. Start it with --lang <language>:<locale> (for example --lang fr:fr_CA)."
   usecase: "Use case {id}: {title} (role {role})\nThis use case decides what you do in this run: follow it in every pass, with the same steps and the same checkpoint names. Your rules on what you may change still apply.\n\n{body}"
+  fill_value_or_values: "fill takes exactly one of value (one field or cell) and values (several cells of one grid row), got {given}"
+  fill_values_needs_row: "values is a non-empty object of strings (column header text -> value), with a target that has row and no column, got {target}"
   cell_needs_both: "a cell is addressed by row and column together, got {target}"
   checkpoint_refused: "refused: {message}"
   checkpoint_saved: "checkpoint {name} saved · pass {n} of {total} ({lang}) · {url}"

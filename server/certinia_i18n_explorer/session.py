@@ -22,11 +22,14 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from . import coverage, report_md
+import anyio
+
+from . import coverage, report_md, sf_rest
 from .browser import BrowserSession, Refused, SetupError, Target, ToolError, origin_of, redact
 from .budget import Budget, Limits
 from .findings import SCHEMA_VERSION, FindingStore, report_schema, validate_document, write_json
 from .passes import TOTAL_PASSES, Checkpoint, PassError, Passes, browser_locale, lang_matches
+from .sf_auth import Role
 from .texts import Texts
 from .usecases import UseCase
 
@@ -70,7 +73,8 @@ def input_schemas(schema: dict[str, Any]) -> dict[str, dict[str, Any]]:
         "read_page": obj({}),
         "screenshot": obj({"full_page": {"type": "boolean", "default": False}}),
         "click": obj({"target": _TARGET}, ["target"]),
-        "fill": obj({"target": _TARGET, "value": {"type": "string"}}, ["target", "value"]),
+        "fill": obj({"target": _TARGET, "value": {"type": "string"},
+                     "values": {"type": "object", "additionalProperties": {"type": "string"}}}, ["target"]),
         "select": obj({"target": _TARGET, "value": {"type": "string"}}, ["target", "value"]),
         "press": obj({"key": {"type": "string"}, "target": _TARGET}, ["key"]),
         "inspect": obj({"target": _TARGET}, ["target"]),
@@ -126,6 +130,8 @@ class Session:
     schema: dict[str, Any]
     events: list[dict[str, Any]] = field(default_factory=list)
     passes: Passes | None = None  # a Salesforce run with --lang: the EN pass, then the target language
+    rest: sf_rest.Connector | None = None  # the run's REST connector: its tokens are redacted from every output
+    prefetch_roles: tuple[Role, ...] = ()  # the roles whose tokens are fetched while the browser starts
 
     def __post_init__(self) -> None:
         self.budget = Budget(self.limits)
@@ -163,21 +169,25 @@ class Session:
             started = time.monotonic()
             event: dict[str, Any] = {"seq": 0, "ts": _now().isoformat(), "tool": "start_run",
                                      "args": {"arguments": arguments}}
-            await self.browser.start()
+            timing: dict[str, Any] = {}
+            await self._start_browser_and_tokens(timing)
             self.browser_info = self.browser.info()
             event["browser"] = self.browser_info
             event["browser_locale"] = self.browser.locale  # navigator.language and Accept-Language
             if self.passes is not None:  # pass 1: save the language, clean the week, set en_US:en_CA
                 self._wire_adjust()
+                began = time.monotonic()
                 record = await self._pass_step(self.passes.begin)
+                timing["cleanup_s"] = round(time.monotonic() - began, 3)
                 record.browser_locale = self.browser.locale
                 event["cleanup"] = self._cleanup_event(record)
                 if getattr(self.browser, "adjust_requests", None):
                     event["adjust_requests"] = list(self.browser.adjust_requests)
             final, title = await self.browser.open_org()
             opened = self.texts.msg("opened_org", url=final, role=self.info.role, title=title)
+            timing["language_check_s"] = None
             if self.passes is not None:
-                await self._check_language(self.passes.current.pair)
+                timing["language_check_s"] = await self._check_language(self.passes.current.pair)
                 opened += "\n" + self.texts.msg("pass_1_started", total=TOTAL_PASSES, lang=record.pair,
                                                 **self._cleanup_counts(record))
             notes, extra = await self._browser_notes()
@@ -185,6 +195,10 @@ class Session:
                 opened += "\n" + "\n".join(notes)
             event.update(extra)
             event.update(self._pass_fields())
+            timing["opens"] = self._take_open_timings()
+            event["timing"] = {"browser_start_s": timing.get("browser_start_s"), "tokens_s": timing.get("tokens_s"),
+                               "cleanup_s": timing.get("cleanup_s"), "opens": timing["opens"],
+                               "language_check_s": timing["language_check_s"]}
             state = await self._record_state(0)
             lim = self.limits
             text = self.texts.msg("run_started", base_url=self.info.base_url, origin=self.browser.origin,
@@ -199,6 +213,44 @@ class Session:
             self._log(event)
             self.write_outputs()
             return text
+
+    async def _start_browser_and_tokens(self, timing: dict[str, Any]) -> None:
+        """Start the browser while the tokens of the run's roles are fetched (the sf CLI, in a thread). The
+        thread is always joined; the browser's error is raised first, then the prefetch's. `timing` gets
+        browser_start_s and tokens_s (they overlap: do not add them)."""
+        async def timed(key: str, call):
+            began = time.monotonic()
+            try:
+                return await call
+            finally:
+                timing[key] = round(time.monotonic() - began, 3)
+
+        if self.rest is None or not self.prefetch_roles:
+            await timed("browser_start_s", self.browser.start())
+            return
+        # a task, shielded below: cancelling this start must not let the thread (and its sf CLI calls) outlive it
+        tokens = asyncio.ensure_future(timed("tokens_s", asyncio.to_thread(self.rest.prefetch, self.prefetch_roles)))
+        try:
+            browser_result, tokens_result = await asyncio.gather(
+                timed("browser_start_s", self.browser.start()), asyncio.shield(tokens), return_exceptions=True)
+        except BaseException:  # cancelled: wait for the thread, then let the cancellation through
+            with anyio.CancelScope(shield=True):
+                await asyncio.wait([tokens])
+            if not tokens.cancelled():
+                tokens.exception()  # retrieved: nobody else will look at it
+            raise
+        for outcome in (browser_result, tokens_result):
+            if isinstance(outcome, BaseException):
+                raise outcome
+
+    def _take_open_timings(self) -> list[dict[str, float]]:
+        """The frontdoor/load times of the org openings since the last call (the adjust's ones too)."""
+        timings = getattr(self.browser, "open_timings", None)
+        if not timings:
+            return []
+        taken = list(timings)
+        timings.clear()
+        return taken
 
     async def record_observed(self, observed: dict[str, Any]) -> None:
         async with self.lock:
@@ -348,7 +400,8 @@ class Session:
 
     def _redact(self, text: str) -> str:
         """The browser's redaction (login URLs and their tokens), then every API token of the run."""
-        secrets = sorted(self.passes.secrets(), key=len, reverse=True) if self.passes else []  # a token may prefix another
+        known = {*(self.rest.secrets() if self.rest else ()), *(self.passes.secrets() if self.passes else ())}
+        secrets = sorted(known, key=len, reverse=True)  # a token may prefix another
         return redact(self.browser.redact(text), tuple(secrets))
 
     def _redacted(self, node: Any) -> Any:
@@ -434,11 +487,13 @@ class Session:
         except PassError as exc:
             raise SetupError(str(exc)) from None
 
-    async def _check_language(self, pair) -> None:
-        """The browser must show the pass's language: <html lang> of the page it opened."""
+    async def _check_language(self, pair) -> float:
+        """The browser must show the pass's language: <html lang> of the page it opened. Returns the seconds it took."""
+        began = time.monotonic()
         shown = (await self.browser.state()).get("lang")
         if not lang_matches(pair, shown):
             raise SetupError(self.texts.msg("language_not_shown", lang=pair, shown=shown or "none"))
+        return round(time.monotonic() - began, 3)
 
     async def _restore_language(self) -> str:
         return await asyncio.to_thread(self.passes.restore) if self.passes else ""
@@ -589,6 +644,13 @@ class Session:
 
     async def _fill(self, args, seq):
         target = Target.from_args(args.get("target"))
+        # by presence, so value: "" (clear a field) is still a value
+        has_value, has_values = "value" in args, "values" in args
+        if has_value == has_values:
+            given = "both" if has_value else "neither"
+            raise ToolError(self.texts.msg("fill_value_or_values", given=given))
+        if has_values:
+            return await self._fill_row(target, args["values"])
         if target.cell:
             asked = str(args.get("value", ""))
             done = await self.browser.fill_cell(target, asked)
@@ -602,6 +664,54 @@ class Session:
                                             "value": done.cell}}
         value = await self.browser.fill(target, str(args.get("value", "")))
         return [_text(self.texts.msg("filled", field=target.describe(), value=value))], {}
+
+    async def _fill_row(self, target: Target, values: Any):
+        """Several cells of one grid row in one call, in the given order. It stops after the first cell that is
+        not accepted, that did not take the value as typed, or that raised a ToolError; the cells before it
+        stay filled. A stop is a normal result, so the lines of the cells done are never lost."""
+        if (not isinstance(values, dict) or not values or not all(isinstance(v, str) for v in values.values())
+                or not target.row or target.column or target.testid or target.role):
+            raise ToolError(self.texts.msg("fill_values_needs_row", target=target.describe()))
+        quote = lambda t: json.dumps(t, ensure_ascii=False)  # noqa: E731
+        lines: list[str] = []
+        cells: list[dict[str, Any]] = []
+        columns = list(values)
+        row = ""
+        stopped_at: str | None = None
+        filled = 0
+        for column in columns:
+            asked = values[column]
+            cell = Target(row=target.row, column=column, index=target.index)
+            try:
+                done = await self.browser.fill_cell(cell, asked)
+            except ToolError as exc:
+                lines.append(self.texts.msg("fill_row_cell_error", column=quote(column), message=exc))
+                cells.append({"column": column, "asked": asked, "error": str(exc)})
+                stopped_at = column
+                break
+            row = " · ".join(quote(t) for t in done.row)
+            cells.append({"column": column, "asked": asked, "typed": done.typed, "accepted": done.accepted,
+                          "value": done.cell})
+            filled += done.accepted
+            template = ("fill_row_cell_not_accepted" if not done.accepted
+                        else "fill_row_cell_other" if done.typed != asked else "fill_row_cell")
+            lines.append(self.texts.msg(template, column=quote(column), asked=quote(asked), typed=quote(done.typed),
+                                        value=quote(done.cell)))
+            if template != "fill_row_cell":
+                stopped_at = column
+                break
+        head = self.texts.msg("fill_row_head", row=quote(target.row), done=filled, total=len(columns),
+                              stopped=self.texts.msg("fill_row_stopped", column=quote(stopped_at)) if stopped_at else "")
+        text = [head, *lines]
+        extra: dict[str, Any] = {"cells": cells}
+        if stopped_at is not None:
+            rest = columns[columns.index(stopped_at) + 1:]
+            if rest:
+                text.append(self.texts.msg("fill_row_not_attempted", columns=", ".join(quote(c) for c in rest)))
+            extra["stopped_at"] = stopped_at
+        if row:
+            text.append(self.texts.msg("fill_row_now", row=row))
+        return [_text("\n".join(text))], extra
 
     async def _select(self, args, seq):
         label = await self.browser.select(Target.from_args(args.get("target")), str(args.get("value", "")))
@@ -637,13 +747,15 @@ class Session:
         record.checkpoints[name] = Checkpoint(name, url, text, shot)
         head = self.texts.msg("checkpoint_saved", name=name, n=record.number, total=TOTAL_PASSES,
                               lang=record.pair, url=url)
+        # the current page first, exactly as read_page returns it (no second read); then pass 2's reference
+        body = "\n" + text
         if record.number == 1:
-            body = ""
+            pass
         elif reference is None:
-            body = "\n" + self.texts.msg("checkpoint_no_reference", name=name)
+            body += "\n\n" + self.texts.msg("checkpoint_no_reference", name=name)
         else:
-            body = "\n" + self.texts.msg("checkpoint_reference", name=name, lang=passes.records[0].pair,
-                                         url=reference.url, text=reference.text)
+            body += "\n\n" + self.texts.msg("checkpoint_reference", name=name, lang=passes.records[0].pair,
+                                             url=reference.url, text=reference.text)
         return [_text(head + body)], {"checkpoint": name}
 
     async def _next_pass(self, args, seq):
@@ -652,16 +764,21 @@ class Session:
             raise Refused(self.texts.msg("no_passes"))
         previous = list(passes.current.checkpoints)
         self._wire_adjust()
+        began = time.monotonic()
         try:
             record = await asyncio.to_thread(passes.next_pass)
         except PassError as exc:
             raise Refused(self.texts.msg("next_pass_refused", message=exc)) from None
+        timing: dict[str, Any] = {"cleanup_s": round(time.monotonic() - began, 3)}
         # the browser's Lightning session follows the user's language through a fresh login
+        began = time.monotonic()
         await self.browser.set_locale(browser_locale(record.pair))  # Accept-Language of the pass
+        timing["context_s"] = round(time.monotonic() - began, 3)
         record.browser_locale = self.browser.locale
         final, title = await self.browser.open_org()
+        timing["opens"] = self._take_open_timings()
         try:
-            await self._check_language(record.pair)
+            timing["language_check_s"] = await self._check_language(record.pair)
         except SetupError as exc:
             raise ToolError(str(exc)) from None
         text = self.texts.msg("pass_2_started", total=TOTAL_PASSES, lang=record.pair,
@@ -670,7 +787,7 @@ class Session:
         text += "\n" + self.texts.msg("pass_checkpoints", names=", ".join(previous) or "none")
         if self.info.usecase is not None:
             text += "\n\n" + self._usecase_text()
-        extra: dict[str, Any] = {"cleanup": self._cleanup_event(record)}
+        extra: dict[str, Any] = {"cleanup": self._cleanup_event(record), "timing": timing}
         if getattr(self.browser, "adjust_requests", None):
             extra["adjust_requests"] = list(self.browser.adjust_requests)
         return [_text(text)], extra

@@ -51,9 +51,8 @@ for each tool, add `mcp__plugin_certinia-i18n-explorer_explorer` to `permissions
 
 ## Log in once per role
 
-The plugin opens Salesforce with a one-time link from the sf CLI, and the cleanup and the language switch use each
-role's access token from the same login (read from the sf CLI, kept in memory, never written), so each role must be
-logged in once.
+The plugin reads each role's access token from the sf CLI login (kept in memory, never written) and uses it for
+the one-time link that opens Salesforce, the cleanup and the language switch, so each role must be logged in once.
 In the working folder:
 
 ```powershell

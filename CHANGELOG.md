@@ -4,6 +4,35 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.14.0] - 2026-12-10
+
+### Changed
+
+- **The login link comes from the REST token, not from three sf CLI calls.** `SfRest.frontdoor` asks
+  `/services/oauth2/singleaccess` for a one-time frontdoor URL: the same endpoint `sf org open --url-only` uses, in
+  0.12-0.15 s instead of 13-17 s (three pwsh + Node processes). The user is checked at every opening with one
+  `userinfo` call (the right username, `active`). singleaccess answers 403 on an expired token: it is renewed and
+  asked once more (only there; a write is never retried). The answer must be an `https` URL of the org's own host
+  on `/secur/frontdoor.jsp`, else a fixed error that shows neither the URL nor the body.
+- **One connector per run** (`server.salesforce` returns a `SalesforceRun`): the opener, the cleanup and the language
+  switch share the tokens, and `Session._redact` takes every token from the connector, so a run without `--lang`
+  redacts its API token too.
+- **The tokens of the run's roles are fetched in parallel** with each other and with the Chromium start
+  (`Connector.prefetch`; with `--lang` the manager's too). A failed prefetch is silent; the first use fetches again
+  and raises the real error.
+- A checkbox or radio is clicked with a 1 s first try before the label fallback (it waited 5 s on every SLDS checkbox).
+- **Agent-facing** (the agent prompt is unchanged; the agent learns it from the tool descriptions and schema):
+  `fill` takes `values` (column -> value) with a target `{row}` to enter several cells of one grid row in one call,
+  stopping at the first cell that does not take its value; `checkpoint` returns the page text, as `read_page` does,
+  then (pass 2) the English reference; the `click` description says what `index` counts (controls marked
+  `aria-hidden`, usually everything behind a modal, are not counted).
+- The `start_run` and `next_pass` events of `trajectory.jsonl` have `timing` (browser start, tokens, cleanup,
+  each opening's `frontdoor_s` and `load_s`, the language check); a row `fill` records `cells` and `stopped_at`.
+
+### Removed
+
+- `sf_auth.frontdoor_url`. The preflight `check [--fix]`, `check_role` and `ensure_login` stay.
+
 ## [0.13.0] - 2026-12-09
 
 ### Changed

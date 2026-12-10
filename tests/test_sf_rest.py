@@ -520,3 +520,149 @@ def test_a_stalled_body_retries_a_get_and_tries_a_write_once(stalled):
     with pytest.raises(RestError, match="may or may not have been applied"):
         c.update("User", "005X", {"A": "b"})
     assert seen == ["PATCH"]
+
+
+# 9. the frontdoor URL and the token prefetch ---------------------------------------------------
+
+OTP = "OTPSECRET1234567890"
+FRONTDOOR = f"https://example.my.salesforce.com/secur/frontdoor.jsp?otp={OTP}&startURL=%2Flightning%2Fpage%2Fhome"
+USER = {"user_id": "005X", "preferred_username": ROLE.username, "active": True}
+
+
+def door(url=FRONTDOOR):
+    return ok({"frontdoor_uri": url})
+
+
+def test_frontdoor_checks_the_user_uncached_then_asks_singleaccess_with_the_encoded_path():
+    c, t = client(ok(USER), door(), ok(USER), door())
+    assert c.frontdoor("/lightning/page/home") == FRONTDOOR
+    assert c.frontdoor("/lightning/page/home") == FRONTDOOR
+    urls = [r.url.removeprefix(INSTANCE) for r in t.requests]
+    assert urls == ["/services/oauth2/userinfo", "/services/oauth2/singleaccess?redirect_uri=%2Flightning%2Fpage%2Fhome"] * 2
+    assert {bearer(r) for r in t.requests} == {"00DTOKEN!tok-1"}
+
+
+@pytest.mark.parametrize("info,status", [({**USER, "preferred_username": "Other@example.com.test"}, "wrong-user"),
+                                          ({**USER, "active": False}, "inactive"),
+                                          ({k: v for k, v in USER.items() if k != "active"}, "inactive")])
+def test_frontdoor_refuses_the_wrong_or_inactive_user_before_singleaccess(info, status):
+    c, t = client(ok(info))
+    with pytest.raises(AuthError) as exc:
+        c.frontdoor("/x")
+    assert exc.value.result.status == status
+    if status == "wrong-user":
+        assert "check --fix" in str(exc.value)
+    assert len(t.requests) == 1
+
+
+def test_the_username_is_compared_ignoring_case():
+    c, _ = client(ok({**USER, "preferred_username": ROLE.username.upper()}), door())
+    assert c.frontdoor("/x") == FRONTDOOR
+
+
+def test_a_token_that_expires_between_the_two_calls_is_renewed_once():
+    tokens = Tokens()
+    forbidden = Response(403, b'[{"message":"Session expired","errorCode":"INVALID_SESSION_ID"}]')
+    c, t = client(ok(USER), forbidden, ok(USER), door(), tokens=tokens)
+    assert c.frontdoor("/x") == FRONTDOOR
+    assert tokens.fetched == [ROLE.alias, ROLE.alias]
+    assert [bearer(r) for r in t.requests] == ["00DTOKEN!tok-1"] * 2 + ["00DTOKEN!tok-2"] * 2
+
+
+def test_a_persistent_403_is_a_rest_error_without_a_third_attempt():
+    tokens = Tokens()
+    forbidden = Response(403, b'[{"message":"nope","errorCode":"FORBIDDEN"}]')
+    c, t = client(ok(USER), forbidden, ok(USER), forbidden, tokens=tokens)
+    with pytest.raises(RestError) as exc:
+        c.frontdoor("/x")
+    assert exc.value.status == 403 and "singleaccess" in str(exc.value)
+    assert len(t.requests) == 4 and len(tokens.fetched) == 2
+
+
+def test_a_403_on_another_call_is_not_retried_and_does_not_refresh():
+    tokens = Tokens()
+    c, t = client(Response(403, b'[{"message":"no","errorCode":"INSUFFICIENT_ACCESS"}]'), tokens=tokens)
+    with pytest.raises(RestError) as exc:
+        c.update("Contact", "003X", {"A": 1})
+    assert exc.value.status == 403 and len(t.requests) == 1 and len(tokens.fetched) == 1
+
+
+@pytest.mark.parametrize("url", [
+    f"https://evil.example.com/secur/frontdoor.jsp?otp={OTP}",
+    f"http://example.my.salesforce.com/secur/frontdoor.jsp?otp={OTP}",
+    f"https://example.my.salesforce.com:8443/secur/frontdoor.jsp?otp={OTP}",
+    f"https://user:pw@example.my.salesforce.com/secur/frontdoor.jsp?otp={OTP}",
+    f"https://example.my.salesforce.com/secur/frontdoor.jsp?otp={OTP}#frag",
+    f"https://example.my.salesforce.com/secur/other.jsp?otp={OTP}",
+    "https://example.my.salesforce.com/secur/frontdoor.jsp",
+    12345, None, ["https://x"]])
+def test_a_frontdoor_answer_that_is_not_of_the_org_is_refused_without_showing_it(url):
+    c, _ = client(ok(USER), door(url))
+    with pytest.raises(RestError) as exc:
+        c.frontdoor("/x")
+    assert exc.value.code == "invalid_answer"
+    assert OTP not in str(exc.value) and OTP not in repr(exc.value) and "evil" not in str(exc.value)
+
+
+@pytest.mark.parametrize("path", ["https://evil.test/x", "//evil.test/x", "lightning/page/home", ""])
+def test_an_absolute_or_protocol_relative_path_is_refused_before_any_request(path):
+    c, t = client()
+    with pytest.raises(ValueError):
+        c.frontdoor(path)
+    assert t.requests == []
+
+
+def test_frontdoor_not_logged_in_names_the_fix():
+    def source(role):
+        raise AuthError(sf_rest._failure(role, {"name": "NamedOrgNotFoundError"}, INSTANCE))
+
+    c = SfRest(ROLE, INSTANCE, source, Script(), sleep=lambda s: None)
+    with pytest.raises(AuthError) as exc:
+        c.frontdoor("/x")
+    assert "check --fix" in str(exc.value)
+
+
+def test_a_network_error_on_the_frontdoor_calls_is_retried_like_any_get():
+    c, t = client(NetworkError("reset"), ok(USER), NetworkError("reset"), door())
+    assert c.frontdoor("/x") == FRONTDOOR
+    assert len(t.requests) == 4
+
+
+def test_prefetch_fetches_one_token_per_alias_concurrently():
+    both = threading.Barrier(2, timeout=5)
+    fetched = []
+
+    def source(role):
+        both.wait()  # returns only when both fetches are running at the same time
+        fetched.append(role.alias)
+        return f"tok-{role.alias}-long-enough"
+
+    connector = Connector(INSTANCE, source, Script())
+    connector.prefetch([ROLE, OTHER, ROLE])
+    assert sorted(fetched) == sorted([ROLE.alias, OTHER.alias])
+    assert set(connector.secrets()) == {f"tok-{ROLE.alias}-long-enough", f"tok-{OTHER.alias}-long-enough"}
+    connector.prefetch([ROLE])  # already fetched: nothing more
+    assert len(fetched) == 2
+
+
+def test_a_prefetch_that_fails_with_an_auth_error_is_swallowed_and_the_first_use_raises_it():
+    calls = []
+
+    def source(role):
+        calls.append(role.alias)
+        raise AuthError(sf_rest._failure(role, {"name": "NamedOrgNotFoundError"}, INSTANCE))
+
+    connector = Connector(INSTANCE, source, Script())
+    connector.prefetch([ROLE])
+    assert calls == [ROLE.alias] and connector.secrets() == ()
+    with pytest.raises(AuthError):
+        connector(ROLE).query("SELECT Id FROM User")
+    assert len(calls) == 2
+
+
+def test_a_prefetch_that_fails_otherwise_propagates():
+    def source(role):
+        raise KeyError("a bug")
+
+    with pytest.raises(KeyError):
+        Connector(INSTANCE, source, Script()).prefetch([ROLE])

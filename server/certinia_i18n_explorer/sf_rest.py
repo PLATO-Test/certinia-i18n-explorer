@@ -1,8 +1,9 @@
 """Direct Salesforce REST calls for the cleanup and the language switch (standard library only).
 
 The sf CLI costs 3.5-12 s per call (pwsh + Node); a REST call from here takes 0.2-0.3 s. The CLI stays for
-the login link and for one thing more: `sf org auth show-access-token` gives each role's access token (it
-refreshes a stale one first, so it is both the fetch and the refresh). The token lives in memory only, in
+one thing only: `sf org auth show-access-token` gives each role's access token (it refreshes a stale one
+first, so it is both the fetch and the refresh). The login link is REST too (`SfRest.frontdoor`: the endpoint
+`sf org open --url-only` uses). The token lives in memory only, in
 the `SfRest` of its role and in `Connector.secrets()`, which the session uses to redact every output. It is
 never written, logged or put in a message: nothing in this module logs, and every error message is built
 from the HTTP status, the Salesforce `errorCode` and the first line of its message.
@@ -22,17 +23,21 @@ import http.client
 import json
 import time
 import urllib.error
+import threading
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from .sf_auth import AuthError, Result, Role, Runner, _failure, login_cmd
 
 API_VERSION = "v68.0"
 DATA = f"/services/data/{API_VERSION}"
 USERINFO = "/services/oauth2/userinfo"
+SINGLEACCESS = "/services/oauth2/singleaccess"
+FRONTDOOR_PATH = "/secur/frontdoor.jsp"
 REQUEST_TIMEOUT_S = 30
 READ_ATTEMPTS = 3  # GET only, on a network error or timeout
 READ_RETRY_WAIT_S = 2
@@ -231,6 +236,66 @@ class SfRest:
             self._whoami = (str(user_id), str(username))
         return self._whoami
 
+    def prefetch_token(self) -> None:
+        """Fetch the token ahead of its first use. A speculative fetch: an AuthError is dropped here, and
+        the first real use fetches again and raises it with its fix text. Any other exception propagates."""
+        if self._token is None:
+            try:
+                self._fetch_token()
+            except AuthError:
+                pass
+
+    def _check_identity(self) -> None:
+        """The token's own user is the configured one and is active (uncached: one call per opening)."""
+        info = self._send("GET", USERINFO)
+        info = info if isinstance(info, dict) else {}
+        user_id, username = info.get("user_id"), info.get("preferred_username")
+        if not user_id or not username:
+            raise RestError(200, "invalid_answer", "GET services/oauth2/userinfo: no user_id or username")
+        self._whoami = (str(user_id), str(username))
+        if str(username).lower() != self.role.username.lower():
+            raise AuthError(Result(self.role.name, self.role.alias, "wrong-user",
+                                   f"alias is {username}, expected {self.role.username}",
+                                   login_cmd(self.instance_url, self.role.alias)
+                                   + "  (log out of Salesforce in the browser first, or add --browser chrome)"))
+        if info.get("active") is not True:
+            raise AuthError(Result(self.role.name, self.role.alias, "inactive",
+                                   f"{self.role.username} is deactivated", "ask the admin to activate the user"))
+
+    def frontdoor(self, path: str) -> str:
+        """A one-time frontdoor URL that opens `path` as this role. Never print or log it.
+
+        The same call `sf org open --url-only` makes. singleaccess answers 403 (not 401) on an expired token,
+        so only here a 403 fetches a new token and repeats the identity check, once."""
+        if not path.startswith("/") or path.startswith("//") or "://" in path.split("?", 1)[0]:
+            raise ValueError("path must be a relative path starting with a single /")
+        target = f"{SINGLEACCESS}?redirect_uri={quote(path, safe='')}"
+        for attempt in (1, 2):
+            self._check_identity()
+            try:
+                answer = self._send("GET", target)
+                break
+            except RestError as exc:
+                if exc.status != 403 or attempt == 2:
+                    raise
+                self._fetch_token()  # the sf CLI refreshes a stale token
+        url = answer.get("frontdoor_uri") if isinstance(answer, dict) else None
+        if not self._is_frontdoor(url):
+            raise RestError(200, "invalid_answer", "GET services/oauth2/singleaccess: not a frontdoor URL of the org")
+        return url
+
+    def _is_frontdoor(self, url: object) -> bool:
+        if not isinstance(url, str):
+            return False
+        try:
+            parts = urlsplit(url)
+            port = parts.port
+        except ValueError:
+            return False
+        return (parts.scheme == "https" and parts.hostname == urlsplit(self.instance_url).hostname
+                and port in (None, 443) and parts.username is None and parts.password is None
+                and not parts.fragment and parts.path == FRONTDOOR_PATH and bool(parts.query))
+
     def query(self, soql: str) -> list[dict]:
         """The records of a SOQL query, following nextRecordsUrl. A page that is not a complete answer is a
         RestError: a partial or empty result must never look like a whole one."""
@@ -271,20 +336,40 @@ def _segment(value: str) -> str:
 
 
 class Connector:
-    """role -> SfRest, one client per role alias for the run; collects every token for redaction."""
+    """role -> SfRest, one client per role alias for the run; collects every token for redaction.
+
+    The lock guards the client dict and the token list only, never a CLI or HTTP call."""
 
     def __init__(self, instance_url: str, token_source: TokenSource, transport: Transport = urllib_transport,
                  sleep: Callable[[float], None] = time.sleep):
         self.instance_url, self._token_source, self._transport, self._sleep = instance_url, token_source, transport, sleep
         self._clients: dict[str, SfRest] = {}
         self._tokens: list[str] = []
+        self._lock = threading.Lock()
+
+    def _add_token(self, token: str) -> None:
+        with self._lock:
+            self._tokens.append(token)
 
     def __call__(self, role: Role) -> SfRest:
-        if role.alias not in self._clients:
-            self._clients[role.alias] = SfRest(role, self.instance_url, self._token_source, self._transport,
-                                               self._sleep, self._tokens.append, self.secrets)
-        return self._clients[role.alias]
+        with self._lock:
+            if role.alias not in self._clients:
+                self._clients[role.alias] = SfRest(role, self.instance_url, self._token_source, self._transport,
+                                                   self._sleep, self._add_token, self.secrets)
+            return self._clients[role.alias]
+
+    def prefetch(self, roles: Iterable[Role]) -> None:
+        """Fetch the tokens of `roles` (one per alias) in parallel, and wait for all of them.
+
+        Invariant: this is joined before anything else uses the clients, so SfRest._token needs no lock."""
+        clients = list({role.alias: self(role) for role in roles}.values())
+        if not clients:
+            return
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            for future in [pool.submit(client.prefetch_token) for client in clients]:
+                future.result()
 
     def secrets(self) -> tuple[str, ...]:
         """Every token fetched in this run (every role, initial and refreshed)."""
-        return tuple(dict.fromkeys(self._tokens))
+        with self._lock:
+            return tuple(dict.fromkeys(self._tokens))

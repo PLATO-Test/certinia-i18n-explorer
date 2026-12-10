@@ -247,3 +247,88 @@ def test_a_plain_table_is_addressed_by_the_header_position(site):
     out = calls([("inspect", cell("Alpha", "Qty")), ("inspect", cell("Beta", "Qty"))])
     assert '"data-testid": "qty-alpha"' in out[0][0], out[0][0]
     assert '"data-testid": "qty-beta"' in out[1][0], out[1][0]
+
+
+# --- fill with values: several cells of one row in one call ---------------------------------------
+
+FIVE = {"Mon 7": "8", "Tue 8": "8", "Wed 9": "8", "Thu 10": "8", "Fri 11": "8"}
+
+
+def row_fill(values, row="Analysis", **extra):
+    return {"target": {"row": row, **extra}, "values": values}
+
+
+def test_one_fill_enters_a_whole_row(site):
+    out = calls([("fill", row_fill(FIVE)), ("inspect", cell("Design and Execution", "Mon 7")), ("read_page", {})])
+    text, error = out[0]
+    assert not error, text
+    lines = text.splitlines()
+    assert lines[0] == 'filled row "Analysis": 5 of 5 cells', text
+    assert lines[1:6] == [f'  "{day}": "8" · cell now "8.00"' for day in FIVE], text
+    assert lines[6].endswith('"0.00" · "8.00" · "8.00" · "8.00" · "8.00" · "8.00" · "0.00"') and "Analysis" in lines[6], text
+    assert 'text "0.00"' in out[1][0]  # the editors Enter opened in the next row were closed
+    assert out[2][0].count("textbox") == 1
+
+
+def test_the_trajectory_records_the_cells_of_a_row_fill(site, tmp_path):
+    calls([("fill", row_fill({"Mon 7": "8", "Tue 8": "30", "Wed 9": "1"}))])
+    import json
+    (run_dir,) = (tmp_path / "i18n-explorer-runs").iterdir()
+    events = [json.loads(line) for line in (run_dir / "trajectory.jsonl").read_text("utf-8").splitlines()]
+    (fill,) = [e for e in events if e["tool"] == "fill"]
+    assert [(c["column"], c["asked"], c["accepted"]) for c in fill["cells"]] == [("Mon 7", "8", True), ("Tue 8", "30", False)]
+    assert fill["stopped_at"] == "Tue 8" and fill["cells"][0]["value"] == "8.00"
+
+
+def test_a_row_fill_stops_at_the_first_cell_that_is_refused(site):
+    values = {"Mon 7": "8", "Tue 8": "8", "Wed 9": "30", "Thu 10": "8", "Fri 11": "8"}
+    out = calls([("fill", row_fill(values)), ("inspect", cell("Analysis", "Mon 7")), ("inspect", cell("Analysis", "Tue 8")),
+                 ("inspect", cell("Analysis", "Wed 9")), ("inspect", cell("Analysis", "Thu 10")),
+                 ("inspect", cell("Analysis", "Fri 11")), ("read_page", {})])
+    text, error = out[0]
+    assert not error, text
+    lines = text.splitlines()
+    assert lines[0] == 'filled row "Analysis": 2 of 5 cells, stopped at "Wed 9"', text
+    assert lines[1:3] == ['  "Mon 7": "8" · cell now "8.00"', '  "Tue 8": "8" · cell now "8.00"']
+    assert lines[3].startswith('  "Wed 9": not accepted: after Enter the editor stayed open with "30"'), text
+    assert lines[4] == 'not attempted: "Thu 10", "Fri 11"'
+    assert lines[5].startswith("row now: ")
+    assert [t.count('text "8.00"') for t, _ in out[1:6]] == [1, 1, 0, 0, 0]  # the grid shows exactly that
+    assert out[6][0].count("textbox") == 1
+
+
+def test_a_row_fill_stops_at_a_value_the_field_did_not_take_as_typed(site):
+    out = calls([("fill", row_fill({"Mon 7": "8", "Tue 8": "abc", "Wed 9": "8"}))])
+    text, error = out[0]
+    assert not error and 'filled row "Analysis": 2 of 3 cells, stopped at "Tue 8"' in text, text
+    assert 'asked for "abc", the field held "0.00"' in text and 'not attempted: "Wed 9"' in text, text
+
+
+def test_a_row_fill_that_cannot_find_a_column_keeps_the_cells_done(site):
+    out = calls([("fill", row_fill({"Mon 7": "8", "Mon 99": "8", "Wed 9": "8"})), ("inspect", cell("Analysis", "Mon 7"))])
+    text, error = out[0]
+    assert not error and 'filled row "Analysis": 1 of 3 cells, stopped at "Mon 99"' in text, text
+    assert '  "Mon 99": ' in text and 'no match for column "Mon 99"' in text and 'not attempted: "Wed 9"' in text, text
+    assert 'text "8.00"' in out[1][0]
+
+
+@pytest.mark.parametrize("args, message", [
+    ({"target": {"row": "Analysis", "column": "Mon 7"}, "values": {"Mon 7": "8"}}, "values is a non-empty object"),
+    ({"target": {"role": "textbox", "name": "Hours"}, "values": {"Mon 7": "8"}}, "values is a non-empty object"),
+    ({"target": {"column": "Mon 7"}, "values": {"Mon 7": "8"}}, "values is a non-empty object"),
+    ({"target": {"row": "Analysis"}, "values": {}}, "values is a non-empty object"),
+    ({"target": {"row": "Analysis"}, "values": {"Mon 7": 8}}, "values is a non-empty object"),
+    ({"target": {"row": "Analysis"}, "values": ["8"]}, "values is a non-empty object"),
+    ({"target": {"row": "Analysis"}, "value": "8", "values": {"Mon 7": "8"}}, "exactly one of value"),
+    ({"target": {"row": "Analysis"}}, "exactly one of value"),
+])
+def test_a_row_fill_with_the_wrong_arguments_is_an_error_and_changes_nothing(site, args, message):
+    out = calls([("fill", args), ("inspect", cell("Analysis", "Mon 7"))])
+    assert out[0][1] and message in out[0][0], out[0]
+    assert 'text "0.00"' in out[1][0]
+
+
+def test_an_empty_value_still_clears_a_field(site):
+    out = calls([("fill", {"target": {"role": "textbox", "name": "Gamma quantity"}, "value": ""}),
+                 ("inspect", {"target": {"role": "textbox", "name": "Gamma quantity"}})])
+    assert not out[0][1] and 'value now ""' in out[0][0], out[0]

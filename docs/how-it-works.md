@@ -13,13 +13,15 @@ explorer agent                  agents/explorer.md (Sonnet 5.5, effort high); th
 MCP server "explorer"           server/certinia_i18n_explorer/, Python, started by uv
         │                       (passes, cleanup, language, budget, org lock, validation, outputs)
         ▼
-Chromium (Playwright)  ──►  Salesforce sandbox (opened with a sf CLI login link, as the run's role)
+Chromium (Playwright)  ──►  Salesforce sandbox (opened with a one-time login link from the REST API, as the run's role)
 MCP server  ──►  Salesforce REST API (the cleanup and the language switch, with each role's own token)
 ```
 
-**How the server talks to Salesforce.** The sf CLI gives the browser's login link and each role's access token
-(`sf org auth show-access-token`, which also refreshes a stale one). Everything else, the cleanup and the
-language switch, is direct REST calls from the server (about 0.3 s each, against 4-12 s per sf CLI call). The
+**How the server talks to Salesforce.** The sf CLI gives each role's access token (`sf org auth show-access-token`,
+which also refreshes a stale one); the tokens of the run's roles are fetched in parallel while the browser starts.
+Everything else is direct REST calls from the server (about 0.3 s each, against 4-12 s per sf CLI call): the
+cleanup, the language switch and the browser's one-time login link (`/services/oauth2/singleaccess`, the endpoint
+`sf org open` uses, after a check that the token belongs to the configured, active user). The
 token is fetched once per role per run, kept in memory only and never written anywhere: it is redacted from
 every output. An expired token is refreshed once; if that does not help, the pass stops and says to run
 `check --fix`. A read is retried on a network error; a write never is.
@@ -31,14 +33,14 @@ be open side by side: the passes run one after the other, and the server compare
 
 1. **`start_run`** reads the use case and the run config, starts the browser, checks the target language
    against the org, and saves the user's own language and locale. It opens Salesforce on the home page as the
-   use case's role (a one-time link from the sf CLI; the server never logs in by itself).
+   use case's role (a one-time link from the REST API; the server never logs in by itself).
 2. **Pass 1, the English baseline.** The server **cleans the week** (below), sets the user to `en_US:en_CA`
    and checks `<html lang>`. The agent follows the use case and calls `checkpoint(name)` at the states worth
    comparing (an empty timecard, a dialog, a saved timecard). The server stores each checkpoint's page text,
    URL and screenshot.
 3. **`next_pass`.** The server cleans the week again, switches the user to the target language and reopens
    Salesforce. The agent repeats the use case with the same checkpoint names; a checkpoint returns the
-   English text of that state as a reference.
+   page text and the English text of that state as a reference.
 4. **`finish`** ends the run with the agent's summary and **restores** the user's own language and locale.
    The restore also happens when the agent stops without `finish`, on an error and at shutdown. If it
    fails, the report and `findings.json` say so, and the next run with `--lang` refuses to start.
@@ -83,7 +85,11 @@ Tools: `navigate`, `click`, `fill`, `select`, `press`, `read_page`, `screenshot`
   and prints the selected rows and the states of the controls. It is capped at 16,000 characters.
 - **Grid cells.** A target of `click`, `press`, `fill` or `inspect` can be a cell: `row` (text in the row)
   plus `column` (the header's visible text). `fill` with a cell enters a value in one call (opens the editor,
-  types, commits, and returns the cell's new value).
+  types, commits, and returns the cell's new value). `fill` with a `{row}` target (no column) and `values`
+  (column -> value) enters several cells of that row in one call, in the given order, and stops at the first cell
+  that does not take its value (the cells before it stay filled).
+- **Checkpoints.** `checkpoint` saves the page's text, URL and a screenshot, and returns the text as `read_page`
+  does (so no extra `read_page` is needed), then, in pass 2, the English reference.
 - **Secrets.** The login link and tokens are removed from every result and trajectory line.
 - **Budget.** The server counts tool calls, screenshots and minutes, and ends the run's actions at 100%.
 - **Browser.** The same full Chromium build, headless or headed (`--headed`); 1920×1080 unless `--viewport` is

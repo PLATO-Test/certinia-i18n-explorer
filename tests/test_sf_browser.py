@@ -181,7 +181,7 @@ def salesforce_run(tmp_path_factory):
         monkeypatch.setenv("I18N_EXPLORER_PROJECT_DIR", str(project))
         frontdoor = f"{site}/secur/frontdoor.jsp?otp={SECRET}&startURL=%2Flightning%2Fpage%2Fhome"
         monkeypatch.setattr(server_module, "salesforce",
-                            lambda opts: (site + "/lightning/page/home", local_org(site), lambda: frontdoor))
+                            lambda opts: server_module.SalesforceRun(site + "/lightning/page/home", local_org(site), lambda: frontdoor))
 
         async def scenario():
             explorer = Explorer()

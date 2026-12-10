@@ -13,8 +13,8 @@ Usage, from the working folder (the one with config/ and .tools/):
 has a dead token or the wrong user, then checks it again. It needs a person at a terminal: when
 stdin is not a terminal (CI, a tool shell) it does not wait and reports as `check` does.
 
-`frontdoor_url()` is the entry point of a run: it checks the role (retrying network errors) and
-returns a one-time frontdoor URL. It never logs in by itself; on a login problem it raises
+A run does not use this check: it opens Salesforce through `SfRest.frontdoor` (sf_rest.py), which checks the
+user with one REST call. It never logs in by itself (the server's stdin is MCP); on a login problem it raises
 AuthError, whose message names the `check --fix` command.
 
 The working folder is I18N_EXPLORER_PROJECT_DIR (set by .mcp.json for the server), else the
@@ -23,8 +23,8 @@ current directory. Defaults: <working folder>/config/run.yaml and <working folde
 Exit code: 0 all roles OK (after --fix: after the logins), 1 a role failed, 2 bad config.
 Access tokens and frontdoor URLs are never printed.
 
-The same logins serve the REST calls of the cleanup and the language switch (sf_rest.py): `cli_token` there
-runs `sf org auth show-access-token`, which returns the role's token and refreshes a stale one. `org display`
+The same logins serve the REST calls of a run (sf_rest.py: the cleanup, the language switch and the login
+link): `cli_token` there runs `sf org auth show-access-token`, which returns the role's token and refreshes a stale one. `org display`
 does not return it (it is redacted in this CLI).
 """
 
@@ -46,7 +46,6 @@ SF_TIMEOUT_S = 120
 RETRY_ATTEMPTS = 3
 RETRY_WAIT_S = 5
 LOGIN_STATUSES = ("not-logged-in", "re-login", "wrong-user")
-DEFAULT_PATH = "/lightning/page/home"
 FIX_CMD = ("uv run --project certinia-i18n-explorer python -m certinia_i18n_explorer.sf_auth check --fix"
            "  (from the working folder, in a PowerShell or Windows Terminal window)")
 LOGIN_WARNING = ("Before you log in: log out of Salesforce in the browser that opens, or pass --browser with "
@@ -255,30 +254,6 @@ def ensure_login(role: Role, instance_url: str, run: Runner, login: Login | None
         login(role, result, instance_url)
         result = check_with_retry(role, instance_url, run, sleep)
     return result
-
-
-def frontdoor_url(role: Role, instance_url: str, run: Runner, path: str = DEFAULT_PATH,
-                  login: Login | None = None, sleep: Sleep = time.sleep) -> str:
-    """A one-time frontdoor URL that opens `path` as the role. Never print or log it.
-
-    Without `login` (the MCP server, CI) a login problem raises AuthError at once.
-    """
-    result = ensure_login(role, instance_url, run, login, sleep)
-    if not result.ok:
-        raise AuthError(result)
-    args = ["org", "open", "--url-only", "--target-org", role.alias, "--path", path, "--json"]
-    for attempt in range(1, RETRY_ATTEMPTS + 1):
-        code, out = run(args)
-        if code == 0:
-            url = (out.get("result") or {}).get("url")
-            if not url:
-                raise AuthError(Result(role.name, role.alias, "error", "sf org open returned no URL"))
-            return url
-        result = _failure(role, out, instance_url)
-        if result.status != "retry" or attempt == RETRY_ATTEMPTS:
-            raise AuthError(result)
-        sleep(RETRY_WAIT_S)
-    raise AssertionError("unreachable")
 
 
 def interactive_login(login_run: Runner, browser: str | None = None,

@@ -175,24 +175,18 @@ def test_working_folder_falls_back_to_cwd(tmp_path, monkeypatch):
     assert sf_auth.default_config() == tmp_path / "config" / "run.yaml"
 
 
-# --- frontdoor_url, --fix ---
+# --- ensure_login, --fix ---
 
-FAKE_URL = f"{URL}/secur/frontdoor.jsp?otp=FAKE-ONE-TIME"
 NETWORK = error("SfError", "getaddrinfo ENOTFOUND example.my.salesforce.com")
 
 
-def org_open_ok():
-    return 0, {"status": 0, "result": {"url": FAKE_URL, "orgId": "00DFAKE", "username": ROLE.username}}
-
-
 def script(**by_command):
-    """A runner answering per sf command ('display', 'query', 'open'); a list is consumed in order."""
+    """A runner answering per sf command ('display', 'query'); a list is consumed in order."""
     calls = []
 
     def run(args):
         calls.append(args)
-        key = {"display": "display", "query": "query", "open": "open"}[args[1]]
-        answer = by_command[key]
+        answer = by_command[{"display": "display", "query": "query"}[args[1]]]
         return answer.pop(0) if isinstance(answer, list) else answer
 
     run.calls = calls
@@ -203,84 +197,41 @@ def no_sleep(_s):
     pass
 
 
-def test_frontdoor_ok_opens_the_path():
-    run = script(display=display_ok(), query=query_ok(), open=org_open_ok())
-    assert sf_auth.frontdoor_url(ROLE, URL, run, "/lightning/n/pse__Timesheet_Entry") == FAKE_URL
-    assert run.calls[-1] == ["org", "open", "--url-only", "--target-org", "ts-staff",
-                             "--path", "/lightning/n/pse__Timesheet_Entry", "--json"]
-
-
-@pytest.mark.parametrize("display,query,status", [
-    (error("NamedOrgNotFoundError", "No authorization information found", 2), None, "not-logged-in"),
-    (display_ok(), error("SfError", "invalid_grant: expired access/refresh token"), "re-login"),
-    (display_ok("boss@example.com.test"), query_ok("boss@example.com.test"), "wrong-user"),
-])
-def test_frontdoor_without_a_person_stops_with_the_fix(display, query, status):
-    run = script(display=display, query=query, open=org_open_ok())
-    with pytest.raises(sf_auth.AuthError) as exc:
-        sf_auth.frontdoor_url(ROLE, URL, run, sleep=no_sleep)
-    assert exc.value.result.status == status
-    assert "check --fix" in str(exc.value) and "org login web" in str(exc.value)
-    assert not any(c[1] == "open" for c in run.calls)
-
-
-def test_frontdoor_logs_in_once_then_continues():
-    run = script(display=[error("NamedOrgNotFoundError", "none", 2), display_ok()],
-                 query=query_ok(), open=org_open_ok())
+def test_ensure_login_logs_in_once_then_continues():
+    run = script(display=[error("NamedOrgNotFoundError", "none", 2), display_ok()], query=query_ok())
     logins = []
-    url = sf_auth.frontdoor_url(ROLE, URL, run, login=lambda role, r, u: logins.append((role, r.status, u)))
-    assert url == FAKE_URL and logins == [(ROLE, "not-logged-in", URL)]
+    result = sf_auth.ensure_login(ROLE, URL, run, login=lambda role, r, u: logins.append((role, r.status, u)))
+    assert result.ok and logins == [(ROLE, "not-logged-in", URL)]
 
 
-def test_frontdoor_still_wrong_after_login_stops():
-    run = script(display=display_ok("boss@example.com.test"), query=query_ok("boss@example.com.test"),
-                 open=org_open_ok())
+def test_ensure_login_still_wrong_after_login_stops():
+    run = script(display=display_ok("boss@example.com.test"), query=query_ok("boss@example.com.test"))
     logins = []
-    with pytest.raises(sf_auth.AuthError) as exc:
-        sf_auth.frontdoor_url(ROLE, URL, run, login=lambda *a: logins.append(a))
-    assert exc.value.result.status == "wrong-user" and len(logins) == 1
+    result = sf_auth.ensure_login(ROLE, URL, run, login=lambda *a: logins.append(a))
+    assert result.status == "wrong-user" and len(logins) == 1
 
 
 @pytest.mark.parametrize("query,status", [(query_ok(active=False), "inactive"),
                                           ((0, {"result": {"records": []}}), "error")])
-def test_frontdoor_inactive_or_error_never_logs_in(query, status):
+def test_ensure_login_inactive_or_error_never_logs_in(query, status):
     logins = []
-    with pytest.raises(sf_auth.AuthError) as exc:
-        sf_auth.frontdoor_url(ROLE, URL, script(display=display_ok(), query=query),
-                              login=lambda *a: logins.append(a))
-    assert exc.value.result.status == status and logins == []
+    result = sf_auth.ensure_login(ROLE, URL, script(display=display_ok(), query=query),
+                                  login=lambda *a: logins.append(a))
+    assert result.status == status and logins == []
 
 
-def test_frontdoor_retries_network_then_succeeds():
+def test_the_check_retries_network_then_succeeds():
     sleeps = []
-    run = script(display=display_ok(), query=[NETWORK, NETWORK, query_ok()], open=[NETWORK, org_open_ok()])
-    assert sf_auth.frontdoor_url(ROLE, URL, run, sleep=sleeps.append) == FAKE_URL
-    assert sleeps == [sf_auth.RETRY_WAIT_S] * 3
+    run = script(display=display_ok(), query=[NETWORK, NETWORK, query_ok()])
+    assert sf_auth.check_with_retry(ROLE, URL, run, sleep=sleeps.append).ok
+    assert sleeps == [sf_auth.RETRY_WAIT_S] * 2
 
 
-def test_frontdoor_gives_up_after_the_retries():
+def test_the_check_gives_up_after_the_retries():
     run = script(display=display_ok(), query=NETWORK)
-    with pytest.raises(sf_auth.AuthError) as exc:
-        sf_auth.frontdoor_url(ROLE, URL, run, sleep=no_sleep)
-    assert exc.value.result.status == "retry"
+    result = sf_auth.check_with_retry(ROLE, URL, run, sleep=no_sleep)
+    assert result.status == "retry"
     assert sum(c[1] == "query" for c in run.calls) == sf_auth.RETRY_ATTEMPTS
-
-
-def test_frontdoor_open_without_url_is_an_error():
-    run = script(display=display_ok(), query=query_ok(), open=(0, {"result": {}}))
-    with pytest.raises(sf_auth.AuthError, match="no URL"):
-        sf_auth.frontdoor_url(ROLE, URL, run)
-
-
-def test_frontdoor_never_prints_url_or_token(capsys):
-    run = script(display=display_ok(), query=query_ok(), open=org_open_ok())
-    sf_auth.frontdoor_url(ROLE, URL, run)
-    run = script(display=display_ok(), query=query_ok(), open=error("SfError", "boom"))
-    with pytest.raises(sf_auth.AuthError) as exc:
-        sf_auth.frontdoor_url(ROLE, URL, run)
-    printed = capsys.readouterr()
-    for text in (printed.out, printed.err, str(exc.value)):
-        assert FAKE_URL not in text and FAKE_TOKEN not in text
 
 
 def login_web_ok():

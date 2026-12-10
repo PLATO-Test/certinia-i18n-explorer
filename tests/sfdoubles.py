@@ -31,6 +31,9 @@ ROLE = Role("staff", "ts-staff", "staff@example.com.test")
 USER_ID = "005FAKE0000001"
 FAKE_TOKEN = "00DFAKE!fake-access-token"
 MANAGER_TOKEN = "00DFAKE!fake-manager-token"
+FRONTDOOR_SECRET = "otpFAKE0123456789"  # a one-time login token the browser knows (BrowserSession._secrets)
+FRONTDOOR_URL = f"https://example.my.salesforce.com/secur/frontdoor.jsp?otp={FRONTDOOR_SECRET}&startURL=%2F"
+SINGLEACCESS = "/services/oauth2/singleaccess"
 REGISTRY = []  # every fake org created in a test: conftest.py checks that none saw an unexpected request
 
 
@@ -72,7 +75,8 @@ class FakeOrg:
     knows it), their API tokens and the sf CLI that hands them out. Records every request."""
 
     def __init__(self, language="en_US", locale="en_CA", username="staff@example.com.test",
-                 fail_update=None, ignore_update=False, stale_reads=0, expire_after=None, refresh_fails=(), echo_token=False):
+                 fail_update=None, ignore_update=False, stale_reads=0, expire_after=None, refresh_fails=(), echo_token=False,
+                 frontdoor_uri=FRONTDOOR_URL, inactive=False):
         self.pair = Pair(language, locale)
         self.username = username
         self.fail_update = fail_update  # a predicate on "LanguageLocaleKey=fr LocaleSidKey=fr_CA", or None
@@ -81,6 +85,8 @@ class FakeOrg:
         self.expire_after = dict(expire_after or {})  # alias -> n: the token dies after n requests
         self.refresh_fails = set(refresh_fails)  # aliases whose fetch after an expiry returns the same dead token
         self.echo_token = echo_token  # an error answer echoes the token of the request in its message
+        self.frontdoor_uri = frontdoor_uri  # what singleaccess answers (a malicious one, in a test)
+        self.inactive = inactive  # userinfo answers active: false
         self.calls = []  # (alias, method, path, soql or body), the requests that were executed
         self.unexpected = []
         self.token_fetches = {}  # alias -> how many times the sf CLI was asked for its token
@@ -134,8 +140,9 @@ class FakeOrg:
         alias = self.issued.get(token)
         if alias is None:
             self._refuse(f"{request.method} {path}: unknown token")
-        if token in self.dead:
-            return _error(401, "INVALID_SESSION_ID", "Session expired or invalid")
+        if token in self.dead:  # singleaccess answers 403 on an expired token, every other call 401
+            return (_error(403, "INVALID_SESSION_ID", "Session expired or invalid") if path == SINGLEACCESS
+                    else _error(401, "INVALID_SESSION_ID", "Session expired or invalid"))
         if alias in self.expire_after:
             self.expire_after[alias] -= 1
             if self.expire_after[alias] <= 0:
@@ -143,6 +150,8 @@ class FakeOrg:
                 self.expire(alias)  # this request is served; the next one gets a 401
         body = json.loads(request.body) if request.body else None
         soql = parse_qs(query).get("q", [None])[0]
+        if path == SINGLEACCESS:  # recorded with the page it opens
+            body = parse_qs(query).get("redirect_uri", [None])[0]
         response = self._route(alias, request.method, path, soql, body)
         if self.echo_token and response.status >= 400:
             response = _error(response.status, "ECHO", f"bad request, token {token}")
@@ -162,7 +171,12 @@ class FakeOrg:
     def _route(self, alias, method, path, soql, body):
         if (method, path) == ("GET", "/services/oauth2/userinfo"):
             user_id, username = self._user(alias)  # a token answers for its own user
-            return _json(200, {"user_id": user_id, "preferred_username": username, "organization_id": "00DFAKE"})
+            return _json(200, {"user_id": user_id, "preferred_username": username, "organization_id": "00DFAKE",
+                               "active": not self.inactive})
+        if (method, path) == ("GET", SINGLEACCESS):
+            self._staff_only(alias, "singleaccess")
+            self._check(body is not None, "singleaccess without redirect_uri")
+            return _json(200, {"frontdoor_uri": self.frontdoor_uri})
         if method == "GET" and path == f"{DATA}/query":
             if "FROM User WHERE Id" in soql and "SELECT LanguageLocaleKey" in soql:
                 self._staff_only(alias, "User query")
@@ -303,24 +317,25 @@ class Adjuster:
         return list(ids)
 
 
-def passes(org, target="fr:fr_CA", adjust=None, roles=(ROLE, MANAGER)):
-    connect = Connector(INSTANCE, cli_token(org.sf, INSTANCE), transport=org.http, sleep=lambda s: None)
-    return Passes(ROLE, connect, target, roles=roles, adjust=adjust)
+def connector(org):
+    return Connector(INSTANCE, cli_token(org.sf, INSTANCE), transport=org.http, sleep=lambda s: None)
+
+
+def passes(org, target="fr:fr_CA", adjust=None, roles=(ROLE, MANAGER), connect=None):
+    return Passes(ROLE, connect or connector(org), target, roles=roles, adjust=adjust)
 
 
 class FakePage:
     url = "https://example.lightning.force.com/lightning/page/home"
 
 
-FRONTDOOR_SECRET = "otpFAKE0123456789"  # a one-time login token the browser knows (BrowserSession._secrets)
-FRONTDOOR_URL = f"https://example.my.salesforce.com/secur/frontdoor.jsp?otp={FRONTDOOR_SECRET}&startURL=%2F"
-
-
 class FakeBrowser:
     """The parts of BrowserSession a Salesforce run uses; the page's language follows the user's."""
 
-    def __init__(self, org, shows=None):
+    def __init__(self, org, shows=None, opener=None):
         self.sf = org
+        self.opener = opener  # a blocking call that returns a frontdoor URL (the connector's), as the real one's
+        self.open_timings = []
         self.shows = shows  # the html lang to show whatever the user's language is
         self.org = Org.from_instance_url("https://example.my.salesforce.com")
         self.page = FakePage()
@@ -348,6 +363,9 @@ class FakeBrowser:
     async def open_org(self):
         self.opened += 1
         self.locales.append(self.locale)
+        if self.opener is not None:
+            await asyncio.to_thread(self.opener)  # the fake org sees one singleaccess call per opening
+        self.open_timings.append({"frontdoor_s": 0.0, "load_s": 0.0})
         return self.page.url, "Home"
 
     async def adjust_approved(self, ids):
@@ -384,9 +402,11 @@ def make_session(tmp_path, org, target="fr:fr_CA", shows=None, limits=None):
     info = RunInfo(run_id="run", base_url="https://example.my.salesforce.com/lightning/page/home",
                    plugin_version="0", preset="default", model_configured="m", effort_configured="high",
                    run_dir=tmp_path / "run", display_dir="run", role="staff")
-    browser = FakeBrowser(org, shows)
+    connect = connector(org)
+    browser = FakeBrowser(org, shows, opener=lambda: connect(ROLE).frontdoor("/lightning/page/home"))
     return Session(info=info, texts=load_texts(), limits=limits or Limits(), browser=browser, schema=load_schema(),
-                   passes=passes(org, target))
+                   passes=passes(org, target, connect=connect) if target else None, rest=connect,
+                   prefetch_roles=(ROLE, MANAGER) if target else (ROLE,))  # target None: a run without --lang
 
 
 def run(coro):

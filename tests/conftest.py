@@ -23,7 +23,7 @@ def salesforce_site(tmp_path, monkeypatch):
         monkeypatch.setenv("I18N_EXPLORER_PROJECT_DIR", str(tmp_path))
         frontdoor = f"{site}/secur/frontdoor.jsp?otp={otp}&startURL=%2Flightning%2Fpage%2Fhome"
         monkeypatch.setattr(server_module, "salesforce",
-                            lambda opts: (site + "/lightning/page/home", local_org(site), lambda: frontdoor))
+                            lambda opts: server_module.SalesforceRun(site + "/lightning/page/home", local_org(site), lambda: frontdoor))
         return site
 
     yield start

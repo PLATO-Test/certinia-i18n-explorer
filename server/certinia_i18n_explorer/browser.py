@@ -38,6 +38,7 @@ from .page_js import (CELL_EDITOR_FOCUS_JS, CELL_POSITION_JS, INSPECT_JS, ORG_IN
                       READ_PAGE_JS, ROW_TEXTS_JS, SELECTED_ROWS_JS, SETTLE_JS, SUBMIT_INFO_JS, TAKE_TOASTS_JS)
 
 ACTION_TIMEOUT_MS = 5000
+CHOICE_FIRST_TRY_MS = 1000  # a checkbox or radio: the pointer click that SLDS's clipped input refuses fails fast
 # A grid cell's editor: what Enter opens inside the cell (Bryntum: an <input> of a number field).
 CELL_EDITOR = ("input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=button])"
                ":not([type=submit]), textarea, [contenteditable=''], [contenteditable='true']")
@@ -55,12 +56,14 @@ async def click_control(loc: Locator, role: str | None) -> None:
     Lightning (SLDS) draws a checkbox or radio as a styled label and keeps the real input as a
     1-px clipped element, so a pointer click on the input times out (another element takes the
     pointer). The page's own click() on its label (else on the input) toggles it as a person's
-    click would. Playwright's dispatch_event timed out on the live datatable checkbox.
+    click would. Playwright's dispatch_event timed out on the live datatable checkbox. The first try
+    waits CHOICE_FIRST_TRY_MS only (it waited 5 s on every live SLDS checkbox before the fallback).
     """
+    choice = role in ("checkbox", "radio")
     try:
-        await loc.click(timeout=ACTION_TIMEOUT_MS)
+        await loc.click(timeout=CHOICE_FIRST_TRY_MS if choice else ACTION_TIMEOUT_MS)
     except Exception as exc:
-        if role not in ("checkbox", "radio") or "Timeout" not in type(exc).__name__:
+        if not choice or "Timeout" not in type(exc).__name__:
             raise
         await loc.evaluate("(e) => (e.labels && e.labels[0] ? e.labels[0] : e).click()", timeout=ACTION_TIMEOUT_MS)
 
@@ -297,6 +300,7 @@ class BrowserSession:
     settle_cap_s: float = SETTLE_CAP_S
     last_settle: dict[str, Any] | None = None  # the last settle of the current call, for the trajectory
     adjust_requests: list[dict[str, Any]] = field(default_factory=list)  # POSTs naming adjustTimecard, redacted
+    open_timings: list[dict[str, float]] = field(default_factory=list)  # per open_org: frontdoor_s, load_s
     locale: str = BASELINE_LOCALE  # the context's locale (BCP 47), set per pass by set_locale
     _pw: Playwright | None = None
     _browser: Browser | None = None
@@ -659,10 +663,12 @@ class BrowserSession:
     async def open_org(self) -> tuple[str, str]:
         """Open the org through a fresh frontdoor URL and wait until Lightning has rendered.
         Returns (URL, title). Raises SetupError, worded for the user, if it does not open."""
+        began = time.monotonic()
         try:
             url = await asyncio.to_thread(self.opener)
         except Exception as exc:  # sf_auth.AuthError: says how to fix the login, holds no URL
             raise SetupError(redact(str(exc))) from None
+        got_url = time.monotonic()
         # the URL and its tokens (otp, cshc), not where it leads (startURL)
         self._secrets += (url, *(v for k, v in parse_qsl(urlsplit(url).query)
                                 if len(v) >= 8 and k.lower() not in ("starturl", "returl")))
@@ -672,6 +678,8 @@ class BrowserSession:
         except Exception:  # Playwright's message holds the URL: never pass it on
             raise SetupError(self.messages.msg("org_not_opened", seconds=NAV_TIMEOUT_MS // 1000)) from None
         await self._settle()
+        self.open_timings.append({"frontdoor_s": round(got_url - began, 3),
+                                  "load_s": round(time.monotonic() - got_url, 3)})
         return self.page.url, await self.page.title()
 
     def _landed(self, url: str) -> bool:

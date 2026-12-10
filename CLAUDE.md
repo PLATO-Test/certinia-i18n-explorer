@@ -42,22 +42,26 @@ Claude Code plugin: an agent explores Certinia PSA in Salesforce (an English pas
   `browser.py` (Playwright; the org lock, Setup off limits, settle, toasts and native dialogs, see
   `../project/design.md` §2), `findings.py` + `schema/findings.schema.json`, `coverage.py`,
   `report_md.py` (pure renderer), `options.py` (argument parsing), `texts/tools.yaml` (every text the agent reads).
-  `sf_rest.py`: direct Salesforce REST calls (standard library only) for the cleanup and the language switch:
-  `SfRest` per role, `Connector` (role -> client, collects every token for redaction), `cli_token` (the token
+  `sf_rest.py`: direct Salesforce REST calls (standard library only) for the cleanup, the language switch and the
+  login link: `SfRest` per role (`frontdoor(path)`: `/services/oauth2/singleaccess` after an uncached userinfo
+  identity check; a 403 there renews the token once), `Connector` (role -> client, one per run, collects every token
+  for redaction; `prefetch` fetches the roles' tokens in parallel while Chromium starts), `cli_token` (the token
   from `sf org auth show-access-token`, once per role per run, memory only; a 401 refreshes it once). A write is
   never retried. `Session._redact` redacts every token of the run in every output.
   `sf_auth.py`: auth preflight of the sf CLI roles. It reads `config/run.yaml` and `.tools/sf.ps1` from the
   working folder (`I18N_EXPLORER_PROJECT_DIR`, else the current directory). From the working folder:
   `uv run --project certinia-i18n-explorer python -m certinia_i18n_explorer.sf_auth check [--fix]`.
-  `frontdoor_url()` is how a run opens Salesforce; it never logs in by itself (the server's stdin is
-  MCP), so a login problem raises `AuthError` pointing to `check --fix`, which needs a real console.
+  A run opens Salesforce through `SfRest.frontdoor` (`server.salesforce` builds the run's one `Connector` and the
+  opener); it never logs in by itself (the server's stdin is MCP), so a login problem raises `AuthError`
+  pointing to `check --fix`, which needs a real console.
   `sf_lang.py` (`LanguageSwitcher`, REST): switches a role's own User language/locale for the passes and restores it;
   `languages.yaml` (default locale, `expect` per language) ships with the package.
   `usecases.py`: `usecases/<ID>.md` of the working folder (front matter `role` only, `# <ID> <title>`, free-text
   body), read and validated for `start_run --usecase ID` (it sets the role; a run always starts on home; the agent
   gets the body at `start_run` and `next_pass`); `... -m certinia_i18n_explorer.usecases check`.
   A target of `click`/`press`/`fill`/`inspect` can be a grid cell: `row` (text in the row) + `column` (the header's
-  visible text), `browser.py` `_locate_cell`; `tests/test_grid_cell.py` enters hours in an imitation of the grid.
+  visible text), `browser.py` `_locate_cell`; `fill` with a `{row}` target and `values` enters several cells of a row
+  in one call (`Session._fill_row`); `tests/test_grid_cell.py` enters hours in an imitation of the grid.
   `page_js.py`: `read_page` walks open shadow roots and slots (Lightning's LWC components are behind them);
   `tests/test_lightning_dom.py` checks it in a local Chromium.
   `passes.py` (`Passes`): the two passes of a run with `--lang` (EN baseline, then the target language; REST through

@@ -8,6 +8,7 @@ SessionStart hook installs). A missing build fails the tests; it does not skip t
 """
 
 import asyncio
+import time
 
 import pytest
 from playwright.async_api import async_playwright
@@ -105,7 +106,7 @@ SLDS_CHECKBOX = """<!DOCTYPE html><html><body>
 def test_a_clipped_slds_checkbox_is_clicked_through_the_dom():
     from certinia_i18n_explorer.browser import click_control
 
-    async def run() -> bool:
+    async def run() -> tuple[bool, float]:
         async with async_playwright() as p:
             browser = await launch(p)
             try:
@@ -114,12 +115,15 @@ def test_a_clipped_slds_checkbox_is_clicked_through_the_dom():
                 box = page.get_by_role("checkbox", name="Select Item 1")
                 with pytest.raises(Exception, match="Timeout"):  # what the agent got before 0.4.0
                     await box.click(timeout=1000)
+                began = time.monotonic()
                 await click_control(box, "checkbox")
-                return await box.is_checked()
+                return await box.is_checked(), time.monotonic() - began
             finally:
                 await browser.close()
 
-    assert asyncio.run(run()) is True
+    checked, seconds = asyncio.run(run())
+    assert checked is True
+    assert seconds < 3  # the first try waits 1 s, not ACTION_TIMEOUT_MS (5 s)
 
 
 def test_a_dialog_inside_a_shadow_root_counts_as_open():
@@ -197,3 +201,24 @@ def test_read_page_drops_empty_wrappers_and_shows_the_selected_row():
         '- checkbox "Toggle selection of entire dataset" mixed',
         '- checkbox "Toggle row" unchecked',
     ]
+
+
+MODAL = """<!doctype html><body>
+<main aria-hidden="true"><button>Delete</button></main>
+<section role=dialog aria-modal=true aria-label="Confirm"><button>Delete</button><button>Cancel</button></section></body>"""
+
+
+def test_the_controls_behind_a_modal_that_the_page_marks_aria_hidden_are_not_counted():
+    """Backs the click description's note on index: read_page lists both Delete buttons, the role locator one."""
+    async def run() -> tuple[int, int]:
+        async with async_playwright() as p:
+            browser = await launch(p)
+            try:
+                page = await browser.new_page()
+                await page.set_content(MODAL)
+                return (await page.get_by_role("button", name="Delete").count(),
+                        await page.get_by_role("button", name="Delete", include_hidden=True).count())
+            finally:
+                await browser.close()
+
+    assert asyncio.run(run()) == (1, 2)

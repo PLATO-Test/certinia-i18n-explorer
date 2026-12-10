@@ -69,28 +69,41 @@ def run_folder(output_dir: str, run_id: str, base: Path) -> tuple[Path, str]:
     return folder, shown
 
 
-def salesforce(opts: options.RunOptions) -> tuple[str, Org, Any]:
-    """A Salesforce run from the run config: (base URL, org, opener). The base URL is the
-    instance URL plus the home page; the opener returns a fresh frontdoor URL for the role."""
+@dataclasses.dataclass(frozen=True)
+class SalesforceRun:
+    """What a Salesforce run is made of: the base URL, the org lock, the opener (a fresh frontdoor URL for the
+    run role), the run's one REST connector and the roles whose tokens are fetched at the start."""
+    base_url: str
+    org: Org
+    opener: Any
+    connector: sf_rest.Connector | None = None
+    prefetch_roles: tuple[sf_auth.Role, ...] = ()
+    role: sf_auth.Role | None = None
+    roles: tuple[sf_auth.Role, ...] = ()
+
+
+def salesforce(opts: options.RunOptions) -> SalesforceRun:
+    """A Salesforce run from the run config (loaded once). The base URL is the instance URL plus the home
+    page. The opener asks the REST API for a fresh frontdoor URL; the tokens come from the sf CLI, once per
+    role (with --lang the other roles of the config are prefetched too: the manager rejects a Submitted timecard)."""
     instance_url, sf_command, roles = sf_auth.load_config(sf_auth.default_config())
     role = next((r for r in roles if r.name == opts.role), None)
     if role is None:
         raise options.OptionsError(f"role {opts.role!r} is not in the run config; roles: "
                                    f"{', '.join(r.name for r in roles)}")
     org = Org.from_instance_url(instance_url)
-    runner = sf_auth.make_runner(sf_command)
+    connector = sf_rest.Connector(instance_url, sf_rest.cli_token(sf_auth.make_runner(sf_command), instance_url))
+    prefetch = (role, *(r for r in roles if r is not role)) if opts.lang is not None else (role,)
     base_url = instance_url.rstrip("/") + options.HOME
-    return base_url, org, lambda: sf_auth.frontdoor_url(role, instance_url, runner, options.HOME)
+    return SalesforceRun(base_url, org, lambda: connector(role).frontdoor(options.HOME), connector, prefetch,
+                         role, tuple(roles))
 
 
-def passes_for(opts: options.RunOptions) -> Passes | None:
-    """The two passes of a run with --lang (None without it): REST clients per role, with tokens from the sf CLI."""
+def passes_for(opts: options.RunOptions, sf: SalesforceRun) -> Passes | None:
+    """The two passes of a run with --lang (None without it): REST clients per role from the run's connector."""
     if opts.lang is None:
         return None
-    instance_url, sf_command, roles = sf_auth.load_config(sf_auth.default_config())
-    role = next(r for r in roles if r.name == opts.role)  # salesforce() has checked it
-    connect = sf_rest.Connector(instance_url, sf_rest.cli_token(sf_auth.make_runner(sf_command), instance_url))
-    return Passes(role, connect, opts.lang, roles=roles)
+    return Passes(sf.role, sf.connector, opts.lang, roles=list(sf.roles))
 
 
 def _content(block: dict[str, Any]) -> types.TextContent | types.ImageContent:
@@ -128,11 +141,11 @@ class Explorer:
             except options.OptionsError as exc:
                 return _result(self.texts.msg("run_not_started", message=exc, usage=options.USAGE), True)
             try:
-                base_url, org, opener = salesforce(opts)
-                passes = passes_for(opts)
+                sf = salesforce(opts)
+                passes = passes_for(opts, sf)
             except (options.OptionsError, sf_auth.ConfigError, ValueError) as exc:
                 return _result(self.texts.msg("run_not_started", message=exc, usage=options.USAGE), True)
-            opts = dataclasses.replace(opts, base_url=base_url)
+            opts = dataclasses.replace(opts, base_url=sf.base_url)
             await self.close()
             if opts.lang is not None and self.unrestored:
                 return _result(self.texts.msg("run_not_started", message=self.unrestored, usage=options.USAGE), True)
@@ -145,9 +158,9 @@ class Explorer:
                            preset=opts.preset, model_configured=preset.model, effort_configured=preset.effort,
                            run_dir=folder, display_dir=shown, role=opts.role, usecase=opts.usecase)
             browser = BrowserSession(base_url=opts.base_url, messages=self.texts, headless=not opts.headed,
-                                     viewport=opts.viewport, org=org, opener=opener)
+                                     viewport=opts.viewport, org=sf.org, opener=sf.opener)
             session = Session(info=info, texts=self.texts, limits=opts.limits, browser=browser, schema=self.schema,
-                              passes=passes)
+                              passes=passes, rest=sf.connector, prefetch_roles=sf.prefetch_roles)
             try:
                 text = await session.start(arguments)
             except BaseException as exc:  # any way out of a start puts the language back

@@ -2,14 +2,15 @@
 
 `findings.json` in every run folder follows the JSON Schema
 [`server/certinia_i18n_explorer/schema/findings.schema.json`](../server/certinia_i18n_explorer/schema/findings.schema.json)
-(draft 2020-12, `$id` `urn:i18n-explorer:findings:3.1.1`).
+(draft 2020-12, `$id` `urn:i18n-explorer:findings:4.0.0`).
 
-**Current version: 3.1.1.** The version is in `run.schema_version`. It follows semantic
+**Current version: 4.0.0.** The version is in `run.schema_version`. It follows semantic
 versioning: a new optional field is a minor version; a removed, renamed or retyped field,
 or a new required one, is a major version; a change of descriptions only is a patch. Changes are listed in the [changelog](../CHANGELOG.md).
 
 | Version | Plugin | Change |
 |---|---|---|
+| 4.0.0 | 0.15.0 | Removed `target_url` and `en_url` from a finding: Timesheet Entry is a single-page app, so the page URL did not say where a finding is. A finding is located by `pass`, `checkpoint`, `evidence` (screenshot and trajectory step) and `element`. A document with either field does not validate against 4.0.0. `run.base_url` stays. |
 | 3.1.1 | 0.12.0 | Descriptions only: the base-URL mode for a public site is gone, so `typed_origin` is always the org's My Domain and `effective_origin` its Lightning app. Documents are unchanged. |
 | 3.1.0 | 0.11.0 | New optional `run.passes[].browser_locale`: the browser context's locale in that pass (`en-US`, `fr-CA`); its `Accept-Language` header carries the same value. |
 | 3.0.0 | 0.10.0 | Findings for any target language. Renamed: `fr_url` → `target_url`, `fr_text` → `target_text`; `locale` value `fr` → `target` (`en` unchanged). New optional `run.target` (`language`, `locale`, `name`) records which language "target" is. The `en_*` fields stay the baseline. To read a 2.x file: `fr_*` are `target_*` and `locale` `fr` is `target`. |
@@ -34,7 +35,7 @@ or a new required one, is a major version; a change of descriptions only is a pa
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schema_version` | `"3.1.1"` | Version of this schema. |
+| `schema_version` | `"4.0.0"` | Version of this schema. |
 | `run_id` | string | Also the run folder's name: `<YYYYMMDD-HHMMSS>-<host>[-<port>]`, local time. |
 | `plugin_version` | string | Version of the plugin that produced the run. |
 | `preset` | `default`, `quick`, `opus-low` or `opus-medium` | Since 1.1.0; `opus-low` and `opus-medium` since 1.4.0. The preset the run was started with: `default` (`/i18n-explore`), `quick` (`/i18n-explore-quick`), `opus-low` (`/i18n-explore-opus-low`) or `opus-medium` (`/i18n-explore-opus-medium`). |
@@ -105,14 +106,12 @@ The agent reports every field except `id` and `evidence`, which the server adds.
 | `category` | enum | See [categories](#categories). |
 | `severity` | enum | `high`: a user of the target language would understand something materially different, or could not complete a task. `medium`: clearly wrong or untranslated. `low`: minor or cosmetic. |
 | `locale` | `target` or `en` | The version in which the problem appears: `target` the target-language pass (`run.target`; the `target_*` fields hold that version), `en` the English pass. Before 3.0.0 `target` was `fr`. |
-| `target_url` | string or null | Full URL in the target-language pass, as in the address bar. Required when `locale` is `target`. Salesforce URLs are the same in both passes. |
-| `en_url` | string or null | Full URL in the English pass. Required when `locale` is `en`. |
 | `element` | string or null | The element's `data-testid` (Salesforce has none: normally its role and accessible name, `button "Enregistrer"`). A value with exactly one testid written as `[testid=X]`, `testid=X` or `<role> [testid=X]` is recorded as `X`; `trajectory.jsonl` keeps the value as reported. |
 | `target_text` | string or null | The exact text, value, attribute or image file name in the target-language pass. Required when `locale` is `target`. |
 | `en_text` | string or null | The same in the English pass. Required when `locale` is `en`. |
 | `suggested_fix` | string or null | What it should be: corrected text or format. |
 | `description` | string | What is wrong, in English. |
-| `evidence` | string[] | Paths relative to the run folder: the latest screenshot of the page, if any, then the trajectory entry, as `trajectory.jsonl#seq=N` (the line whose `seq` is N). With a checkpoint: the checkpoint's screenshot and its trajectory entry. In a run with two passes, from the pass of the version the finding is about (`locale` `en`: pass 1). |
+| `evidence` | string[] | Paths relative to the run folder: the latest screenshot of the pass, if any, then the reporting call's trajectory entry, as `trajectory.jsonl#seq=N` (the line whose `seq` is N). With a checkpoint: the checkpoint's screenshot and its trajectory entry. In a run with two passes, from the pass of the version the finding is about (`locale` `en`: pass 1). |
 | `pass` | integer | Since 1.5.0, only in a run with two passes. Set by the server: the pass the finding was reported in. |
 | `pass_lang` | string | Since 1.5.0. Set by the server: `<LanguageLocaleKey>:<LocaleSidKey>` of that pass. |
 | `checkpoint` | string or null | Since 1.5.0. Given by the agent: the checkpoint the finding was made at. Since 2.1.0 a checkpoint of `checkpoint_pass`. |

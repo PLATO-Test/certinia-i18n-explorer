@@ -219,8 +219,6 @@ def _finding(f: dict[str, Any], run: dict[str, Any]) -> list[str]:
         "",
         f"- **Appears in:** {where} version",
         *in_pass,
-        f"- **{label} URL:** {link(f['target_url'])}",
-        f"- **EN URL:** {link(f['en_url'])}",
         f"- **Element:** {code(f['element'])}",
         f"- **EN text:** {code(f['en_text'])}",
         f"- **{label} text:** {code(f['target_text'])}",

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:i18n-explorer:findings:3.1.1",
+  "$id": "urn:i18n-explorer:findings:4.0.0",
   "title": "i18n-explorer findings",
   "description": "The findings.json file written by one i18n-explorer run: run metadata and the localization problems the agent reported.",
   "type": "object",
@@ -33,7 +33,7 @@
         "finish_summary"
       ],
       "properties": {
-        "schema_version": { "const": "3.1.1" },
+        "schema_version": { "const": "4.0.0" },
         "run_id": {
           "type": "string",
           "minLength": 1,
@@ -229,8 +229,6 @@
         "category",
         "severity",
         "locale",
-        "target_url",
-        "en_url",
         "element",
         "target_text",
         "en_text",
@@ -269,16 +267,6 @@
           "enum": ["target", "en"],
           "description": "The language version in which the problem appears: target (the run's target language, run.target) or en (the English baseline). Before 3.0.0 the value was fr."
         },
-        "target_url": {
-          "type": ["string", "null"],
-          "pattern": "^https?://",
-          "description": "Full URL of the page in the target language, as in the address bar. Required when locale is target. Before 3.0.0: fr_url."
-        },
-        "en_url": {
-          "type": ["string", "null"],
-          "pattern": "^https?://",
-          "description": "Full URL of the English counterpart. Required when locale is en."
-        },
         "element": {
           "type": ["string", "null"],
           "description": "The element: its data-testid, or its role and accessible name."
@@ -300,7 +288,7 @@
         "description": { "type": "string", "minLength": 1, "description": "What is wrong, in English." },
         "evidence": {
           "type": "array",
-          "description": "Added by the server, relative to the run folder: the latest screenshot of the page, then the trajectory entry (trajectory.jsonl#seq=N).",
+          "description": "Added by the server, relative to the run folder: the checkpoint's screenshot, or else the latest screenshot of the pass, then the trajectory entry (trajectory.jsonl#seq=N).",
           "items": { "type": "string", "minLength": 1 }
         },
         "pass": { "type": "integer", "minimum": 1, "description": "Added in 1.5.0, by the server, in a run with two passes: the pass the finding was reported in." },
@@ -311,11 +299,11 @@
       "allOf": [
         {
           "if": { "properties": { "locale": { "const": "target" } }, "required": ["locale"] },
-          "then": { "properties": { "target_url": { "type": "string" }, "target_text": { "type": "string" } } }
+          "then": { "properties": { "target_text": { "type": "string" } } }
         },
         {
           "if": { "properties": { "locale": { "const": "en" } }, "required": ["locale"] },
-          "then": { "properties": { "en_url": { "type": "string" }, "en_text": { "type": "string" } } }
+          "then": { "properties": { "en_text": { "type": "string" } } }
         }
       ]
     }

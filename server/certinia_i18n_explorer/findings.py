@@ -19,9 +19,9 @@ if TYPE_CHECKING:  # imported when a run starts: the server answers Claude Code 
     import jsonschema
 
 SCHEMA_FILE = Path(__file__).parent / "schema" / "findings.schema.json"
-SCHEMA_VERSION = "3.1.1"
+SCHEMA_VERSION = "4.0.0"
 SERVER_FIELDS = ("id", "evidence", "pass", "pass_lang", "checkpoint_pass")
-AGENT_FIELDS = ("category", "severity", "locale", "target_url", "en_url", "element", "target_text", "en_text",
+AGENT_FIELDS = ("category", "severity", "locale", "element", "target_text", "en_text",
                 "suggested_fix", "description")
 OPTIONAL_FIELDS = ("checkpoint",)  # an agent field a run without passes does not have
 
@@ -76,17 +76,12 @@ def normalize_element(element: str | None) -> str | None:
     return (match.group(1) or match.group(2)) if match else element
 
 
-def affected_url(report: dict[str, Any]) -> str | None:
-    """The URL of the language version where the problem appears."""
-    return report.get("target_url") if report.get("locale") == "target" else report.get("en_url")
-
-
 @dataclass
 class FindingStore:
     schema: dict[str, Any]
     messages: Any  # texts.Texts
-    # (affected URL, seq, the pass to take it from or None, checkpoint or None) -> evidence paths
-    evidence_for: Callable[[str | None, int, int | None, str | None], list[str]]
+    # (seq, the pass to take it from or None, checkpoint or None) -> evidence paths
+    evidence_for: Callable[[int, int | None, str | None], list[str]]
     # A run with two passes: {"pass": n, "pass_lang": "de:de_DE", "checkpoints": [names of this pass],
     # "english_checkpoints": [names of pass 1, the English pass]}
     pass_context: Callable[[], dict[str, Any] | None] = lambda: None
@@ -122,7 +117,7 @@ class FindingStore:
             finding.update({"pass": context["pass"], "pass_lang": context["pass_lang"], "checkpoint": checkpoint,
                             "checkpoint_pass": evidence_pass if checkpoint is not None else None})
         finding["element"] = normalize_element(finding["element"])
-        finding["evidence"] = self.evidence_for(affected_url(args), seq, evidence_pass, checkpoint)
+        finding["evidence"] = self.evidence_for(seq, evidence_pass, checkpoint)
         self.findings.append(finding)
         self.events.append({"seq": seq, "event": "recorded", "id": finding["id"]})
         return self.messages.msg("recorded", n=len(self.findings))

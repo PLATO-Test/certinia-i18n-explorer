@@ -11,7 +11,7 @@ from certinia_i18n_explorer.sf_lang import Pair
 from sfdoubles import PsaOrg, make_session, result_text, run
 
 FINDING = {"category": "missing_translation", "severity": "low", "locale": "target",
-           "target_url": "https://example.lightning.force.com/lightning/page/home", "en_url": None, "element": None,
+           "element": None,
            "target_text": "Save", "en_text": None, "suggested_fix": None, "description": "d"}
 
 

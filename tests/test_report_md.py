@@ -103,7 +103,6 @@ def test_a_german_run_has_no_french_in_its_report():
     text = report(document, events, "de")
     assert "A person who reads both English and German must review each one" in text
     assert "- **Appears in:** German version" in text
-    assert "- **DE URL:** <https://example.lightning.force.com/lightning/page/home>" in text
     assert "- **DE text:** `` Total : 1,234.50 `h` ``" in text
     assert "### German\n\n1 pages" in text
     assert "### English" in text and "### Other or undeclared language" in text
@@ -117,7 +116,6 @@ def test_a_run_without_a_recorded_target_says_the_target_language():
     run = {k: v for k, v in DOCUMENT["run"].items() if k != "target"}
     text = report({**DOCUMENT, "run": run}, target=None)
     assert "reads both English and the target language must review" in text
-    assert "- **TARGET URL:** <https://example.lightning.force.com/lightning/page/home>" in text
 
 
 def test_summary_table_by_category_and_severity():
@@ -131,11 +129,9 @@ def test_summary_table_by_category_and_severity():
 def test_one_section_per_finding_with_every_field():
     text = report()
     assert "### F001 · untranslated_validation · high" in text
-    assert "- **FR URL:** <https://example.lightning.force.com/lightning/page/home>" in text
     assert "- **Suggested fix:** `Les heures doivent être un nombre`" in text
     assert ("- **Evidence:** [screenshots/checkpoint-p2-timecard-error.png](screenshots/checkpoint-p2-timecard-error.png), "
             "[trajectory.jsonl, entry 41](trajectory.jsonl)") in text
-    assert "- **EN URL:** —" in text
     assert "- **Appears in:** English version" in text
     assert "- **Element:** `button \"Enregistrer | fermer\"`" in text
 

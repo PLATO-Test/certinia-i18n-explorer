@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.15.0] - 2026-12-10
+
+### Changed
+
+- **Findings no longer carry page URLs** (findings schema 4.0.0, major): `target_url` and `en_url` are removed.
+  Timesheet Entry is a single-page app, so every finding of a run had the same Lightning URL
+  (`/lightning/page/home`) and it told the reader nothing. A finding is located by its pass, checkpoint, evidence
+  (the checkpoint's screenshot or the pass's latest screenshot, and the trajectory step) and element. The report
+  drops the "<LANG> URL" and "EN URL" lines. `run.base_url` stays: it is the org once, in the report header.
+  `trajectory.jsonl` still records the URL of every step.
+- **Evidence no longer matches on a page path**: without a checkpoint it is the pass's latest screenshot and the
+  reporting call's own trajectory step.
+- **Agent prompt** (`explorer*.md`, all four): only the `target_url, en_url` bullet of the Reporting section is
+  removed, because `report_finding` no longer accepts these fields. Nothing else changed.
+
 ## [0.14.1] - 2026-12-10
 
 ### Changed

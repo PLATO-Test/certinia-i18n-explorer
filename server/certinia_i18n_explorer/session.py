@@ -86,11 +86,6 @@ def input_schemas(schema: dict[str, Any]) -> dict[str, dict[str, Any]]:
     }
 
 
-def norm_path(path: str | None) -> str | None:
-    """Compare paths ignoring a trailing slash, so /fr/ and /fr match."""
-    return (path.rstrip("/") or "/") if path else path
-
-
 def _now() -> datetime:
     return datetime.now().astimezone()
 
@@ -564,25 +559,19 @@ class Session:
             event["native_dialogs"] = list(self.browser.native_dialogs)
             self.browser.native_dialogs.clear()
 
-    def _evidence_for(self, url: str | None, seq: int, in_pass: int | None = None,
-                      checkpoint: str | None = None) -> list[str]:
-        """The checkpoint's screenshot and trajectory entry, else the latest screenshot of the page, then
-        its latest trajectory entry. In a run with passes, only those of `in_pass` (default: this pass)."""
-        want = norm_path(urlsplit(url).path) if url else None
-        evidence: list[str] = []
-        # the URLs of a Salesforce page are the same in both languages: only that pass's evidence counts
+    def _evidence_for(self, seq: int, in_pass: int | None = None, checkpoint: str | None = None) -> list[str]:
+        """The checkpoint's screenshot and trajectory entry, else the latest screenshot of the pass and the
+        reporting call's own trajectory entry. In a run with passes, only those of `in_pass` (default: this pass).
+        The page URL is no help here: Salesforce's pages share one, so it does not tell where a finding is."""
         current = in_pass if in_pass is not None else self._pass_number()
         if checkpoint is not None and current is not None:
             file = f"screenshots/checkpoint-p{current}-{checkpoint}.png"
             if shot := next((s for s in self.screenshots if s["file"] == file), None):
                 return [shot["file"], f"trajectory.jsonl#seq={shot['seq']}"]
-        shot = next((s for s in reversed(self.screenshots)
-                     if want and norm_path(s["path"]) == want and s.get("pass") == current), None)
-        if shot:
+        evidence: list[str] = []
+        if shot := next((s for s in reversed(self.screenshots) if s.get("pass") == current), None):
             evidence.append(shot["file"])
-        at = next((s for s, path, p in reversed(self.path_events)
-                   if want and norm_path(path) == want and p == current), seq)
-        evidence.append(f"trajectory.jsonl#seq={at}")
+        evidence.append(f"trajectory.jsonl#seq={seq}")
         return evidence
 
     # -- tools -----------------------------------------------------------------

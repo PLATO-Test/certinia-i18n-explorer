@@ -325,7 +325,7 @@ def two_pass_run(tmp_path_factory):
     org = PsaOrg([timecard(A1), timecard(A2, "Submitted")], language="de", locale="de_DE")
     session = make_session(tmp_path_factory.mktemp("two-passes"), org)
     finding = {"category": "missing_translation", "severity": "low", "locale": "target",
-               "target_url": FakePage.url, "en_url": None, "element": None, "target_text": "Save", "en_text": None,
+               "element": None, "target_text": "Save", "en_text": None,
                "suggested_fix": None, "description": f"d {FRONTDOOR_URL} {FRONTDOOR_SECRET}",
                "checkpoint": "timecard-empty"}
 
@@ -638,8 +638,8 @@ def test_a_finding_in_pass_two_does_not_get_pass_one_evidence(tmp_path):
     run(session.start("x"))
     call_ok(session, "checkpoint", {"name": "home"})  # a pass 1 screenshot of this very page
     call_ok(session, "next_pass", {})
-    finding = {"category": "missing_translation", "severity": "low", "locale": "target", "target_url": session.browser.page.url,
-               "en_url": None, "element": None, "target_text": "Save", "en_text": None, "suggested_fix": None,
+    finding = {"category": "missing_translation", "severity": "low", "locale": "target",
+               "element": None, "target_text": "Save", "en_text": None, "suggested_fix": None,
                "description": "d"}
     call_ok(session, "report_finding", finding)
     assert not any("-p1-" in e for e in session.store.findings[0]["evidence"])
@@ -657,11 +657,10 @@ def test_an_english_finding_in_pass_two_names_its_pass_one_checkpoint(tmp_path):
     call_ok(session, "checkpoint", {"name": "submit-dialog"})
     call_ok(session, "next_pass", {})
     call_ok(session, "checkpoint", {"name": "home"})
-    url = session.browser.page.url
-    english = {"category": "plural", "severity": "low", "locale": "en", "target_url": None, "en_url": url,
+    english = {"category": "plural", "severity": "low", "locale": "en",
                "element": None, "target_text": None, "en_text": "1 Saved timecards", "suggested_fix": None,
                "description": "d", "checkpoint": "submit-dialog"}
-    french = dict(english, locale="target", target_url=url, en_url=None, target_text="1 cartes", en_text=None)
+    french = dict(english, locale="target", target_text="1 cartes", en_text=None)
     assert "recorded (finding 1)" in result_text(run(session.call("report_finding", english)))
     assert "recorded (finding 2)" in result_text(run(session.call("report_finding", dict(english, checkpoint="home"))))
     assert "recorded (finding 3)" in result_text(run(session.call("report_finding", dict(english, checkpoint=None))))
@@ -686,8 +685,8 @@ def test_in_pass_two_an_english_finding_cannot_name_a_checkpoint_of_pass_two_onl
     run(session.start("--role staff --lang fr:fr_CA"))
     call_ok(session, "next_pass", {})
     call_ok(session, "checkpoint", {"name": "only-in-two"})
-    finding = {"category": "plural", "severity": "low", "locale": "en", "target_url": None,
-               "en_url": session.browser.page.url, "element": None, "target_text": None, "en_text": "x",
+    finding = {"category": "plural", "severity": "low", "locale": "en",
+               "element": None, "target_text": None, "en_text": "x",
                "suggested_fix": None, "description": "d", "checkpoint": "only-in-two"}
     text = result_text(run(session.call("report_finding", finding)))
     assert "is not a checkpoint of pass 1 (a finding with locale en names a checkpoint of the English pass)" \

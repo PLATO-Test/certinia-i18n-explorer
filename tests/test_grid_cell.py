@@ -309,7 +309,16 @@ def test_a_row_fill_that_cannot_find_a_column_keeps_the_cells_done(site):
     text, error = out[0]
     assert not error and 'filled row "Analysis": 1 of 3 cells, stopped at "Mon 99"' in text, text
     assert '  "Mon 99": ' in text and 'no match for column "Mon 99"' in text and 'not attempted: "Wed 9"' in text, text
+    # the headers are listed, so the agent can retry with the exact text (seen live: "Lun 7" for "lun. 7")
+    assert 'the column headers here are: ' in text and '"Mon 7"' in text and '"Fri 11"' in text, text
     assert 'text "8.00"' in out[1][0]
+
+
+def test_values_put_inside_target_are_taken_as_the_argument(site):
+    # seen live: {"target": {"row": "Analysis", "values": {...}}} instead of values next to target
+    out = calls([("fill", {"target": {"row": "Analysis", "values": FIVE}})])
+    text, error = out[0]
+    assert not error and text.splitlines()[0] == 'filled row "Analysis": 5 of 5 cells', text
 
 
 @pytest.mark.parametrize("args, message", [

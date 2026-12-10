@@ -643,6 +643,10 @@ class Session:
         return [_text(self._action_text("pressed", result, key=key))], self._action_extra(result)
 
     async def _fill(self, args, seq):
+        raw = args.get("target")
+        if "values" not in args and isinstance(raw, dict) and "values" in raw:
+            # values put inside target (seen live): take it as the argument it was meant to be
+            args = {**args, "values": raw["values"], "target": {k: v for k, v in raw.items() if k != "values"}}
         target = Target.from_args(args.get("target"))
         # by presence, so value: "" (clear a field) is still a value
         has_value, has_values = "value" in args, "values" in args

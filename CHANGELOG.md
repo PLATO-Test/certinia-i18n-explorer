@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.14.1] - 2026-12-10
+
+### Changed
+
+- **`fill` with `values` is described more plainly** (`texts/tools.yaml`): `values` is its own argument next to
+  `target`, not inside it, and its keys are the column headers exactly as `read_page` shows them in the pass, which
+  follow the page language ("Mon 7", "lun. 7"). Why: in the 0.14.0 live runs 3 of 4 passes needed a second `fill`,
+  once for `values` put inside `target`, once for a guessed French header ("Lun 7").
+- **A `values` object put inside `target` is taken as the argument** instead of failing with "got neither".
+- **A column that is not found lists the grid's column headers** in the error, so the agent can retry with the
+  exact text.
+
 ## [0.14.0] - 2026-12-10
 
 ### Changed

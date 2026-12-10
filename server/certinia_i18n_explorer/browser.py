@@ -642,7 +642,10 @@ class BrowserSession:
                 return loc.first
             if count > 1:
                 raise ToolError(self.messages.msg("many_matches", count=count, target=f'column "{column}"'))
-        raise ToolError(self.messages.msg("no_match", target=f'column "{column}"'))
+        # list the headers, so the agent can retry with the exact text (they follow the page language)
+        texts = [" ".join(t.split()) for t in await headers.all_inner_texts()]
+        shown = ", ".join(json.dumps(t, ensure_ascii=False) for t in [t for t in texts if t][:30])
+        raise ToolError(self.messages.msg("no_column", column=column, headers=shown or "none"))
 
     # -- state -------------------------------------------------------------
     async def state(self) -> dict[str, Any]:

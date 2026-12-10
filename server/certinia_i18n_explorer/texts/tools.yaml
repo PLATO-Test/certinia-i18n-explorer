@@ -38,10 +38,12 @@ tools:
     field is addressed as in click. With a grid cell (row plus column) it enters the value
     in one call: it opens the cell's editor, types, commits with Enter, closes any editor
     that opened in the next row, and returns the cell's new value and its row. To enter
-    several cells of one grid row in one call, pass target {row} (no column) and values
-    instead of value, for example {"target": {"row": "Analysis"}, "values": {"Mon 7": "8",
-    "Tue 8": "8"}}: the cells are filled in that order, and it stops at the first cell that
-    does not take its value.
+    several cells of one grid row in one call, pass target {row} without column, and values
+    instead of value. values is its own argument next to target, not inside it:
+    {"target": {"row": "Analysis"}, "values": {"Mon 7": "8", "Tue 8": "8"}}. Its keys are
+    column headers exactly as read_page shows them in this pass; they follow the page
+    language ("Mon 7" in English, "lun. 7" in French). The cells are filled in that order,
+    and it stops at the first cell that does not take its value.
   select: >-
     Choose an option of a select element by its visible label or its value.
   press: >-
@@ -123,6 +125,7 @@ messages:
   selected_rows_none: "selected rows now: none"
   selected: "selected \"{label}\""
   no_match: "no match for {target}"
+  no_column: "no match for column \"{column}\"; the column headers here are: {headers}"
   many_matches: "{count} matches for {target}, pass index"
   screenshot_saved: "screenshot {k}/{max} saved"
   read_page_header: "URL: {url} · title \"{title}\" · {chars} chars"

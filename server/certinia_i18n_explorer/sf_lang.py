@@ -2,7 +2,7 @@
 
 A run uses one switcher per role:
 
-    with LanguageSwitcher(role, run, instance_url) as sw:   # reads and keeps the original pair
+    with LanguageSwitcher(role, client) as sw:              # reads and keeps the original pair
         sw.switch("en_US")                                  # EN baseline
         ...
         sw.switch("fr:fr_CA")                               # each target language
@@ -13,18 +13,21 @@ A pair is `<LanguageLocaleKey>:<LocaleSidKey>`; a language alone takes its defau
 languages.yaml. Before any write the pair is checked against the active values of the org's
 User picklists (describe, read live). After a write it is read back.
 
-Only the role's own record is changed: the alias's authenticated user must be the username of
-the run config, and the update goes by that user's record ID.
+Only the role's own record is changed: the token's user must be the username of the run config
+(`own_user_id`), and the update goes by that user's record ID. The calls are REST calls (sf_rest.SfRest);
+a failed one is a LangError with the status and Salesforce's errorCode.
 """
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
 
-from .sf_auth import Role, Runner, _failure, soql_quote
+from .sf_auth import AuthError, Role, soql_quote
+from .sf_rest import NetworkError, RestError, SfRest
 
 LANGUAGES_FILE = Path(__file__).with_name("languages.yaml")
 EXPECT = ("full", "partial", "none")
@@ -84,49 +87,45 @@ def parse_pair(spec: str, languages: dict[str, Language]) -> Pair:
     return Pair(language, locale)
 
 
+@contextmanager
+def lang_errors(role: Role):
+    """Turn a failed REST call (an answer that is not a success, no answer, an unusable login) into a LangError."""
+    try:
+        yield
+    except (RestError, AuthError, NetworkError) as exc:
+        raise LangError(f"{role.name} ({role.alias}): {exc}") from None
+
+
+def own_user_id(role: Role, client: SfRest) -> str:
+    """The record Id of the token's own user; refuses (LangError) when it is not the configured user."""
+    with lang_errors(role):
+        user_id, actual = client.whoami()
+    if actual.lower() != role.username.lower():
+        raise LangError(f"{role.name}: alias {role.alias} is {actual or 'unknown'}, expected "
+                        f"{role.username}; refusing to change another user's language")
+    return user_id
+
+
 class LanguageSwitcher:
-    def __init__(self, role: Role, run: Runner, instance_url: str,
-                 languages: dict[str, Language] | None = None):
+    def __init__(self, role: Role, client: SfRest, languages: dict[str, Language] | None = None):
         self.role = role
-        self.run = run
-        self.instance_url = instance_url
+        self.client = client
         self.languages = load_languages() if languages is None else languages
         self.user_id: str | None = None
         self.original: Pair | None = None
         self._active: tuple[set[str], set[str]] | None = None
         self._dirty = False
 
-    # --- sf calls -------------------------------------------------------------------------
-
-    def _sf(self, args: list[str]) -> dict:
-        code, out = self.run([*args, "--target-org", self.role.alias, "--json"])
-        if code != 0:
-            r = _failure(self.role, out, self.instance_url)
-            raise LangError(f"{self.role.name} ({self.role.alias}): {r.status}: {r.detail}"
-                            + (f"; fix: {r.fix}" if r.fix else ""))
-        return out.get("result") or {}
-
-    def sf(self, args: list[str]) -> dict:
-        """One sf call as the role (adds --target-org and --json); raises LangError on a failure."""
-        return self._sf(args)
-
     def _resolve_user(self) -> str:
         """The record ID of the alias's own user; refuses when it is not the configured user."""
-        actual = str(self._sf(["org", "display"]).get("username", ""))
-        if actual.lower() != self.role.username.lower():
-            raise LangError(f"{self.role.name}: alias {self.role.alias} is {actual or 'unknown'}, expected "
-                            f"{self.role.username}; refusing to change another user's language")
-        soql = f"SELECT Id, Username FROM User WHERE Username = '{soql_quote(actual)}'"
-        records = self._sf(["data", "query", "--query", soql]).get("records") or []
-        if not records or not records[0].get("Id"):
-            raise LangError(f"{self.role.name}: user {actual} not visible through the API")
-        return str(records[0]["Id"])
+        return own_user_id(self.role, self.client)
 
     def current(self) -> Pair:
         if self.user_id is None:
             self.user_id = self._resolve_user()
         soql = f"SELECT LanguageLocaleKey, LocaleSidKey FROM User WHERE Id = '{soql_quote(self.user_id)}'"
-        records = self._sf(["data", "query", "--query", soql]).get("records") or []
+        with lang_errors(self.role):
+            records = self.client.query(soql)
         if not records:
             raise LangError(f"{self.role.name}: user {self.user_id} not visible through the API")
         return Pair(str(records[0].get("LanguageLocaleKey")), str(records[0].get("LocaleSidKey")))
@@ -134,7 +133,9 @@ class LanguageSwitcher:
     def active_values(self) -> tuple[set[str], set[str]]:
         """Active values of User.LanguageLocaleKey and User.LocaleSidKey, read once from describe."""
         if self._active is None:
-            fields = {f.get("name"): f for f in self._sf(["sobject", "describe", "--sobject", "User"]).get("fields") or []}
+            with lang_errors(self.role):
+                described = self.client.describe("User")
+            fields = {f.get("name"): f for f in described.get("fields") or []}
 
             def active(name: str) -> set[str]:
                 return {v["value"] for v in (fields.get(name) or {}).get("picklistValues") or [] if v.get("active")}
@@ -145,8 +146,8 @@ class LanguageSwitcher:
         return self._active
 
     def _write(self, pair: Pair) -> None:
-        self._sf(["data", "update", "record", "--sobject", "User", "--record-id", self.user_id,
-                  "--values", f"LanguageLocaleKey={pair.language} LocaleSidKey={pair.locale}"])
+        with lang_errors(self.role):
+            self.client.update("User", self.user_id, {"LanguageLocaleKey": pair.language, "LocaleSidKey": pair.locale})
         actual = self.current()
         if actual != pair:
             raise LangError(f"{self.role.name}: set {pair}, but the user has {actual}")

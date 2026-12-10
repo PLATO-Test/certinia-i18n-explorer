@@ -1,13 +1,19 @@
-"""Test doubles for the Salesforce side of a run: the sf CLI (`FakeOrg`, `PsaOrg`), the browser's Adjust
+"""Test doubles for the Salesforce side of a run: the fake org (`FakeOrg`, `PsaOrg`), the browser's Adjust
 (`Adjuster`), the browser of a session (`FakeBrowser`) and a session wired to them (`make_session`).
 
-They are small state machines, not mocks: a User with a language, the week's timecards, the approval workitems.
-Each raises on an sf command it does not know, so a new write in the server fails a test instead of passing.
+The org is a small state machine, not a mock: a User with a language, the week's timecards, the approval
+workitems. It has the two entrances the server uses: `org.sf(args)` is the sf CLI runner (only the token
+fetch), `org.http(request)` is the REST transport. The token decides the role, and every request a role may not
+make, every unknown request and every request that breaks a rule (a wrong field, a wrong predicate) is refused:
+it is appended to `org.unexpected` and raises AssertionError. A dead token is not refused: it gets a 401. The
+refusals are checked by the autouse fixture in conftest.py at teardown (`refused_requests`), even where the code under
+test catches the exception.
 """
 
 import asyncio
 import json
 from pathlib import Path
+from urllib.parse import parse_qs
 
 from certinia_i18n_explorer.browser import Org, redact
 from certinia_i18n_explorer.budget import Limits
@@ -16,62 +22,37 @@ from certinia_i18n_explorer.passes import Passes
 from certinia_i18n_explorer.session import RunInfo, Session
 from certinia_i18n_explorer.sf_auth import Role
 from certinia_i18n_explorer.sf_lang import Pair
+from certinia_i18n_explorer.sf_rest import DATA, Connector, Response, cli_token
 from certinia_i18n_explorer.texts import load_texts
 
 FIXTURE = Path(__file__).parent / "fixtures" / "user_locale_describe.json"
+INSTANCE = "https://example.my.salesforce.com"
 ROLE = Role("staff", "ts-staff", "staff@example.com.test")
 USER_ID = "005FAKE0000001"
 FAKE_TOKEN = "00DFAKE!fake-access-token"
+MANAGER_TOKEN = "00DFAKE!fake-manager-token"
+REGISTRY = []  # every fake org created in a test: conftest.py checks that none saw an unexpected request
+
+
+def refused_requests():
+    """Every request the fake orgs of the current test refused (the autouse check in conftest.py)."""
+    return [m for org in REGISTRY for m in org.unexpected]
 
 
 def describe_result():
     return json.loads(FIXTURE.read_text(encoding="utf-8"))["result"]
 
 
-class FakeOrg:
-    """A mocked sf runner with one User record; records every call."""
+def _json(status, payload):
+    return Response(status, b"" if payload is None else json.dumps(payload).encode())
 
-    def __init__(self, language="en_US", locale="en_CA", username="staff@example.com.test",
-                 fail_update=None, ignore_update=False, stale_reads=0):
-        self.pair = Pair(language, locale)
-        self.username = username
-        self.fail_update = fail_update  # a predicate on the update values, or None
-        self.ignore_update = ignore_update
-        self.stale_reads = stale_reads  # reads after an update that still return the old pair
-        self.calls = []
 
-    @property
-    def updates(self):
-        return [c for c in self.calls if c[:3] == ["data", "update", "record"]]
+def _error(status, code, message):
+    return _json(status, [{"errorCode": code, "message": message}])
 
-    def __call__(self, args):
-        self.calls.append(args)
-        assert args[-3:] == ["--target-org", ROLE.alias, "--json"]
-        if args[:2] == ["org", "display"]:
-            return 0, {"result": {"username": self.username, "accessToken": FAKE_TOKEN}}
-        if args[:2] == ["sobject", "describe"]:
-            return 0, {"result": describe_result()}
-        if args[:2] == ["data", "query"]:
-            soql = args[args.index("--query") + 1]
-            if "SELECT Id, Username" in soql:
-                return 0, {"result": {"records": [{"Id": USER_ID, "Username": self.username}]}}
-            assert f"Id = '{USER_ID}'" in soql
-            if self.stale_reads and self.updates:
-                self.stale_reads -= 1
-                return 0, {"result": {"records": [{"LanguageLocaleKey": "xx", "LocaleSidKey": "xx_XX"}]}}
-            return 0, {"result": {"records": [{"LanguageLocaleKey": self.pair.language,
-                                               "LocaleSidKey": self.pair.locale}]}}
-        if args[:3] == ["data", "update", "record"]:
-            assert args[args.index("--sobject") + 1] == "User"
-            assert args[args.index("--record-id") + 1] == USER_ID
-            values = args[args.index("--values") + 1]
-            if self.fail_update and self.fail_update(values):
-                return 1, {"name": "SfError", "message": "INVALID_FIELD: boom\nstack"}
-            if not self.ignore_update:
-                kv = dict(v.split("=", 1) for v in values.split())
-                self.pair = Pair(kv["LanguageLocaleKey"], kv["LocaleSidKey"])
-            return 0, {"result": {"id": USER_ID, "success": True}}
-        raise AssertionError(f"unexpected call {args}")
+
+def _record(type_, fields):
+    return {"attributes": {"type": type_, "url": f"{DATA}/sobjects/{type_}/x"}, **fields}
 
 
 CONTACT_ID = "003FAKE0000001"
@@ -79,19 +60,156 @@ MANAGER = Role("manager", "ts-manager", "manager@example.com.test")
 MANAGER_ID = "005FAKE0000002"
 OTHER_ID = "005FAKE0000003"
 WORKITEM = "04iFAKE00000001"
+HEADER = "pse__Timecard_Header__c"
 
 
 def timecard(record_id, status="Saved"):
     return {"Id": record_id, "pse__Status__c": status, "pse__Submitted__c": status in ("Submitted", "Approved")}
 
 
+class FakeOrg:
+    """A fake Salesforce with one User record, two logged-in roles (staff, and the manager once PsaOrg
+    knows it), their API tokens and the sf CLI that hands them out. Records every request."""
+
+    def __init__(self, language="en_US", locale="en_CA", username="staff@example.com.test",
+                 fail_update=None, ignore_update=False, stale_reads=0, expire_after=None, refresh_fails=(), echo_token=False):
+        self.pair = Pair(language, locale)
+        self.username = username
+        self.fail_update = fail_update  # a predicate on "LanguageLocaleKey=fr LocaleSidKey=fr_CA", or None
+        self.ignore_update = ignore_update
+        self.stale_reads = stale_reads  # reads after an update that still return the old pair
+        self.expire_after = dict(expire_after or {})  # alias -> n: the token dies after n requests
+        self.refresh_fails = set(refresh_fails)  # aliases whose fetch after an expiry returns the same dead token
+        self.echo_token = echo_token  # an error answer echoes the token of the request in its message
+        self.calls = []  # (alias, method, path, soql or body), the requests that were executed
+        self.unexpected = []
+        self.token_fetches = {}  # alias -> how many times the sf CLI was asked for its token
+        self.manager_logged_in = True
+        self.current = {ROLE.alias: FAKE_TOKEN, MANAGER.alias: MANAGER_TOKEN}
+        self.issued = {FAKE_TOKEN: ROLE.alias, MANAGER_TOKEN: MANAGER.alias}
+        self.dead = set()
+        REGISTRY.append(self)
+
+    # -- the tokens -------------------------------------------------------------------------
+    def expire(self, alias):
+        """The alias's current token answers 401 from now on; the next fetch issues a new one."""
+        self.dead.add(self.current[alias])
+
+    def sf(self, args):
+        """The sf CLI runner: only the token fetch (and `org display`, which hides the token as the CLI does)."""
+        known = {ROLE.alias, MANAGER.alias}
+        if args[:2] == ["org", "display"] and args[2:3] == ["--target-org"] and args[3:4] and args[3] in known:
+            return 0, {"result": {"username": self.username, "accessToken":
+                                  "[REDACTED] Use 'sf org auth show-access-token' to view"}}
+        if args[:3] == ["org", "auth", "show-access-token"] and args[3:4] == ["--target-org"] \
+                and args[4:5] and args[4] in known and args[5:] == ["--json"]:
+            alias = args[4]
+            if alias == MANAGER.alias and not self.manager_logged_in:
+                return 1, {"name": "NamedOrgNotFoundError", "message": "No authorization information found"}
+            self.token_fetches[alias] = self.token_fetches.get(alias, 0) + 1
+            if self.current[alias] in self.dead and alias not in self.refresh_fails:
+                base = FAKE_TOKEN if alias == ROLE.alias else MANAGER_TOKEN
+                token = f"{base}-{self.token_fetches[alias]}"
+                self.current[alias] = token
+                self.issued[token] = alias
+            return 0, {"status": 0, "result": {"accessToken": self.current[alias]}, "warnings": []}
+        return self._refuse(f"unexpected sf call {args}")
+
+    def _check(self, condition, message):
+        """A request-validation failure: refused through _refuse, so it is recorded even if the code under test
+        swallows the AssertionError (a bare assert would be as swallowable)."""
+        if not condition:
+            self._refuse(message)
+
+    def _refuse(self, message):
+        self.unexpected.append(message)
+        raise AssertionError(message)
+
+    # -- the REST transport ---------------------------------------------------------------------
+    def http(self, request):
+        if not request.url.startswith(INSTANCE + "/"):
+            self._refuse(f"request to {request.url.split('?')[0]}: not the instance")
+        path, _, query = request.url[len(INSTANCE):].partition("?")
+        token = request.headers.get("Authorization", "").removeprefix("Bearer ")
+        alias = self.issued.get(token)
+        if alias is None:
+            self._refuse(f"{request.method} {path}: unknown token")
+        if token in self.dead:
+            return _error(401, "INVALID_SESSION_ID", "Session expired or invalid")
+        if alias in self.expire_after:
+            self.expire_after[alias] -= 1
+            if self.expire_after[alias] <= 0:
+                del self.expire_after[alias]
+                self.expire(alias)  # this request is served; the next one gets a 401
+        body = json.loads(request.body) if request.body else None
+        soql = parse_qs(query).get("q", [None])[0]
+        response = self._route(alias, request.method, path, soql, body)
+        if self.echo_token and response.status >= 400:
+            response = _error(response.status, "ECHO", f"bad request, token {token}")
+        self.calls.append((alias, request.method, path, soql if soql is not None else body))
+        return response
+
+    def _user(self, alias):
+        """(Id, Username) of the user a token belongs to."""
+        if alias == ROLE.alias:
+            return USER_ID, self.username
+        return self._refuse(f"no user for {alias}")
+
+    def _staff_only(self, alias, what):
+        if alias != ROLE.alias:
+            self._refuse(f"{what} with the {alias} token: only staff's may do it")
+
+    def _route(self, alias, method, path, soql, body):
+        if (method, path) == ("GET", "/services/oauth2/userinfo"):
+            user_id, username = self._user(alias)  # a token answers for its own user
+            return _json(200, {"user_id": user_id, "preferred_username": username, "organization_id": "00DFAKE"})
+        if method == "GET" and path == f"{DATA}/query":
+            if "FROM User WHERE Id" in soql and "SELECT LanguageLocaleKey" in soql:
+                self._staff_only(alias, "User query")
+                self._check(f"Id = '{USER_ID}'" in soql, f"User query for another user: {soql}")
+                pair = self.pair
+                if self.stale_reads and any(c[1] == "PATCH" for c in self.calls):
+                    self.stale_reads -= 1
+                    pair = Pair("xx", "xx_XX")
+                records = [_record("User", {"LanguageLocaleKey": pair.language, "LocaleSidKey": pair.locale})]
+                return _json(200, {"totalSize": 1, "done": True, "records": records})
+            return self._query(alias, soql)
+        if (method, path) == ("GET", f"{DATA}/sobjects/User/describe"):
+            self._staff_only(alias, "describe")
+            return _json(200, describe_result())
+        if (method, path) == ("PATCH", f"{DATA}/sobjects/User/{USER_ID}"):
+            self._staff_only(alias, "User update")
+            text = " ".join(f"{k}={v}" for k, v in body.items())
+            self._check(set(body) == {"LanguageLocaleKey", "LocaleSidKey"}, f"User update with {sorted(body)}")
+            if self.fail_update and self.fail_update(text):
+                return _error(400, "INVALID_FIELD", "boom\nstack")
+            if not self.ignore_update:
+                self.pair = Pair(body["LanguageLocaleKey"], body["LocaleSidKey"])
+            return _json(204, None)
+        return self._other(alias, method, path, body)
+
+    def _query(self, alias, soql):
+        return self._refuse(f"unexpected query {soql}")
+
+    def _other(self, alias, method, path, body):
+        return self._refuse(f"unexpected request {method} {path}")
+
+    @property
+    def updates(self):
+        return [c for c in self.calls if c[1] == "PATCH" and c[2].startswith(f"{DATA}/sobjects/User/")]
+
+    @property
+    def writes(self):
+        return [c for c in self.calls if c[1] in ("PATCH", "DELETE", "POST")]
+
+
 class PsaOrg(FakeOrg):
     """FakeOrg plus the resource Contact, the week's timecard headers (Id, status, Submitted), the delete,
-    the Manager, the approval workitems and the manager's alias (user lookup and the REST Reject)."""
+    the Manager, the approval workitems and the manager's own token (user lookup and the REST Reject)."""
 
     def __init__(self, timecards=(), contacts=1, fail_delete=None, manager=MANAGER.username, manager_alias_user=None,
                  workitem_status="Pending", workitem_actor=MANAGER_ID, workitems=None, reject_ok=True,
-                 manager_logged_in=True, reject_effect="rejected", **kw):
+                 manager_logged_in=True, reject_effect="rejected", scan_answer=None, **kw):
         super().__init__(**kw)
         self.timecards = list(timecards)
         self.contacts = contacts
@@ -103,82 +221,70 @@ class PsaOrg(FakeOrg):
         # what a Reject the API answers with success does to the header: "rejected" (Rejected, not Submitted),
         # "none" (still Submitted), "flag" (Rejected with Submitted still true), "gone" (no header any more)
         self.reject_effect = reject_effect
+        self.scan_answer = scan_answer  # a Response sent instead of the scan's real answer (a malformed one)
         self.manager_logged_in = manager_logged_in
         self.deleted, self.rejects, self.log = [], [], []
 
-    def _manager_call(self, args):
-        assert args[-3:] == ["--target-org", MANAGER.alias, "--json"]
-        self.calls.append(args)
-        self.log.append("manager:" + " ".join(args[:2]))
-        if not self.manager_logged_in:
-            return 1, {"name": "NamedOrgNotFoundError", "message": "No authorization information found"}
-        if args[:2] == ["org", "display"]:
-            return 0, {"result": {"username": self.manager_alias_user}}
-        if args[:2] == ["data", "query"]:
-            return 0, {"result": {"records": [{"Id": MANAGER_ID, "Username": self.manager_alias_user}]}}
-        if args[:3] == ["api", "request", "rest"]:
-            assert args[3] == "/services/data/v68.0/process/approvals/" and args[args.index("--method") + 1] == "POST"
-            body_arg = args[args.index("--body") + 1]
-            assert body_arg.startswith("@")
-            body = json.loads(open(body_arg[1:], encoding="utf-8").read())  # the file exists during the call
+    def _user(self, alias):
+        if alias == MANAGER.alias:
+            return MANAGER_ID, self.manager_alias_user
+        return super()._user(alias)
+
+    def _query(self, alias, soql):
+        self._staff_only(alias, "query")
+        if "FROM Contact" in soql:
+            self._check(f"pse__Salesforce_User__c = '{USER_ID}'" in soql, f"Contact query: {soql}")
+            return _json(200, {"totalSize": self.contacts, "done": True,
+                               "records": [_record("Contact", {"Id": CONTACT_ID})] * self.contacts})
+        if f"FROM {HEADER}" in soql:
+            self._check(f"pse__Resource__c = '{CONTACT_ID}'" in soql
+                        and "pse__Start_Date__c <= TODAY AND pse__End_Date__c >= TODAY" in soql, f"scan query: {soql}")
+            self.log.append("scan")
+            if self.scan_answer is not None:
+                return self.scan_answer
+            rows = [_record(HEADER, {k: v for k, v in t.items() if not k.startswith("_")}) for t in self.timecards]
+            return _json(200, {"totalSize": len(rows), "done": True, "records": rows})
+        if "FROM User WHERE Id" in soql and "Manager.Username" in soql:
+            manager = {"attributes": {"type": "User"}, "Username": self.manager} if self.manager else None
+            rows = [_record("User", {"ManagerId": MANAGER_ID if self.manager else None, "Manager": manager})]
+            return _json(200, {"totalSize": 1, "done": True, "records": rows})
+        if "FROM ProcessInstanceWorkitem" in soql:
+            self.log.append("workitems")
+            rows = [{"Id": t.get("_workitem", WORKITEM), "ActorId": self.workitem_actor,
+                     "ProcessInstance": {"Status": self.workitem_status, "TargetObjectId": t["Id"]}}
+                    for t in self.timecards if t["pse__Status__c"] == "Submitted"]
+            rows = [_record("ProcessInstanceWorkitem", r) for r in (rows if self.workitems is None else self.workitems)]
+            return _json(200, {"totalSize": len(rows), "done": True, "records": rows})
+        return super()._query(alias, soql)
+
+    def _other(self, alias, method, path, body):
+        if method == "DELETE" and path.startswith(f"{DATA}/sobjects/{HEADER}/"):
+            self._staff_only(alias, "delete")
+            record_id = path.rsplit("/", 1)[1]
+            if self.fail_delete == record_id:
+                return _error(400, "ENTITY_IS_LOCKED", "ENTITY_IS_LOCKED")
+            self.log.append(f"delete:{record_id}")
+            self.deleted.append(record_id)
+            self.timecards = [t for t in self.timecards if t["Id"] != record_id]
+            return _json(204, None)
+        if (method, path) == ("POST", f"{DATA}/process/approvals/"):
+            if alias != MANAGER.alias:
+                self._refuse("the approvals POST with the staff token: only the manager's may do it")
             request = body["requests"][0]
-            assert request["actionType"] == "Reject" and request["comments"]
+            self._check(request.get("actionType") == "Reject" and request.get("comments"), f"approval body {body}")
             self.rejects.append(request["contextId"])
+            self.log.append("manager:reject")
             if not self.reject_ok:
-                return 0, {"result": {"statusCode": 400, "headers": {"x": "secret"}, "body": [{"success": False}]}}
-            target = next(t for t in self.timecards if t.get("_workitem", WORKITEM) == request["contextId"])
+                return _error(400, "INVALID_OPERATION", "boom\nstack")
+            target = next((t for t in self.timecards if t.get("_workitem", WORKITEM) == request["contextId"]), None)
+            if target is None:
+                self._refuse(f"Reject of an unknown workitem {request['contextId']}")
             if self.reject_effect == "gone":
                 self.timecards.remove(target)
             elif self.reject_effect != "none":
                 target["pse__Status__c"], target["pse__Submitted__c"] = "Rejected", self.reject_effect == "flag"
-            return 0, {"result": {"statusCode": 200, "headers": {"x": "secret"},
-                                  "body": [{"success": True, "instanceStatus": "Rejected"}]}}
-        raise AssertionError(f"unexpected manager call {args}")
-
-    def __call__(self, args):
-        if args[-2:-1] == [MANAGER.alias]:
-            return self._manager_call(args)
-        if args[:2] == ["data", "query"]:
-            soql = args[args.index("--query") + 1]
-            if "FROM Contact" in soql:
-                assert f"pse__Salesforce_User__c = '{USER_ID}'" in soql
-                self.calls.append(args)
-                return 0, {"result": {"records": [{"Id": CONTACT_ID}] * self.contacts}}
-            if "FROM pse__Timecard_Header__c" in soql:
-                assert f"pse__Resource__c = '{CONTACT_ID}'" in soql
-                assert "pse__Start_Date__c <= TODAY AND pse__End_Date__c >= TODAY" in soql
-                self.calls.append(args)
-                self.log.append("scan")
-                return 0, {"result": {"records": [{k: v for k, v in t.items() if not k.startswith("_")}
-                                                  for t in self.timecards]}}
-            if "FROM User WHERE Id" in soql and "Manager.Username" in soql:
-                self.calls.append(args)
-                manager = ({"Username": self.manager} if self.manager else None)
-                return 0, {"result": {"records": [{"ManagerId": MANAGER_ID if self.manager else None,
-                                                   "Manager": manager}]}}
-            if "FROM ProcessInstanceWorkitem" in soql:
-                self.calls.append(args)
-                self.log.append("workitems")
-                rows = [{"Id": t.get("_workitem", WORKITEM), "ActorId": self.workitem_actor,
-                         "ProcessInstance": {"Status": self.workitem_status, "TargetObjectId": t["Id"]}}
-                        for t in self.timecards if t["pse__Status__c"] == "Submitted"]
-                return 0, {"result": {"records": rows if self.workitems is None else self.workitems}}
-        if args[:3] == ["data", "delete", "record"]:
-            self.calls.append(args)
-            assert args[args.index("--sobject") + 1] == "pse__Timecard_Header__c"
-            record_id = args[args.index("--record-id") + 1]
-            if self.fail_delete == record_id:
-                return 1, {"name": "SfError", "message": "ENTITY_IS_LOCKED"}
-            self.log.append(f"delete:{record_id}")
-            self.deleted.append(record_id)
-            self.timecards = [t for t in self.timecards if t["Id"] != record_id]
-            return 0, {"result": {"id": record_id, "success": True}}
-        return super().__call__(args)
-
-    @property
-    def writes(self):
-        return [c for c in self.calls if c[:2] in (["data", "update"], ["data", "delete"])
-                or c[:3] == ["api", "request", "rest"]]
+            return _json(200, [{"success": True, "instanceStatus": "Rejected"}])
+        return super()._other(alias, method, path, body)
 
 
 class Adjuster:
@@ -198,7 +304,8 @@ class Adjuster:
 
 
 def passes(org, target="fr:fr_CA", adjust=None, roles=(ROLE, MANAGER)):
-    return Passes(ROLE, org, "https://example.my.salesforce.com", target, roles=roles, adjust=adjust)
+    connect = Connector(INSTANCE, cli_token(org.sf, INSTANCE), transport=org.http, sleep=lambda s: None)
+    return Passes(ROLE, connect, target, roles=roles, adjust=adjust)
 
 
 class FakePage:
@@ -262,11 +369,11 @@ class FakeBrowser:
     def take_settle(self):
         return None
 
-    def redact(self, text):
+    def redact(self, text):  # the browser knows the frontdoor token only; the API tokens are the session's
         return redact(text, (FRONTDOOR_SECRET,))
 
-    async def read_page(self, cap):  # the page shows a login link: its token must not reach an output
-        return f"page text in {(await self.state())['lang']}\nlink {FRONTDOOR_URL}"
+    async def read_page(self, cap):  # the page shows a login link and an API token: neither may reach an output
+        return f"page text in {(await self.state())['lang']}\nlink {FRONTDOOR_URL}\ntoken {self.sf.current[ROLE.alias]}"
 
     async def screenshot(self, full_page, path):
         path.write_bytes(b"png")

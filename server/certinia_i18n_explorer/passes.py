@@ -1,7 +1,8 @@
 """The two passes of a Salesforce run (design §1 "Run cycle"): an EN baseline, then the target language.
 
-`Passes` is the state of one run's passes and its calls to the sf CLI (blocking; the session runs
-them in a thread). It never touches the browser.
+`Passes` is the state of one run's passes and its Salesforce REST calls (sf_rest; blocking, the session runs
+them in a thread). It never touches the browser. `connect(role)` gives a role's REST client: the run user's
+for the cleanup and the language, the approver's for the Reject.
 
     begin()      save the user's language/locale, clear the week's Saved timecards, set en_US:en_CA   (pass 1)
     next_pass()  the same, then set the target language                                         (pass 2)
@@ -22,23 +23,20 @@ header (master-detail).
 
 from __future__ import annotations
 
-import json
-import os
 import re
-import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from pathlib import Path
 
-from .sf_auth import Role, Runner, soql_quote
-from .sf_lang import LangError, Language, LanguageSwitcher, Pair, parse_pair
+from .sf_auth import AuthError, Role, soql_quote
+from .sf_lang import LangError, Language, LanguageSwitcher, Pair, lang_errors, own_user_id, parse_pair
+from .sf_rest import NetworkError, RestError, SfRest
 
 BASELINE = "en_US:en_CA"  # English with the Canadian formats of the real users
 TOTAL_PASSES = 2
 HEADER = "pse__Timecard_Header__c"
 SAVED, SUBMITTED, APPROVED, REJECTED, CANCELED = "Saved", "Submitted", "Approved", "Rejected", "Canceled"
 STATUSES = (SAVED, SUBMITTED, APPROVED, REJECTED, CANCELED)
-REJECT_PATH = "/services/data/v68.0/process/approvals/"
+REJECT_PATH = "/process/approvals/"
 Adjust = Callable[[list[str]], list[str]]
 CHECKPOINT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,59}")
 SF_ID = re.compile(r"[A-Za-z0-9]{15,18}")
@@ -94,15 +92,16 @@ def lang_matches(pair: Pair, html_lang: str | None) -> bool:
 
 
 class Passes:
-    def __init__(self, role: Role, run: Runner, instance_url: str, target: str,
+    def __init__(self, role: Role, connect: Callable[[Role], SfRest], target: str,
                  languages: dict[str, Language] | None = None, roles: list[Role] | tuple[Role, ...] = (),
                  adjust: Adjust | None = None):
-        self.switcher = LanguageSwitcher(role, run, instance_url, languages)
+        self.connect = connect
+        self.client = connect(role)
+        self.switcher = LanguageSwitcher(role, self.client, languages)
         self.role = role
         self.roles = list(roles)  # the config's roles: the approver is one of them
         self.adjust = adjust  # (Approved Ids) -> Ids adjusted to Canceled, in the browser; set by the session
-        self._run, self._instance_url = run, instance_url
-        self._approver: tuple[LanguageSwitcher, str] | None = None
+        self._approver: tuple[SfRest, str] | None = None
         self.baseline = parse_pair(BASELINE, self.switcher.languages)
         self.target = parse_pair(target, self.switcher.languages)
         self.records: list[PassRecord] = []
@@ -118,9 +117,17 @@ class Passes:
     def original(self) -> Pair | None:
         return self.switcher.original
 
-    def _sf(self, args: list[str]) -> dict:
+    def secrets(self) -> tuple[str, ...]:
+        """Every API token of the run (for redaction); none when the connector does not keep them."""
+        secrets = getattr(self.connect, "secrets", None)
+        return tuple(secrets()) if secrets else ()
+
+    def _rest(self, call: Callable[[], object], role: Role | None = None):
+        """One REST call; a failure is a PassError (its message holds no token)."""
+        role = role or self.role
         try:
-            return self.switcher.sf(args)
+            with lang_errors(role):
+                return call()
         except LangError as exc:
             raise PassError(str(exc)) from None
 
@@ -134,16 +141,15 @@ class Passes:
         except LangError as exc:
             raise PassError(str(exc)) from None
         user_id = self.switcher.user_id
-        contacts = self._sf(["data", "query", "--query",
-                             f"SELECT Id FROM Contact WHERE pse__Salesforce_User__c = '{soql_quote(user_id)}'"]
-                            ).get("records") or []
+        contacts = self._rest(lambda: self.client.query(
+            f"SELECT Id FROM Contact WHERE pse__Salesforce_User__c = '{soql_quote(user_id)}'"))
         if len(contacts) != 1:
             raise PassError(f"{self.role.name}: expected one resource Contact for the user, found {len(contacts)}; "
                             "the timecards cannot be told apart, nothing was written")
         soql = (f"SELECT Id, pse__Status__c, pse__Submitted__c FROM {HEADER} "
                 f"WHERE pse__Resource__c = '{soql_quote(contacts[0]['Id'])}' "
                 "AND pse__Start_Date__c <= TODAY AND pse__End_Date__c >= TODAY")
-        rows = self._sf(["data", "query", "--query", soql]).get("records") or []
+        rows = self._rest(lambda: self.client.query(soql))
         for row in rows:
             if not SF_ID.fullmatch(str(row.get("Id"))):
                 raise PassError(f"the scan returned {row.get('Id')!r}, which is not a record Id; nothing was written")
@@ -168,18 +174,17 @@ class Passes:
         for record_id in ids:
             if not SF_ID.fullmatch(record_id):
                 raise PassError(f"refusing to delete {record_id!r}: not a record Id")
-            self._sf(["data", "delete", "record", "--sobject", HEADER, "--record-id", record_id])
+            self._rest(lambda: self.client.delete(HEADER, record_id))
             record.deleted.append(record_id)
 
-    def _approver_for(self) -> tuple[LanguageSwitcher, str]:
-        """The run user's Manager as a config role: its switcher (used for sf calls and its own-user check
-        only) and the user's Id. Raises PassError when there is none or the alias is another user."""
+    def _approver_for(self) -> tuple[SfRest, str]:
+        """The run user's Manager as a config role: its REST client (the Reject only) and the user's Id.
+        Raises PassError when there is none or the alias is another user."""
         if self._approver is not None:
             return self._approver
         user_id = self.switcher.user_id
-        rows = self._sf(["data", "query", "--query",
-                         f"SELECT ManagerId, Manager.Username FROM User WHERE Id = '{soql_quote(user_id)}'"]
-                        ).get("records") or []
+        rows = self._rest(lambda: self.client.query(
+            f"SELECT ManagerId, Manager.Username FROM User WHERE Id = '{soql_quote(user_id)}'"))
         manager_id = (rows[0].get("ManagerId") if rows else None) or ""
         username = ((rows[0].get("Manager") or {}).get("Username") if rows else None) or ""
         if not username:
@@ -189,24 +194,23 @@ class Passes:
         if role is None:
             raise PassError(f"the Manager of {self.role.name} is {username}, which is not a role of the run "
                             "config (the approver of a Submitted timecard); nothing was written")
-        switcher = LanguageSwitcher(role, self._run, self._instance_url, self.switcher.languages)
+        client = self.connect(role)
         try:
-            actual = switcher._resolve_user()  # refuses an alias that is not the configured user
+            actual = own_user_id(role, client)  # refuses an alias that is not the configured user
         except LangError as exc:
             raise PassError(f"{exc}; nothing was written") from None
         if actual != manager_id:
             raise PassError(f"role {role.name} ({username}) is not the Manager of {self.role.name}; "
                             "nothing was written")
-        self._approver = (switcher, actual)
+        self._approver = (client, actual)
         return self._approver
 
     def _workitems(self, submitted: list[str], approver_id: str) -> dict[str, str]:
         """Submitted header Id -> its Pending workitem Id, for the approver. PassError otherwise."""
         quoted = ", ".join(f"'{soql_quote(i)}'" for i in submitted)
-        rows = self._sf(["data", "query", "--query",
-                         "SELECT Id, ActorId, ProcessInstance.Status, ProcessInstance.TargetObjectId "
-                         f"FROM ProcessInstanceWorkitem WHERE ProcessInstance.TargetObjectId IN ({quoted})"]
-                        ).get("records") or []
+        rows = self._rest(lambda: self.client.query(
+            "SELECT Id, ActorId, ProcessInstance.Status, ProcessInstance.TargetObjectId "
+            f"FROM ProcessInstanceWorkitem WHERE ProcessInstance.TargetObjectId IN ({quoted})"))
         found: dict[str, list[dict]] = {i: [] for i in submitted}
         for row in rows:
             target = (row.get("ProcessInstance") or {}).get("TargetObjectId")
@@ -226,29 +230,16 @@ class Passes:
             items[record_id] = work[0]["Id"]
         return items
 
-    def _reject(self, switcher: LanguageSwitcher, workitem: str, comment: str) -> None:
+    def _reject(self, approver: SfRest, workitem: str, comment: str) -> None:
         body = {"requests": [{"actionType": "Reject", "contextId": workitem, "comments": comment}]}
-        handle = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
-        path = Path(handle.name)
         try:
-            with handle:
-                json.dump(body, handle)
-            try:
-                result = switcher.sf(["api", "request", "rest", REJECT_PATH, "--method", "POST",
-                                      "--body", f"@{path}"])
-            except LangError as exc:
-                raise PassError(str(exc)) from None
-        finally:
-            try:
-                os.unlink(path)
-            except OSError:
-                pass
-        status, answer = result.get("statusCode"), result.get("body")  # never the headers
+            answer = approver.post(REJECT_PATH, body)
+        except (RestError, AuthError, NetworkError) as exc:
+            raise PassError(f"the approver's Reject of workitem {workitem} was not accepted ({exc})") from None
         entry = answer[0] if isinstance(answer, list) and answer else {}
-        if not (isinstance(status, int) and 200 <= status < 300 and isinstance(entry, dict)
-                and entry.get("success") is True and entry.get("instanceStatus") == "Rejected"):
+        if not (isinstance(entry, dict) and entry.get("success") is True and entry.get("instanceStatus") == "Rejected"):
             raise PassError(f"the approver's Reject of workitem {workitem} was not accepted "
-                            f"(HTTP {status}, instanceStatus {entry.get('instanceStatus') if isinstance(entry, dict) else None})")
+                            f"(instanceStatus {entry.get('instanceStatus') if isinstance(entry, dict) else None})")
 
     def _statuses(self, ids: list[str]) -> dict[str, dict]:
         """Re-read: Id -> row, through the scan's own query (the scope stays the Contact and the week)."""

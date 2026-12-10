@@ -3,10 +3,12 @@ import pytest
 
 from certinia_i18n_explorer import sf_lang
 from certinia_i18n_explorer.sf_lang import LangError, LanguageSwitcher, Pair, load_languages, parse_pair
-from sfdoubles import FAKE_TOKEN, ROLE, FakeOrg, describe_result
+from certinia_i18n_explorer.sf_rest import Connector, cli_token
+from sfdoubles import FAKE_TOKEN, INSTANCE, ROLE, FakeOrg, describe_result
 
 def switcher(org, languages=None):
-    return LanguageSwitcher(ROLE, org, "https://example.my.salesforce.com", languages)
+    connect = Connector(INSTANCE, cli_token(org.sf, INSTANCE), transport=org.http, sleep=lambda s: None)
+    return LanguageSwitcher(ROLE, connect(ROLE), languages)
 
 
 # --- languages.yaml --------------------------------------------------------------------------
@@ -59,8 +61,7 @@ def test_reads_the_original_and_switches():
         assert org.pair == Pair("fr", "fr_CA")
         assert sw.switch("en_US:en_US") == Pair("en_US", "en_US")
     assert org.pair == Pair("en_US", "en_CA")
-    values = org.updates[0][org.updates[0].index("--values") + 1]
-    assert values == "LanguageLocaleKey=fr LocaleSidKey=fr_CA"
+    assert org.updates[0][3] == {"LanguageLocaleKey": "fr", "LocaleSidKey": "fr_CA"}
 
 
 def test_describe_is_read_once():
@@ -68,7 +69,7 @@ def test_describe_is_read_once():
     with switcher(org) as sw:
         sw.switch("fr")
         sw.switch("de")
-    assert sum(c[:2] == ["sobject", "describe"] for c in org.calls) == 1
+    assert sum(c[2].endswith("/describe") for c in org.calls) == 1
 
 
 def test_fails_when_the_value_does_not_apply():
@@ -82,7 +83,7 @@ def test_update_error_shows_first_line_only():
     org = FakeOrg(fail_update=lambda v: "fr" in v)
     with pytest.raises(LangError) as info:
         switcher(org).switch("fr")
-    assert "INVALID_FIELD: boom" in str(info.value) and "stack" not in str(info.value)
+    assert "HTTP 400 INVALID_FIELD: boom" in str(info.value) and "stack" not in str(info.value)
 
 
 # --- restore ---------------------------------------------------------------------------------
@@ -173,11 +174,30 @@ def test_refuses_another_users_record():
         with switcher(org) as sw:
             sw.switch("fr")
     assert org.updates == []
-    assert not any(c[:2] == ["data", "query"] for c in org.calls)
+    assert [c[2] for c in org.calls] == ["/services/oauth2/userinfo"]  # nothing but the identity check
 
 
 def test_never_shows_the_token(capsys):
     org = FakeOrg(fail_update=lambda v: True)
     with pytest.raises(LangError) as info:
         switcher(org).switch("fr")
-    assert FAKE_TOKEN not in str(info.value) + capsys.readouterr().out
+    shown = str(info.value) + repr(info.value) + capsys.readouterr().out
+    assert FAKE_TOKEN not in shown
+
+
+def test_a_swallowed_request_validation_failure_still_fails_the_teardown_check():
+    """The code under test may catch Exception (restore, Session.call); the fake's refusal is recorded anyway."""
+    import sfdoubles
+    from certinia_i18n_explorer.sf_rest import Request
+
+    org = FakeOrg()
+    sw = switcher(org)
+    sw.start()
+    request = Request("PATCH", f"{INSTANCE}/services/data/v68.0/sobjects/User/005FAKE0000001",
+                      {"Authorization": f"Bearer {FAKE_TOKEN}"}, b'{"Name": "x"}')  # a field the switcher never sets
+    try:
+        org.http(request)
+    except Exception:  # swallowed, like production code that catches Exception
+        pass
+    assert sfdoubles.refused_requests() and "User update" in sfdoubles.refused_requests()[0]
+    sfdoubles.REGISTRY.clear()  # the point is made; the autouse check would fail this test otherwise

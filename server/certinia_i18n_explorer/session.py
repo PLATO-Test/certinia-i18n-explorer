@@ -23,7 +23,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from . import coverage, report_md
-from .browser import BrowserSession, Refused, SetupError, Target, ToolError, origin_of
+from .browser import BrowserSession, Refused, SetupError, Target, ToolError, origin_of, redact
 from .budget import Budget, Limits
 from .findings import SCHEMA_VERSION, FindingStore, report_schema, validate_document, write_json
 from .passes import TOTAL_PASSES, Checkpoint, PassError, Passes, browser_locale, lang_matches
@@ -160,6 +160,7 @@ class Session:
         """Open the browser on the org's home page, as the role. Returns start_run's result.
         Raises SetupError if the browser or the org does not open."""
         async with self.lock:
+            started = time.monotonic()
             event: dict[str, Any] = {"seq": 0, "ts": _now().isoformat(), "tool": "start_run",
                                      "args": {"arguments": arguments}}
             await self.browser.start()
@@ -191,8 +192,9 @@ class Session:
                                   minutes=f"{lim.max_minutes:g}", opened=opened)
             if self.info.usecase is not None:
                 text += "\n\n" + self._usecase_text()
-            text = self.browser.redact(text)
-            event.update({"result": text, "budget": self.budget.snapshot()})
+            text = self._redact(text)
+            event.update({"result": text, "elapsed_s": round(time.monotonic() - started, 3),
+                          "budget": self.budget.snapshot()})
             self._add_state(event, state)
             self._log(event)
             self.write_outputs()
@@ -274,7 +276,7 @@ class Session:
                 _append_line(blocks, line)
             for block in blocks:
                 if block["type"] == "text":
-                    block["text"] = self.browser.redact(block["text"])
+                    block["text"] = self._redact(block["text"])
 
             result_text = "\n".join(b["text"] for b in blocks if b["type"] == "text")
             event.update({
@@ -339,15 +341,20 @@ class Session:
         validate_document(document, self.schema)
         write_json(self.run_dir / "findings.json", document)
         target = (document["run"].get("target") or {}).get("language")
-        report = self.browser.redact(report_md.render(document, coverage.build(self.events, target)))
+        report = self._redact(report_md.render(document, coverage.build(self.events, target)))
         tmp = self.run_dir / "report.md.tmp"
         tmp.write_text(report, encoding="utf-8", newline="\n")
         tmp.replace(self.run_dir / "report.md")
 
+    def _redact(self, text: str) -> str:
+        """The browser's redaction (login URLs and their tokens), then every API token of the run."""
+        secrets = sorted(self.passes.secrets(), key=len, reverse=True) if self.passes else []  # a token may prefix another
+        return redact(self.browser.redact(text), tuple(secrets))
+
     def _redacted(self, node: Any) -> Any:
         """Every string in a JSON value, redacted."""
         if isinstance(node, str):
-            return self.browser.redact(node)
+            return self._redact(node)
         if isinstance(node, dict):
             return {k: self._redacted(v) for k, v in node.items()}
         if isinstance(node, list):
@@ -355,7 +362,7 @@ class Session:
         return node
 
     def _log(self, event: dict[str, Any]) -> None:
-        line = self.browser.redact(json.dumps(event, ensure_ascii=False))
+        line = self._redact(json.dumps(event, ensure_ascii=False))
         self.events.append(json.loads(line))
         with self.trajectory_file.open("a", encoding="utf-8", newline="\n") as out:
             out.write(line + "\n")
@@ -616,8 +623,8 @@ class Session:
             raise Refused(self.texts.msg("checkpoint_refused", message=exc)) from None
         record = passes.current
         # the file and pass 2's reference hold what the agent was shown: redacted
-        text = self.browser.redact(await self.browser.read_page(READ_PAGE_CAP))
-        url = self.browser.redact(self.browser.page.url)
+        text = self._redact(await self.browser.read_page(READ_PAGE_CAP))
+        url = self._redact(self.browser.page.url)
         shot = f"screenshots/checkpoint-p{record.number}-{name}.png"
         # kept for the run's evidence; not returned to the agent, so not counted against its screenshots
         _, clipped = await self.browser.screenshot(False, self.run_dir / shot)

@@ -22,6 +22,10 @@ current directory. Defaults: <working folder>/config/run.yaml and <working folde
 
 Exit code: 0 all roles OK (after --fix: after the logins), 1 a role failed, 2 bad config.
 Access tokens and frontdoor URLs are never printed.
+
+The same logins serve the REST calls of the cleanup and the language switch (sf_rest.py): `cli_token` there
+runs `sf org auth show-access-token`, which returns the role's token and refreshes a stale one. `org display`
+does not return it (it is redacted in this CLI).
 """
 
 from __future__ import annotations

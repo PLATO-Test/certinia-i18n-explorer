@@ -3,6 +3,7 @@
 import pytest
 
 from certinia_i18n_explorer import server as server_module
+import sfdoubles
 from helpers import local_org, serve
 
 
@@ -28,3 +29,12 @@ def salesforce_site(tmp_path, monkeypatch):
     yield start
     for server in sites:
         server.__exit__(None, None, None)
+
+
+@pytest.fixture(autouse=True)
+def no_unexpected_salesforce_request():
+    """A request the fake Salesforce refused fails the test, even where the code under test catches the error."""
+    sfdoubles.REGISTRY.clear()
+    yield
+    refused = sfdoubles.refused_requests()
+    assert not refused, refused

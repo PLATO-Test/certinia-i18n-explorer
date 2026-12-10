@@ -4,6 +4,39 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.13.0] - 2026-12-09
+
+### Changed
+
+- **The cleanup and the language switch call the Salesforce REST API directly.** Each of their operations used to
+  start the sf CLI (pwsh + Node, 3.5 s warm and 12 s cold); in the UC-01 run `20261209-132200-*` that made
+  `next_pass` 73 s, `finish` 13 s and the start about 150 s. A REST call from Python takes 0.2-0.3 s. The new
+  `sf_rest.py` (standard library only) takes each role's access token from `sf org auth show-access-token` (which
+  also refreshes a stale one; `org display` hides the token), once per role per run, and keeps it in memory only.
+  A 401 fetches a new token once and retries once; a second one stops with the `check --fix` message. A GET is
+  retried on a network error; a write never is (a timed-out Reject or delete may have been applied, and the
+  cleanup's re-reads decide). The sf CLI still gives the login link (`frontdoor_url`) and runs `sf_auth check`.
+- `LanguageSwitcher(role, client)` and `Passes(role, connect, target, ...)` take REST clients, not a runner and the
+  instance URL. The manager's Reject is a POST to `/process/approvals/` with the manager's token (no temp file).
+- Every API token of the run (staff and manager, initial and refreshed) is redacted in every output
+  (`Session._redact`), as the frontdoor URL already was.
+- The `start_run` event of `trajectory.jsonl` has `elapsed_s`, like every other tool.
+- Hardening after review: a redirect is never followed (urllib would forward the Authorization header), so a 3xx is
+  an error; a query page that is not a whole result (no `records` list, no boolean `done`, or `done: false` without a
+  usable `nextRecordsUrl`) is an error, so a partial or empty scan cannot start or pass the cleanup; a body that
+  cannot be read is a network error (a GET is retried, a write is not); every token of the run is scrubbed from
+  error messages where they are built, and `start_run`'s setup error is redacted.
+
+### Tests
+
+- The fake Salesforce (`tests/sfdoubles.py`) has two entrances, the sf CLI's token fetch and the REST transport.
+  The token decides the role; a request the role may not make, an unknown one or one with a dead token is
+  refused (through `_refuse`, never a bare assert), and an autouse fixture fails the test even where the code
+  caught the error.
+- New `test_sf_rest.py` (requests, 401 refresh, retries, error messages, no token in any message, the real
+  transport against a local server); token expiry, a refresh that fails, the tokens per role and the redaction of
+  refreshed tokens in `test_passes.py`.
+
 ## [0.12.0] - 2026-12-09
 
 The test suite after review 20 (brief 21), and the fixes it led to.

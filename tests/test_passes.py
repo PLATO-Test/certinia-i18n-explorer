@@ -1,6 +1,7 @@
 """The two passes of a Salesforce run: --lang, the cleanup, next_pass, checkpoint and the restore.
 
-The sf CLI is a mock (a User with a language, a Contact, timecard headers); the browser is a stub.
+The Salesforce org is a fake (tests/sfdoubles.py: a User with a language, a Contact, timecard headers, the REST
+API and the sf CLI's token fetch); the browser is a stub.
 """
 
 import json
@@ -15,7 +16,9 @@ from certinia_i18n_explorer.report_md import render
 from certinia_i18n_explorer.passes import PassError, PassRecord, browser_locale, lang_matches
 from certinia_i18n_explorer.server import Explorer
 from certinia_i18n_explorer.sf_lang import Pair
-from sfdoubles import (FAKE_TOKEN, FRONTDOOR_SECRET, FRONTDOOR_URL, MANAGER_ID, OTHER_ID, ROLE, WORKITEM, Adjuster,
+from certinia_i18n_explorer.sf_rest import Response
+from sfdoubles import (FAKE_TOKEN, FRONTDOOR_SECRET, FRONTDOOR_URL, MANAGER, MANAGER_ID, MANAGER_TOKEN, OTHER_ID, ROLE,
+                       WORKITEM, Adjuster,
                        FakeBrowser, FakePage, PsaOrg, call_ok, make_session, passes, result_text, run, timecard)
 
 
@@ -44,9 +47,9 @@ def test_saved_and_rejected_are_deleted_by_id_and_canceled_is_skipped_and_listed
     assert record.deleted == [A1, A2] and org.deleted == [A1, A2]
     assert record.canceled == [A3] and record.rejected == [] and record.adjusted == []
     assert [t["Id"] for t in org.timecards] == [A3]
-    assert [c[:3] for c in org.writes if c[:2] == ["data", "delete"]] == [["data", "delete", "record"]] * 2
-    assert not any(c[:3] == ["api", "request", "rest"] for c in org.calls)  # no manager call, no workitem read
-    assert not any("ProcessInstanceWorkitem" in " ".join(c) for c in org.calls)
+    assert [(c[0], c[1]) for c in org.writes if c[1] == "DELETE"] == [("ts-staff", "DELETE")] * 2
+    assert not any(c[0] == "ts-manager" for c in org.calls)  # no manager call, no workitem read
+    assert not any("ProcessInstanceWorkitem" in str(c[3]) for c in org.calls)
 
 
 def test_nothing_to_clean():
@@ -64,9 +67,8 @@ def test_a_submitted_timecard_is_rejected_by_the_manager_then_deleted_by_staff()
     # the order: the workitem is read and the approver checked before any write; Saved first; then the
     # Reject as the manager, the re-read of the header, the delete as staff
     log = org.log
-    assert log.index("workitems") < log.index(f"delete:{A1}") < log.index("manager:api request")
-    assert log.index("manager:api request") < log.index("scan", log.index("manager:api request")) < log.index(f"delete:{A2}")
-    assert any("--target-org" in c and c[c.index("--target-org") + 1] == "ts-manager" for c in org.calls)
+    assert log.index("workitems") < log.index(f"delete:{A1}") < log.index("manager:reject")
+    assert log.index("manager:reject") < log.index("scan", log.index("manager:reject")) < log.index(f"delete:{A2}")
 
 
 @pytest.mark.parametrize("org_args, message", [
@@ -94,19 +96,19 @@ def test_a_submitted_timecard_with_no_manager_role_in_the_config_stops_before_an
     assert org.writes == []
 
 
-def test_the_managers_sf_failure_is_a_pass_error_with_the_fix():
+def test_the_managers_login_failure_is_a_pass_error_with_the_fix():
     org = PsaOrg([timecard(A2, "Submitted")], manager_logged_in=False)
-    with pytest.raises(PassError, match=r"manager.*fix: .*org login web"):
+    with pytest.raises(PassError, match=r"(?s)manager.*not-logged-in.*check --fix"):
         passes(org).begin()
     assert org.writes == []
 
 
-def test_a_reject_that_is_not_accepted_deletes_nothing_more_and_hides_the_headers():
+def test_a_reject_that_is_not_accepted_deletes_nothing_more_and_names_the_status():
     org = PsaOrg([timecard(A1), timecard(A2, "Submitted")], reject_ok=False)
     with pytest.raises(PassError) as caught:
         passes(org).begin()
     assert "not accepted" in str(caught.value) and f"deleted {A1}" in str(caught.value)
-    assert "secret" not in str(caught.value)
+    assert "HTTP 400 INVALID_OPERATION: boom" in str(caught.value) and "stack" not in str(caught.value)
     assert [t["Id"] for t in org.timecards] == [A2]
 
 
@@ -228,8 +230,8 @@ def test_begin_saves_the_original_cleans_and_sets_en_us():
     assert (record.number, str(record.pair), record.deleted) == (1, "en_US:en_CA", ["a0X000000000001"])
     assert p.original == Pair("de", "de_DE") and org.pair == Pair("en_US", "en_CA")
     # the scan comes before the first write (later reads are the re-reads that confirm the result)
-    first_write = next(i for i, c in enumerate(org.calls) if c[:2] in (["data", "update"], ["data", "delete"]))
-    assert any("FROM pse__Timecard_Header__c" in " ".join(c) for c in org.calls[:first_write])
+    first_write = next(i for i, c in enumerate(org.calls) if c[1] in ("PATCH", "DELETE"))
+    assert any("FROM pse__Timecard_Header__c" in str(c[3]) for c in org.calls[:first_write])
 
 
 def test_a_blocked_week_stops_begin_before_any_write():
@@ -339,6 +341,7 @@ def two_pass_run(tmp_path_factory):
         return r
 
     results = run(scenario())
+    assert org.unexpected == []  # (the autouse check in conftest.py does not cover a module fixture)
     run_dir = session.run_dir
     return SimpleNamespace(
         org=org, session=session, run_dir=run_dir, results={k: v if isinstance(v, str) else result_text(v)
@@ -383,6 +386,7 @@ def test_two_passes_the_trajectory_says_which_pass_each_action_belongs_to(two_pa
     assert [(e["tool"], e["browser_locale"]) for e in events if e["tool"] in ("start_run", "next_pass")] \
         == [("start_run", "en-US"), ("next_pass", "fr-CA"), ("next_pass", "fr-CA")]
     assert events[0]["cleanup"] == {"pass": 1, "deleted": [A1, A2], "rejected": [A2], "adjusted": [], "canceled": []}
+    assert all(isinstance(e["elapsed_s"], float) for e in events)  # start_run too
 
 
 def test_two_passes_a_finding_names_a_checkpoint_of_its_pass(two_pass_run):
@@ -412,7 +416,7 @@ def test_two_passes_report_md_is_the_outputs_rendered(two_pass_run):
 
 
 def test_two_passes_no_output_holds_a_token(two_pass_run):
-    assert two_pass_run.org.rejects == [WORKITEM]  # the Reject ran, so its headers were there to leak
+    assert two_pass_run.org.rejects == [WORKITEM]  # the Reject ran, with the manager's token
     assert_no_secrets(two_pass_run.run_dir)
 
 
@@ -424,18 +428,108 @@ def assert_report_is_rendered_from_the_outputs(run_dir):
     assert (run_dir / "report.md").read_text("utf-8") == expected
 
 
-SECRETS = (FAKE_TOKEN, "secret", "SECRET-TOKEN", FRONTDOOR_SECRET, "frontdoor.jsp?otp")
+SECRETS = (FAKE_TOKEN, MANAGER_TOKEN, "00DFAKE!", "SECRET-TOKEN", FRONTDOOR_SECRET, "frontdoor.jsp?otp")
 
 
 def assert_no_secrets(run_dir):
-    """No token in any output file of a run: the sf access token, the Reject's headers, the Aura token and
-    the frontdoor URL's one-time token."""
+    """No token in any output file of a run: the API tokens (staff's, the manager's, the refreshed ones), the
+    Aura token and the frontdoor URL's one-time token."""
     files = [f for f in run_dir.rglob("*") if f.is_file() and f.suffix != ".png"]
     assert {f.name for f in files} >= {"findings.json", "report.md", "trajectory.jsonl", "p1-timecard-empty.txt"}
     for file in files:
         content = file.read_text(encoding="utf-8")
         for secret in SECRETS:
             assert secret not in content, (file.name, secret)
+
+
+# --- a scan that is not a whole answer -------------------------------------------------------------
+
+@pytest.mark.parametrize("answer", [
+    Response(200, b""), Response(200, b"{}"), Response(200, b'{"records": []}'),
+    Response(200, b'{"records": [], "done": false}'), Response(200, b'{"records": [{"Id": "x"}], "done": false}')])
+def test_a_malformed_scan_answer_means_no_write_at_all(answer):
+    org = PsaOrg([timecard(A1), timecard(A2, "Submitted")], language="de", locale="de_DE", scan_answer=answer)
+    with pytest.raises(PassError, match="not a query result page|nextRecordsUrl"):
+        passes(org).begin()
+    assert org.writes == [] and org.deleted == [] and org.rejects == []
+    assert org.pair == Pair("de", "de_DE")
+
+
+def test_an_empty_answer_cannot_pass_the_final_scan():
+    org = PsaOrg([timecard(A1)])
+    p = passes(org)
+    real = org._query
+
+    def query(alias, soql):
+        if "FROM pse__Timecard_Header__c" in soql and org.deleted:  # the final scan: an empty answer
+            return Response(200, b"")
+        return real(alias, soql)
+
+    org._query = query
+    with pytest.raises(PassError, match="not a query result page"):
+        p.begin()
+    assert org.pair == Pair("en_US", "en_CA")  # the language was not switched on an unconfirmed week
+
+
+# --- the API tokens --------------------------------------------------------------------------------
+
+def test_every_role_fetches_its_token_once_in_a_run_with_two_passes():
+    org = PsaOrg([timecard(A1), timecard(A2, "Submitted")])
+    p = passes(org)
+    p.begin()
+    org.timecards.append(timecard(A3, "Submitted"))
+    p.next_pass()
+    assert org.rejects == [WORKITEM, WORKITEM] and org.token_fetches == {"ts-staff": 1, "ts-manager": 1}
+    assert p.secrets() == (FAKE_TOKEN, MANAGER_TOKEN)
+
+
+def test_the_reject_goes_with_the_managers_token_and_the_rest_with_staffs():
+    org = PsaOrg([timecard(A1), timecard(A2, "Submitted")])
+    passes(org).begin()
+    who = {(c[0], c[1]) for c in org.calls}
+    assert ("ts-manager", "POST") in who and ("ts-manager", "DELETE") not in who and ("ts-manager", "PATCH") not in who
+    assert ("ts-staff", "POST") not in who
+    assert [c[0] for c in org.calls if c[1] in ("DELETE", "PATCH")] == ["ts-staff"] * 3  # the user, A1, A2
+    assert {c[0] for c in org.calls if c[1] == "GET" and "ProcessInstanceWorkitem" in str(c[3])} == {"ts-staff"}
+
+
+def test_an_expired_token_is_refreshed_once_and_the_run_goes_on(tmp_path):
+    org = PsaOrg([timecard(A1)], language="de", locale="de_DE")
+    session = make_session(tmp_path, org)
+    run(session.start("--role staff --lang fr:fr_CA"))
+    call_ok(session, "checkpoint", {"name": "timecard-empty"})
+    org.expire("ts-staff")  # between the two passes
+    org.timecards.append(timecard(A2))
+    call_ok(session, "next_pass", {})
+    assert org.token_fetches == {"ts-staff": 2} and org.deleted == [A1, A2] and org.pair == Pair("fr", "fr_CA")
+    refreshed = f"{FAKE_TOKEN}-2"
+    assert session.passes.secrets() == (FAKE_TOKEN, refreshed)
+    call_ok(session, "checkpoint", {"name": "timecard-empty"})  # the page shows the refreshed token
+    assert refreshed in run(session.browser.read_page(1000))
+    call_ok(session, "finish", {"summary": "s"})
+    assert org.pair == Pair("de", "de_DE")
+    for file in (tmp_path / "run").rglob("*"):
+        if file.is_file() and file.suffix != ".png":
+            assert refreshed not in file.read_text("utf-8") and FAKE_TOKEN not in file.read_text("utf-8"), file.name
+
+
+def test_a_token_that_expires_during_the_cleanup_is_refreshed_and_nothing_is_done_twice():
+    org = PsaOrg([timecard(A1), timecard(A2), timecard(A3)], expire_after={"ts-staff": 7})
+    record = passes(org).begin()
+    assert org.token_fetches == {"ts-staff": 2} and record.deleted == [A1, A2, A3] and org.deleted == [A1, A2, A3]
+
+
+def test_a_refresh_that_does_not_help_stops_the_pass_with_the_fix_and_the_restore_is_still_attempted():
+    org = PsaOrg([timecard(A1)], language="de", locale="de_DE", refresh_fails={"ts-staff"})
+    p = passes(org)
+    p.begin()
+    org.expire("ts-staff")
+    writes = len(org.writes)
+    with pytest.raises(PassError, match="check --fix"):
+        p.next_pass()
+    assert len(org.writes) == writes and len(p.records) == 1  # nothing written after it
+    assert "could not restore" in p.restore() and p.restored is False  # it tried, with the dead token
+    assert org.pair == Pair("en_US", "en_CA")  # the language stays as the pass left it
 
 
 def test_the_tools_are_refused_without_passes(tmp_path):
@@ -661,3 +755,27 @@ def test_a_failed_adjust_at_the_start_is_a_setup_error_and_restores(tmp_path):
     (Pair("zh_CN", "zh_CN"), "zh-CN"), (Pair("pt_BR", "pt_BR"), "pt-BR")])
 def test_the_browser_locale_of_a_pass(pair, expected):
     assert browser_locale(pair) == expected
+
+
+def test_a_start_error_never_shows_an_api_token(tmp_path, monkeypatch):
+    """A SetupError after the token was fetched (here: the page cannot be opened) reaches start_run's result
+    redacted, whatever words it carries."""
+    org = PsaOrg(language="de", locale="de_DE")
+    monkeypatch.setenv("I18N_EXPLORER_PROJECT_DIR", str(tmp_path))
+    monkeypatch.setattr(server_module, "salesforce",
+                        lambda opts: ("https://example.my.salesforce.com/lightning/page/home",
+                                      Org.from_instance_url("https://example.my.salesforce.com"), lambda: ""))
+    monkeypatch.setattr(server_module, "passes_for", lambda opts: passes(org, opts.lang))
+
+    class Stub(FakeBrowser):
+        def __init__(self, *a, **kw):
+            super().__init__(org)
+
+        async def open_org(self):
+            raise SetupError(f"cannot open the page: {FAKE_TOKEN} twice: {FAKE_TOKEN}")
+
+    monkeypatch.setattr(server_module, "BrowserSession", Stub)
+    result = run(Explorer().start_run("--role staff --lang fr:fr_CA"))
+    text = result.content[0].text
+    assert result.is_error and "cannot open the page" in text and "00DFAKE!" not in text
+    assert org.pair == Pair("de", "de_DE")

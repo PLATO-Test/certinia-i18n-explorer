@@ -14,7 +14,15 @@ MCP server "explorer"           server/certinia_i18n_explorer/, Python, started 
         │                       (passes, cleanup, language, budget, org lock, validation, outputs)
         ▼
 Chromium (Playwright)  ──►  Salesforce sandbox (opened with a sf CLI login link, as the run's role)
+MCP server  ──►  Salesforce REST API (the cleanup and the language switch, with each role's own token)
 ```
+
+**How the server talks to Salesforce.** The sf CLI gives the browser's login link and each role's access token
+(`sf org auth show-access-token`, which also refreshes a stale one). Everything else, the cleanup and the
+language switch, is direct REST calls from the server (about 0.3 s each, against 4-12 s per sf CLI call). The
+token is fetched once per role per run, kept in memory only and never written anywhere: it is redacted from
+every output. An expired token is refreshed once; if that does not help, the pass stops and says to run
+`check --fix`. A read is retried on a network error; a write never is.
 
 ## The run cycle
 

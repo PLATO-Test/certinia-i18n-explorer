@@ -24,7 +24,7 @@ import mcp_types as types
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
-from . import observe, options, sf_auth, startup
+from . import observe, options, sf_auth, sf_rest, startup
 from .browser import BrowserSession, Org, SetupError
 from .findings import load_schema
 from .passes import Passes
@@ -84,12 +84,13 @@ def salesforce(opts: options.RunOptions) -> tuple[str, Org, Any]:
 
 
 def passes_for(opts: options.RunOptions) -> Passes | None:
-    """The two passes of a run with --lang (None without it): the role's own language switcher."""
+    """The two passes of a run with --lang (None without it): REST clients per role, with tokens from the sf CLI."""
     if opts.lang is None:
         return None
     instance_url, sf_command, roles = sf_auth.load_config(sf_auth.default_config())
     role = next(r for r in roles if r.name == opts.role)  # salesforce() has checked it
-    return Passes(role, sf_auth.make_runner(sf_command), instance_url, opts.lang, roles=roles)
+    connect = sf_rest.Connector(instance_url, sf_rest.cli_token(sf_auth.make_runner(sf_command), instance_url))
+    return Passes(role, connect, opts.lang, roles=roles)
 
 
 def _content(block: dict[str, Any]) -> types.TextContent | types.ImageContent:
@@ -154,7 +155,7 @@ class Explorer:
                     await session.close()
                 self._note_restore(session)
                 if isinstance(exc, SetupError):
-                    return _result(self.texts.msg("error", message=exc), True)
+                    return _result(self.texts.msg("error", message=session._redact(str(exc))), True)
                 raise
             self.session = session
             return _result(text)

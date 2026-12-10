@@ -14,21 +14,29 @@ from certinia_i18n_explorer.report_md import code, render
 DOCUMENT = json.loads((Path(__file__).parent / "fixtures" / "findings.json").read_text(encoding="utf-8"))
 HOME = "/lightning/page/home"
 TIMECARD = "/lightning/r/pse__Timecard_Header__c/aHW000000000001/view"
+SUBMIT = ["Submit Timecard"]
 EVENTS = [
-    {"seq": 0, "tool": "start_run", "path": HOME, "lang": "en", "pass": 1},
-    {"seq": 1, "tool": "click", "path": HOME, "lang": "en", "dialog_open": True, "dialogs": ["Submit Timecard"]},
-    {"seq": 2, "tool": "click", "path": TIMECARD, "lang": "en", "blocked_navigations": ["https://elsewhere.example/x"]},
-    {"seq": 3, "tool": "next_pass", "path": HOME, "lang": "fr", "pass": 2},
-    {"seq": 4, "tool": "click", "path": HOME, "lang": "fr", "dialog_open": True, "dialogs": ["Submit Timecard"]},
-    {"seq": 5, "tool": "press", "path_before": HOME, "lang_before": "fr", "path": HOME, "lang": "fr",
-     "submit": {"form_index": 0, "form_testid": None, "fill": "filled"}},
-    {"seq": 6, "tool": "navigate", "path": "/lightning/n/other", "lang": None},
-    {"seq": 7, "tool": "report_finding"},
+    {"seq": 0, "tool": "start_run", "pass": 1},
+    {"seq": 1, "tool": "checkpoint", "pass": 1, "checkpoint": "timecard-empty", "dialog_open": False},
+    {"seq": 2, "tool": "click", "pass": 1, "dialog_open": True, "dialogs": ["section"], "dialog_titles": SUBMIT},
+    {"seq": 3, "tool": "checkpoint", "pass": 1, "checkpoint": "submit-dialog", "dialog_open": True,
+     "dialogs": ["section"], "dialog_titles": SUBMIT},
+    {"seq": 4, "tool": "click", "pass": 1, "dialog_open": False, "blocked_navigations": ["https://elsewhere.example/x"],
+     "toasts": [{"kind": "success", "title": "", "message": "Timecards submitted successfully."}]},
+    {"seq": 5, "tool": "checkpoint", "pass": 1, "checkpoint": "only-in-english", "dialog_open": False},
+    {"seq": 6, "tool": "next_pass", "pass": 2},
+    {"seq": 7, "tool": "checkpoint", "pass": 2, "checkpoint": "timecard-empty", "dialog_open": False},
+    {"seq": 8, "tool": "click", "pass": 2, "dialog_open": True, "dialogs": ["section"], "dialog_titles": ["Soumettre"]},
+    {"seq": 9, "tool": "checkpoint", "pass": 2, "checkpoint": "submit-dialog", "dialog_open": True,
+     "dialogs": ["section"], "dialog_titles": ["Soumettre"]},
+    {"seq": 10, "tool": "click", "pass": 2, "dialog_open": False,
+     "toasts": [{"kind": "success", "title": "", "message": "Cartes soumises."}]},
+    {"seq": 11, "tool": "report_finding", "pass": 2},
 ]
 
 
 def report(document=DOCUMENT, events=EVENTS, target="fr") -> str:
-    return render(document, coverage.build(events, target))
+    return render(document, coverage.build(events))
 
 
 def with_run(**changes) -> dict:
@@ -37,10 +45,9 @@ def with_run(**changes) -> dict:
 
 def test_run_metadata():
     text = report()
-    assert text.startswith("# i18n-explorer report: https://example.my.salesforce.com/lightning/page/home\n")
-    for row in ("| Target | <https://example.my.salesforce.com/lightning/page/home> |",
+    assert text.startswith("# UC-01 · French (fr:fr_CA)\n")
+    for row in ("| Org | `example.my.salesforce.com` |",
                 "| Use case | UC-01: Create a timecard for the current week from an assignment |",
-                "| Site | <https://example.lightning.force.com> (opened from <https://example.my.salesforce.com>) |",
                 "| Status | completed |",
                 "| Duration | 21 min 30 s |", "| Preset | default |",
                 "| Model | configured: claude-sonnet-5-5 · used: claude-sonnet-5-5 (21 responses) |",
@@ -104,8 +111,7 @@ def test_a_german_run_has_no_french_in_its_report():
     assert "A person who reads both English and German must review each one" in text
     assert "- **Appears in:** German version" in text
     assert "- **DE text:** `` Total : 1,234.50 `h` ``" in text
-    assert "### German\n\n1 pages" in text
-    assert "### English" in text and "### Other or undeclared language" in text
+    assert "| Checkpoint | Pass 1 (`en_US:en_CA`) | Pass 2 (`de:de_DE`) | Note |" in text
     # the only French left is what the fixture's agent wrote: a suggested fix, a description and the summary
     stripped = (text.replace("Les heures doivent être un nombre", "").replace("the French timesheet", "")
                 .replace("then in French", ""))
@@ -143,15 +149,32 @@ def test_text_with_backticks_stays_intact():
     assert code(None) == "—"
 
 
-def test_coverage_per_language():
+def test_coverage_is_the_salesforce_one():
     text = report()
-    assert "### English\n\n2 pages · 1 dialogs opened · 0 form submissions" in text
-    assert f"| `{HOME}` | `Submit Timecard` | — |" in text
-    assert f"| `{TIMECARD}` | — | — |" in text
-    assert "### French\n\n1 pages · 1 dialogs opened · 1 form submissions" in text
-    assert f"| `{HOME}` | `Submit Timecard` | `form #1`: filled |" in text
-    assert "### Other or undeclared language\n\n1 pages" in text
+    assert "| Checkpoint | Pass 1 (`en_US:en_CA`) | Pass 2 (`fr:fr_CA`) | Note |" in text
+    assert "| `timecard-empty` | ✓ | ✓ |  |" in text
+    assert "| `only-in-english` | ✓ | — | only in pass 1 |" in text
+    # dialogs by title and toasts: the n-th one of each pass on row n
+    assert "| # | Pass 1 | Pass 2 |\n|--:|---|---|\n| 1 | `Submit Timecard` | `Soumettre` |" in text
+    assert "| 1 | success: `Timecards submitted successfully.` | success: `Cartes soumises.` |" in text
+    assert ("| Tool | Pass 1 | Pass 2 |\n|---|---:|---:|\n| `click` | 2 | 2 |\n| `checkpoint` | 3 | 2 |\n"
+            "| **Total** | **5** | **4** |") in text
     assert "blocked: 1 (`https://elsewhere.example/x`)" in text
+    for gone in ("form submissions", "| Page |", "Forms submitted", "pages ·", "`section`"):
+        assert gone not in text, gone
+
+
+def test_a_dialog_without_a_title_is_named_by_its_element():
+    events = [{"seq": 1, "tool": "click", "pass": 1, "dialog_open": True, "dialogs": ["section"],
+               "dialog_titles": [""]}]
+    assert "| 1 | `(untitled: section)` |" in report(events=events)
+
+
+def test_a_dialog_open_over_several_calls_counts_once():
+    events = [{"seq": n, "tool": "click", "pass": 1, "dialog_open": True, "dialogs": ["s"], "dialog_titles": ["Save"]}
+              for n in (1, 2, 3)]
+    text = report(events=events)
+    assert "| 1 | `Save` |" in text and "| 2 |" not in text.split("### Dialogs seen")[1].split("###")[0]
 
 
 def test_no_findings_and_incomplete_run():
@@ -160,7 +183,7 @@ def test_no_findings_and_incomplete_run():
     assert "No findings were reported." in text
     assert "incomplete: finish was not called" in text
     assert "| Finished | — |" in text
-    assert "No pages were reached." in text
+    assert "No calls were recorded." in text
 
 
 def test_budget_exhausted():
@@ -237,9 +260,16 @@ def test_values_that_were_not_observed():
     assert "| Agent | certinia-i18n-explorer:explorer |" in text
 
 
-def test_the_site_row_shows_the_lightning_origin_and_the_my_domain_it_was_opened_from():
-    assert "| Site | <https://example.lightning.force.com> (opened from <https://example.my.salesforce.com>) |" in report()
-    same = with_run(typed_origin="https://example.lightning.force.com")
-    assert "| Site | <https://example.lightning.force.com> |" in report(same)
-    older = {**DOCUMENT, "run": {k: v for k, v in DOCUMENT["run"].items() if not k.endswith("_origin")}}
-    assert "| Site |" not in report(older)
+def test_the_calls_table_follows_the_servers_tool_order_and_leaves_zero_empty():
+    from certinia_i18n_explorer.coverage import BOOKKEEPING, TOOL_ORDER
+    from certinia_i18n_explorer.findings import load_schema
+    from certinia_i18n_explorer.session import input_schemas
+    assert list(TOOL_ORDER) == [t for t in input_schemas(load_schema()) if t not in BOOKKEEPING]
+    events = [{"seq": i, "tool": tool, "pass": n} for i, (tool, n) in enumerate(
+        [("checkpoint", 1), ("press", 2), ("click", 1), ("navigate", 1), ("read_page", 2), ("click", 1)])]
+    text = report(events=events)
+    rows = [line.split(" | ")[0].strip("| ").strip("`") for line in text.split("### Calls")[1].splitlines()
+            if line.startswith("| `")]
+    assert rows == ["navigate", "read_page", "click", "press", "checkpoint"]
+    assert "| `navigate` | 1 |  |" in text and "| `press` |  | 1 |" in text
+    assert "| **Total** | **4** | **2** |" in text

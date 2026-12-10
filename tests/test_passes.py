@@ -425,7 +425,7 @@ def assert_report_is_rendered_from_the_outputs(run_dir):
     """report.md is findings.json and the trajectory's coverage, rendered (the renderer: test_report_md.py)."""
     document = json.loads((run_dir / "findings.json").read_text("utf-8"))
     events = [json.loads(line) for line in (run_dir / "trajectory.jsonl").read_text("utf-8").splitlines()]
-    expected = render(document, coverage.build(events, document["run"]["target"]["language"]))
+    expected = render(document, coverage.build(events))
     assert (run_dir / "report.md").read_text("utf-8") == expected
 
 

@@ -1,4 +1,4 @@
-"""report.md: a pure renderer from the findings document and coverage to markdown.
+"""report.md: a pure renderer from the findings document and the trajectory's coverage to markdown.
 
 No I/O here, so another format (HTML) can be added next to it from the same inputs.
 All links are relative to the run folder, where report.md is written.
@@ -7,12 +7,12 @@ All links are relative to the run folder, where report.md is written.
 import re
 from datetime import datetime
 from typing import Any
+from urllib.parse import urlsplit
 
-from .coverage import primary_of
+from .coverage import TOOL_ORDER, primary_of
 from .options import PRESETS
 
 SEVERITIES = ("high", "medium", "low")
-OTHER_LANGUAGE = "Other or undeclared language"
 DEFAULT_TARGET = "the target language"  # a run without run.target
 STATUS_TEXT = {
     "completed": "completed",
@@ -46,10 +46,6 @@ def code(text: str | None) -> str:
 def cell(text: Any) -> str:
     """Plain text safe inside a table cell."""
     return str(text).replace("|", "\\|").replace("\n", " ")
-
-
-def link(url: str | None) -> str:
-    return f"<{url}>" if url else "—"
 
 
 def _when(iso: str | None) -> str:
@@ -108,17 +104,6 @@ def _browser(run: dict[str, Any]) -> str:
             f"{viewport['width']}×{viewport['height']}")
 
 
-def _site(run: dict[str, Any]) -> list[tuple[str, str]]:
-    """The Lightning app's origin, and the org's My Domain the run opened it from."""
-    effective, typed = run.get("effective_origin"), run.get("typed_origin")
-    if not effective:
-        return []
-    text = link(effective)
-    if typed and typed != effective:
-        text += f" (opened from {link(typed)})"
-    return [("Site", text)]
-
-
 def _count(n: int, noun: str) -> str:
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
@@ -155,9 +140,8 @@ def _metadata(run: dict[str, Any], count: int) -> list[str]:
     used, lim = run["budget_used"], run["limits"]
     exhausted = f" · limit reached: {LIMIT_NAMES.get(used['exhausted'], used['exhausted'])}" if used["exhausted"] else ""
     rows = [
-        ("Target", link(run["base_url"])),
+        ("Org", code(urlsplit(run["base_url"]).netloc)),
         *([("Use case", f"{run['usecase']['id']}: {run['usecase']['title']}")] if run.get("usecase") else []),
-        *_site(run),
         ("Status", STATUS_TEXT.get(run["status"], run["status"])),
         ("Started", _when(run["started_at"])),
         ("Finished", _when(run["finished_at"])),
@@ -227,23 +211,64 @@ def _finding(f: dict[str, Any], run: dict[str, Any]) -> list[str]:
     ]
 
 
+def _checkpoints(data: dict[int, dict[str, Any]], run: dict[str, Any]) -> list[str]:
+    """One row per checkpoint name, a mark in each pass that has it: a name in one pass only is flagged."""
+    numbers = list(data)
+    names = list(dict.fromkeys(n for d in data.values() for n in d["checkpoints"]))
+    if not names:
+        return ["No checkpoints were saved."]
+    heads = [f"Pass {n} ({code(_pass_lang(run, n))})" if _pass_lang(run, n) else f"Pass {n}" for n in numbers]
+    lines = ["| Checkpoint | " + " | ".join(heads) + " | Note |", "|---|" + "---|" * len(numbers) + "---|"]
+    for name in names:
+        have = [n for n in numbers if name in data[n]["checkpoints"]]
+        marks = " | ".join("✓" if n in have else "—" for n in numbers)
+        only = f"only in pass {have[0]}" if len(numbers) > 1 and len(have) == 1 else ""
+        lines.append(f"| {code(name)} | {marks} | {only} |")
+    return lines
+
+
+def _pass_lang(run: dict[str, Any], number: int) -> str | None:
+    return next((p["pass_lang"] for p in run.get("passes") or [] if p["pass"] == number), None)
+
+
+def _sequence(data: dict[int, dict[str, Any]], key: str, render_item) -> list[str]:
+    """What each pass saw, in the order it saw it: row n holds the n-th item of every pass, so the same step of
+    the use case in two languages stands on one row (an empty cell: that pass saw fewer)."""
+    numbers = list(data)
+    columns = [[render_item(k, n) for k, n in data[number][key].items()] for number in numbers]
+    if not any(columns):
+        return ["None."]
+    lines = ["| # | " + " | ".join(f"Pass {n}" if n else "Run" for n in numbers) + " |",
+             "|--:|" + "---|" * len(numbers)]
+    for i in range(max(len(c) for c in columns)):
+        lines.append(f"| {i + 1} | " + " | ".join(cell(c[i]) if i < len(c) else "" for c in columns) + " |")
+    return lines
+
+
+def _calls(data: dict[int, dict[str, Any]], run: dict[str, Any]) -> list[str]:
+    """One row per tool in the server's order, a column per pass; an empty cell is 0; the last row is the total."""
+    numbers = list(data)
+    used = {tool for d in data.values() for tool in d["calls"]}
+    tools = [*(t for t in TOOL_ORDER if t in used), *sorted(used - set(TOOL_ORDER))]
+    heads = [f"Pass {n}" if n else "Run" for n in numbers]
+    lines = ["| Tool | " + " | ".join(heads) + " |", "|---|" + "---:|" * len(numbers)]
+    for tool in tools:
+        lines.append(f"| {code(tool)} | " + " | ".join(str(data[n]["calls"].get(tool) or "") for n in numbers) + " |")
+    totals = " | ".join(f"**{sum(data[n]['calls'].values())}**" for n in numbers)
+    return [*lines, f"| **Total** | {totals} |"]
+
+
 def _coverage(coverage: dict[str, Any], run: dict[str, Any]) -> list[str]:
-    names = {"en": "English", primary_of((run.get("target") or {}).get("language")): target_name(run)}
-    lines = ["Taken from the trajectory: the pages and states the agent reached, by the page's declared "
-             "language. There is no site map, so pages the agent did not reach are not listed."]
-    languages = coverage.get("languages") or {}
-    if not languages:
-        lines += ["", "No pages were reached."]
-    for lang, data in languages.items():
-        pages = data["pages"]
-        lines += ["", f"### {names.get(lang) or (OTHER_LANGUAGE if lang == 'other' else lang)}", "",
-                  f"{len(pages)} pages · {data['dialogs_opened']} dialogs opened · "
-                  f"{data['forms_submitted']} form submissions", "",
-                  "| Page | Dialogs opened | Forms submitted |", "|---|---|---|"]
-        for page in pages:
-            dialogs = ", ".join(code(d) for d in page["dialogs"]) or "—"
-            forms = "; ".join(f"{code(f['form'])}: {', '.join(f['submitted'])}" for f in page["forms"]) or "—"
-            lines.append(f"| {code(page['path'])} | {cell(dialogs)} | {cell(forms)} |")
+    data = coverage.get("passes") or {}
+    lines = ["Taken from the trajectory: what the agent did in each pass. There is no map of the application, so "
+             "states the agent did not reach are not listed."]
+    if not data:
+        return [*lines, "", "No calls were recorded."]
+    lines += ["", "### Checkpoints", "", *_checkpoints(data, run)]
+    lines += ["", "### Dialogs seen", "", *_sequence(data, "dialogs", lambda k, n: code(k) + (f" ×{n}" if n > 1 else ""))]
+    lines += ["", "### Toasts", "", *_sequence(data, "toasts",
+                                              lambda k, n: f"{k[0]}: {code(k[1])}" + (f" ×{n}" if n > 1 else ""))]
+    lines += ["", "### Calls", "", *_calls(data, run)]
     blocked = coverage.get("blocked_navigations") or []
     if blocked:
         lines += ["", f"Navigations to other sites that were blocked: {len(blocked)} "
@@ -251,9 +276,18 @@ def _coverage(coverage: dict[str, Any], run: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _title(run: dict[str, Any]) -> str:
+    """The use case and the target language: `UC-01 · French (fr:fr_CA)`."""
+    parts = [run["usecase"]["id"]] if run.get("usecase") else ["i18n-explorer report"]
+    target = run.get("target")
+    if target:
+        parts.append(f"{target_name(run)} ({target['language']}:{target['locale']})")
+    return " · ".join(parts)
+
+
 def render(document: dict[str, Any], coverage: dict[str, Any]) -> str:
     run, findings = document["run"], document["findings"]
-    lines = [f"# i18n-explorer report: {run['base_url']}", "", REVIEW_NOTE.format(target=target_name(run)), ""]
+    lines = [f"# {_title(run)}", "", REVIEW_NOTE.format(target=target_name(run)), ""]
     if run.get("preset") in PRESET_NOTES:
         lines += [PRESET_NOTES[run["preset"]].format(preset=run["preset"]), ""]
     lines += ["## Run", "", *_metadata(run, len(findings))]

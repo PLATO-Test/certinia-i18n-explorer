@@ -109,7 +109,7 @@ and budget), `checkpoints/` and `screenshots/`. The preset, model and effort lev
 as configured. When the agent stops, the `SubagentStop` hook passes the agent's name, effort level and
 transcript to the server, which counts the API responses per model and effort level there, and
 rewrites both files; a value that cannot be read is "not observed". Coverage comes from the
-trajectory: the pages and dialogs reached and the forms submitted per language, not what was missed.
+trajectory: per pass the checkpoints, the dialogs by title, the toasts and the counts of calls, not what was missed.
 
 ## The server's start
 

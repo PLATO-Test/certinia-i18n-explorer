@@ -4,6 +4,23 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.16.0] - 2026-12-10
+
+### Changed
+
+- **The report's header and Coverage section fit a Salesforce run.** The old ones came from the public-site tool:
+  `1 pages · 1 dialogs opened · 0 form submissions` and a Page / Dialogs / Forms table with the one Lightning URL
+  and a dialog called `section`. Now:
+  - the title is the use case and the target language (`# UC-01 · French (fr:fr_CA)`); the "Target" and "Site" rows
+    are one "Org" row with the org's host;
+  - Coverage has, per pass: the checkpoints (one table, a pass without a checkpoint is marked `only in pass N`),
+    the dialogs by title, the toasts (what Save, Submit and Delete answered) and the counts of calls.
+  The blocked navigations line stays. `coverage.py` is rewritten for this (pages, languages and forms are gone).
+- **The trajectory records each open dialog's title** (`dialog_titles`, next to `dialogs`): the dialog's
+  `aria-label`, or the element its `aria-labelledby` names, or its first heading. Why: `dialogs` holds the testid
+  or the tag, which for a Lightning modal is `section`.
+- `findings.json` is unchanged (no schema bump): the section is built from the trajectory only.
+
 ## [0.15.0] - 2026-12-10
 
 ### Changed

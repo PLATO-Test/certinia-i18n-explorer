@@ -307,8 +307,8 @@ PAGE_INFO_JS = r"""
 })
 """
 
-# Page state recorded after every action (trajectory and coverage only), including the
-# declared language, so coverage can be reported per language.
+# Page state recorded after every action (trajectory and the report's coverage only): the open dialogs
+# (their testid or id, and their title) and the declared language.
 PAGE_STATE_JS = r"""
 () => {
   const vis = (el) => {
@@ -323,10 +323,27 @@ PAGE_STATE_JS = r"""
   };
   const dialogs = deepAll(document, "dialog[open],[role='dialog'],[role='alertdialog'],[aria-modal='true']")
     .filter(vis);
+  // a dialog's title: aria-label, else the element aria-labelledby points to (in its own root; getElementById is not allowed on Lightning's shadow roots), else its first heading
+  const clean = (t) => (t || "").replace(/\s+/g, " ").trim();
+  const titleOf = (d) => {
+    const label = clean(d.getAttribute("aria-label"));
+    if (label) return label;
+    const root = d.getRootNode();
+    const named = (d.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean)
+      .map((id) => clean(root.querySelector(`[id="${CSS.escape(id)}"]`)?.textContent)).filter(Boolean);
+    if (named.length) return named.join(" ");
+    // Lightning's modal has no name: its heading is slotted in from the host's light DOM, or inside the dialog
+    for (const scope of [d, root.host].filter(Boolean)) {
+      const heading = deepAll(scope, "h1,h2,h3,[role='heading']").map((h) => clean(h.textContent)).find(Boolean);
+      if (heading) return heading;
+    }
+    return "";
+  };
   return {
     testids: [...new Set([...document.querySelectorAll("[data-testid]")].map((e) => e.getAttribute("data-testid")))],
     dialog_open: dialogs.length > 0,
     dialogs: dialogs.map((d) => d.getAttribute("data-testid") || d.id || d.tagName.toLowerCase()),
+    dialog_titles: dialogs.map(titleOf),
     forms: document.forms.length,
     lang: document.documentElement.getAttribute("lang"),
   };

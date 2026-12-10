@@ -111,7 +111,7 @@ Each run writes `<output-dir>/<YYYYMMDD-HHMMSS>-<host>/`:
 
 | File | Content |
 |---|---|
-| `report.md` | Run metadata (use case, passes, the user's language and whether it was restored, preset, model and effort level, browser, budget, duration), a summary by category and severity, one section per finding, and coverage. |
+| `report.md` | Run metadata (use case, passes, the user's language and whether it was restored, preset, model and effort level, browser, budget, duration), a summary by category and severity, one section per finding, and coverage (per pass: the checkpoints and which are in one pass only, the dialogs by title, the toasts, the counts of calls). |
 | `findings.json` | The same findings as data, in the [findings schema](docs/findings-schema.md) (3.1.1). |
 | `trajectory.jsonl` | One line per tool call: arguments, result, page URL and language, pass, timestamp, budget. |
 | `checkpoints/` | The page text of every checkpoint, per pass. |

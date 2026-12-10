@@ -129,6 +129,7 @@ def test_a_clipped_slds_checkbox_is_clicked_through_the_dom():
 def test_a_dialog_inside_a_shadow_root_counts_as_open():
     state = read_page_of(PAGE, PAGE_STATE_JS)
     assert state["dialog_open"] is True and state["dialogs"] == ["section"]
+    assert state["dialog_titles"] == ["Create from Global Projects"]
 
 
 
@@ -222,3 +223,18 @@ def test_the_controls_behind_a_modal_that_the_page_marks_aria_hidden_are_not_cou
                 await browser.close()
 
     assert asyncio.run(run()) == (1, 2)
+
+
+SLOTTED_TITLE = """<!DOCTYPE html><html><body>
+<c-modal><button aria-label="Cancel and close"></button><h1>Submit Timecards</h1><p>1 timecards will be submitted</p></c-modal>
+<script>
+class Modal extends HTMLElement {
+  constructor() { super(); this.attachShadow({mode: "open"}).innerHTML = `<section role="dialog"><slot></slot></section>`; }
+}
+customElements.define("c-modal", Modal);
+</script></body></html>"""
+
+
+def test_the_title_of_a_dialog_without_a_name_is_its_slotted_heading():
+    state = read_page_of(SLOTTED_TITLE, PAGE_STATE_JS)
+    assert state["dialogs"] == ["section"] and state["dialog_titles"] == ["Submit Timecards"]

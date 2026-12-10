@@ -387,8 +387,7 @@ class Session:
         document = self._redacted(self.document())
         validate_document(document, self.schema)
         write_json(self.run_dir / "findings.json", document)
-        target = (document["run"].get("target") or {}).get("language")
-        report = self._redact(report_md.render(document, coverage.build(self.events, target)))
+        report = self._redact(report_md.render(document, coverage.build(self.events)))
         tmp = self.run_dir / "report.md.tmp"
         tmp.write_text(report, encoding="utf-8", newline="\n")
         tmp.replace(self.run_dir / "report.md")
@@ -552,6 +551,7 @@ class Session:
             event["lang"] = state.get("lang")
             event["dialog_open"] = state.get("dialog_open")
             event["dialogs"] = state.get("dialogs")
+            event["dialog_titles"] = state.get("dialog_titles")
         if self.browser.blocked_navigations:
             event["blocked_navigations"] = list(self.browser.blocked_navigations)
             self.browser.blocked_navigations.clear()

@@ -1,14 +1,20 @@
-"""Coverage, taken from the trajectory alone: what the agent reached in each language.
+"""Coverage, taken from the trajectory alone: what the agent did in each pass of a Salesforce run.
 
-A page's language is its declared <html lang>, as recorded after every browser call.
-There is no page map, so coverage lists what was reached; it cannot say what was
-missed.
+Per pass: the checkpoints (the states compared), the dialogs seen by their title, the toasts Salesforce
+raised (what Save, Submit and Delete answered) and how many calls of each tool were made. Timesheet Entry is
+a single-page app, so pages and form posts say nothing here. There is no map of the app: this lists what was
+reached, not what was missed.
 """
 
+from collections import Counter
 from typing import Any, Iterable
 
-BASELINE = "en"
-UNKNOWN = "other"
+BOOKKEEPING = ("start_run", "next_pass", "finish", "report_finding")  # not things done in the application
+# The tools the agent uses in the application, in the order of the server's tool list (session.input_schemas;
+# a test keeps the two in step): the order of the rows of the report's calls table.
+TOOL_ORDER = ("navigate", "read_page", "screenshot", "click", "fill", "select", "press", "inspect", "page_info",
+              "checkpoint")
+NO_PASS = 0  # a run without --lang has no passes: its events go to one group
 
 
 def primary_of(lang: str | None) -> str:
@@ -16,57 +22,38 @@ def primary_of(lang: str | None) -> str:
     return (lang or "").strip().lower().replace("_", "-").split("-")[0]
 
 
-def language_of(lang: str | None, target: str | None = None) -> str:
-    """The page's language as a key: en, the run's target language (its primary code, as in de), or other
-    (anything else, or no lang attribute)."""
-    primary = primary_of(lang)
-    return primary if primary and primary in (BASELINE, primary_of(target)) else UNKNOWN
+def _dialog_names(event: dict[str, Any]) -> list[str]:
+    """The titles of the dialogs open after the call; a dialog without a title is named by its testid or id."""
+    titles = event.get("dialog_titles") or []
+    names = event.get("dialogs") or []
+    return [titles[i] if i < len(titles) and titles[i] else f"(untitled: {name})" for i, name in enumerate(names)]
 
 
-def _page(pages: dict[str, dict[str, Any]], path: str, seq: int) -> dict[str, Any]:
-    return pages.setdefault(path, {"path": path, "first_seq": seq, "dialogs": [], "forms": []})
+def build(events: Iterable[dict[str, Any]]) -> dict[str, Any]:
+    """{"passes": {pass: {checkpoints, dialogs, toasts, calls}}, "blocked_navigations": [...]}.
 
-
-def build(events: Iterable[dict[str, Any]], target: str | None = None) -> dict[str, Any]:
-    """Per language: pages reached, dialogs opened and forms submitted (with how filled).
-
-    target is the run's target language (run.target.language), so its pages get their own group."""
-    languages: dict[str, dict[str, dict[str, Any]]] = {}
+    checkpoints: names in order. dialogs: title -> times it was found open after a call that changed things (a
+    dialog still open on the next call counts once). toasts: (kind, message) -> count. calls: tool -> count."""
+    passes: dict[int, dict[str, Any]] = {}
     blocked: list[str] = []
+    open_before: dict[int, set[str]] = {}
     for event in events:
-        seq = event.get("seq", 0)
         for url in event.get("blocked_navigations") or []:
             if url not in blocked:
                 blocked.append(url)
-        submit = event.get("submit")
-        if submit and event.get("path_before"):
-            pages = languages.setdefault(language_of(event.get("lang_before"), target), {})
-            page = _page(pages, event["path_before"], seq)
-            form = submit.get("form_testid") or f"form #{submit.get('form_index', 0) + 1}"
-            entry = next((f for f in page["forms"] if f["form"] == form), None)
-            if entry is None:
-                entry = {"form": form, "submitted": []}
-                page["forms"].append(entry)
-            if submit.get("fill") not in entry["submitted"]:
-                entry["submitted"].append(submit.get("fill"))
-        path = event.get("path")
-        if not path:
+        tool = event.get("tool")
+        if tool in (None, *BOOKKEEPING):
             continue
-        pages = languages.setdefault(language_of(event.get("lang"), target), {})
-        page = _page(pages, path, seq)
-        if event.get("dialog_open"):
-            for dialog in event.get("dialogs") or []:
-                if dialog not in page["dialogs"]:
-                    page["dialogs"].append(dialog)
-    ordered = {lang: languages[lang] for lang in (BASELINE, primary_of(target), UNKNOWN) if lang in languages}
-    return {
-        "languages": {
-            lang: {
-                "pages": sorted(pages.values(), key=lambda p: p["first_seq"]),
-                "dialogs_opened": sum(len(p["dialogs"]) for p in pages.values()),
-                "forms_submitted": sum(len(f["submitted"]) for p in pages.values() for f in p["forms"]),
-            }
-            for lang, pages in ordered.items()
-        },
-        "blocked_navigations": blocked,
-    }
+        number = event.get("pass") or NO_PASS
+        data = passes.setdefault(number, {"checkpoints": [], "dialogs": Counter(), "toasts": Counter(),
+                                          "calls": Counter()})
+        data["calls"][tool] += 1
+        if event.get("checkpoint") and event["checkpoint"] not in data["checkpoints"]:
+            data["checkpoints"].append(event["checkpoint"])
+        now = set(_dialog_names(event)) if event.get("dialog_open") else set()
+        for name in now - open_before.get(number, set()):
+            data["dialogs"][name] += 1
+        open_before[number] = now
+        for toast in event.get("toasts") or []:
+            data["toasts"][(toast.get("kind") or "info", toast.get("message") or toast.get("title") or "")] += 1
+    return {"passes": dict(sorted(passes.items())), "blocked_navigations": blocked}

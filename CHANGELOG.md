@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.18.1] - 2026-12-11
+
+### Changed
+
+- Install from the GitHub marketplace, tried as a new person would (an empty Claude Code configuration): the docs
+  now add it by its HTTPS URL and install the plugin for the user (user scope, every folder) instead of
+  `--scope local`. The repository is public: no GitHub account or sign-in is needed.
+- Update: close every session, `claude plugin marketplace update`, `claude plugin update` (tried from 0.18.0 to this
+  version); the docs say what each prints. A commit without a new version is not picked up.
+- `docs/releasing.md`: how a release is cut (version in `pyproject.toml`, `plugin.json` and `uv.lock`, a
+  `CHANGELOG.md` entry, a tag on `main`). A test checks the version in `uv.lock`: a stale lock stops the server.
+
 ## [0.18.0] - 2026-12-11
 
 ### Added

@@ -1,7 +1,6 @@
 # Getting started
 
-From nothing to a first `report.md`, on Windows. You need a Claude subscription, access
-to the plugin's repository, and two sandbox users of your own (staff and manager) with their passwords: the
+From nothing to a first `report.md`, on Windows. You need a Claude subscription and two sandbox users of your own (staff and manager) with their passwords: the
 Salesforce admins issue them. You create your own working folder in step 2.
 
 ## Step 1. Install the tools
@@ -15,7 +14,8 @@ winget install --id=Git.Git -e
 Open a new terminal so it finds the programs, then log in to Claude Code once: run `claude`, log in
 with your Claude account, type `/exit`.
 
-Git is needed because Claude Code downloads the plugin from GitHub with it (step 3).
+Git is needed because Claude Code downloads the plugin from GitHub with it (step 3). The repository is public:
+no GitHub account is needed.
 
 **Check:** `claude --version`, `uv --version` (0.9.0 or later) and `git --version` each print a version.
 
@@ -29,21 +29,19 @@ mkdir C:\i18n-work
 cd C:\i18n-work
 ```
 
-Stay in this folder: the next step installs the plugin for it.
-
 ## Step 3. Install the plugin
 
-In the working folder (`C:\i18n-work`):
+In any terminal:
 
 ```powershell
-claude plugin marketplace add PLATO-Test/certinia-i18n-explorer
-claude plugin install certinia-i18n-explorer@certinia-i18n-explorer --scope local
+claude plugin marketplace add https://github.com/PLATO-Test/certinia-i18n-explorer.git
+claude plugin install certinia-i18n-explorer@certinia-i18n-explorer
 ```
 
-Claude Code downloads the plugin itself (you need access to the private GitHub repository; if it asks for
-credentials, sign in to GitHub first). `--scope local` enables the plugin in this folder only, for you.
+Claude Code downloads the plugin from GitHub with Git. The plugin is installed for you (user scope): it works in
+every folder you start Claude Code in.
 
-**Check:** `claude plugin list`, run in the working folder, shows `certinia-i18n-explorer` with
+**Check:** `claude plugin list` shows `certinia-i18n-explorer@certinia-i18n-explorer` with `Scope: user` and
 `Status: √ enabled`.
 
 ## Step 4. Start Claude Code in the working folder
@@ -73,7 +71,7 @@ staff user's Manager in Salesforce). Then it:
 
 ```text
 CHECK        STATUS  DETAIL
-plugin       ok      0.18.0, data folder ...
+plugin       ok      0.18.1, data folder ...
 ...
 role staff   ok      <staff user>, en_US:en_CA, own User editable, login link ok, Manager: manager
 role manager ok      <manager user>, en_US:en_CA, own User editable, login link ok
@@ -119,19 +117,23 @@ To write your own use case, see [Writing a use case](../README.md#writing-a-use-
 
 ## Update and uninstall
 
-Close every Claude Code session of the working folder first (on Windows a running session keeps the
-plugin's files in use). Then, in the working folder:
+Close every Claude Code session first (on Windows a running session keeps the plugin's files in use). Then, in
+any terminal:
 
 ```powershell
 claude plugin marketplace update certinia-i18n-explorer
 claude plugin update certinia-i18n-explorer@certinia-i18n-explorer
 ```
 
+The second command says `updated from <old> to <new>`, or `already at the latest version`. The first session after
+an update prepares the new version (a few seconds, minutes when Chromium changes): wait until `/mcp` shows the
+server connected. `/i18n-setup doctor` shows the version in its `plugin` row.
+
 To uninstall, first run `/i18n-setup logout` in Claude Code (it removes the Salesforce logins from this laptop;
 revoking them at Salesforce is separate, see the [README](../README.md#security-logins)). Then:
 
 ```powershell
-claude plugin uninstall certinia-i18n-explorer@certinia-i18n-explorer --scope local
+claude plugin uninstall certinia-i18n-explorer@certinia-i18n-explorer
 claude plugin marketplace remove certinia-i18n-explorer
 ```
 
@@ -148,7 +150,7 @@ Start with `/i18n-setup doctor`: it checks everything and says what to do. Witho
 | "the sf CLI is not installed" | Run `/i18n-setup`. |
 | "no plugin data folder found" or "two plugin data folders found" | Start `claude` in the working folder once. In a terminal, add `--data-dir "<folder>"` (`~/.claude/plugins/data/certinia-i18n-explorer-certinia-i18n-explorer`, or `...-inline` for `--plugin-dir`). |
 | A role is `retry` | A network problem; run `/i18n-setup doctor` again. |
-| `/i18n-explore` or `/i18n-setup` is unknown | Start `claude` in the working folder: the plugin is enabled there only. |
+| `/i18n-explore` or `/i18n-setup` is unknown | `claude plugin list` must show the plugin as enabled; install it (step 3). If another plugin has the same command, type `/certinia-i18n-explorer:i18n-explore`. |
 | `/mcp` shows the plugin's server as failed | Select it and reconnect. Check that `uv --version` works and that `MCP_TIMEOUT` is set (`/i18n-setup` adds it). |
 | "spawned with zero tools" | The plugin was still installing. Wait until `/mcp` shows it connected, then run again. |
 | The run says the week cannot be cleaned | The message lists the timecards (Ids and statuses). Ask your Salesforce admin or the Test Lead; the cleanup handles Saved, Rejected, Submitted (with a manager role), Approved and Canceled. |

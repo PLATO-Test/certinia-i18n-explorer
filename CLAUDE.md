@@ -114,7 +114,9 @@ Claude Code plugin: an agent explores Certinia PSA in Salesforce (an English pas
 - A change to `findings.schema.json` bumps the schema version and is documented in `docs/findings-schema.md` and `CHANGELOG.md`.
 - Paths inside run outputs are relative to the run folder; use `pathlib` for all paths.
 - Do not show cost figures in reports.
-- The version is in `pyproject.toml` and `.claude-plugin/plugin.json`, and has a `CHANGELOG.md` entry.
+- The version is in `pyproject.toml`, `.claude-plugin/plugin.json` and `uv.lock` (`uv lock`), and has a `CHANGELOG.md`
+  entry. People install from `main` through the GitHub marketplace: a change reaches them only with a new version.
+  How a release is cut: `docs/releasing.md`.
 - Run output is never edited by hand. A real run may be committed later as `examples/sample-report/`
   (backlog: `docs/backlog/real-sample-report.md`); there is none now.
 - Start every run whose output is committed or used for measurement

@@ -109,6 +109,9 @@ def test_versions_agree():
     plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     assert plugin["version"] == project["version"] == version("certinia-i18n-explorer")
+    # the server starts with `uv run --locked`: a lock that still names the old version stops it (docs/releasing.md)
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))["package"]
+    assert [p["version"] for p in lock if p["name"] == "certinia-i18n-explorer"] == [plugin["version"]]
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     assert re.search(rf"^## \[{re.escape(plugin['version'])}\]", changelog, re.MULTILINE)
 

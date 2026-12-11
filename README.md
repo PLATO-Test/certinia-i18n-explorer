@@ -39,14 +39,14 @@ New to the plugin? [Getting started](docs/getting-started.md) takes you from not
 
 ## Install
 
-In the working folder:
-
 ```powershell
-claude plugin marketplace add PLATO-Test/certinia-i18n-explorer
-claude plugin install certinia-i18n-explorer@certinia-i18n-explorer --scope local
+claude plugin marketplace add https://github.com/PLATO-Test/certinia-i18n-explorer.git
+claude plugin install certinia-i18n-explorer@certinia-i18n-explorer
 ```
 
-`--scope local` enables the plugin in this folder only, for you. To try the plugin without installing it,
+The plugin is installed for you (user scope), in every folder. Claude Code downloads it with Git from this
+public repository (no GitHub account needed). Updates: see
+[Update and uninstall](docs/getting-started.md#update-and-uninstall). To try the plugin without installing it,
 start Claude Code with `claude --plugin-dir <a clone of this repository>`. Check with `/plugin` and `/mcp`
 (`plugin:certinia-i18n-explorer:explorer` is connected).
 
@@ -220,7 +220,7 @@ Do it for a laptop that is lost or handed on.
 | The run stops with an auth error | Run `/i18n-setup`: it logs in the roles that need it. |
 | "the sf CLI is not installed" | Run `/i18n-setup`: it installs it. |
 | "no plugin data folder found" / "two plugin data folders found" | Start Claude Code with the plugin once. In a terminal, pass `--data-dir "<folder>"` to the `setup` module with the plugin's data folder: `~/.claude/plugins/data/certinia-i18n-explorer-certinia-i18n-explorer` for a marketplace install, `...-inline` for `--plugin-dir`. |
-| `/i18n-explore` is not found | Start Claude Code in the working folder: with `--scope local` the plugin is enabled there only. `/plugin` lists it as enabled. If another plugin has the same command, use `/certinia-i18n-explorer:i18n-explore`. |
+| `/i18n-explore` is not found | `/plugin` (or `claude plugin list`) must list the plugin as enabled; install it as above. If another plugin has the same command, use `/certinia-i18n-explorer:i18n-explore`. |
 | "Agent … would be spawned with zero tools" | The plugin's server was not connected yet (the Python environment was still installing). Wait until `/mcp` shows `plugin:certinia-i18n-explorer:explorer` as connected and run again. If hooks are off (`disableAllHooks`), the hook cannot wait for it. |
 | `/mcp` shows the server as failed | Select it and reconnect. On a first start set `MCP_TIMEOUT` (`/i18n-setup` does). Check `uv --version` in the terminal Claude Code was started from. |
 | After an update, a new session starts without the server (Windows) | Another Claude Code session of this folder keeps the plugin's Python environment in use. Close it and restart Claude Code. |

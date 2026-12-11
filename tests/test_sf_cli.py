@@ -84,7 +84,7 @@ def test_incomplete_folders_ignored(tmp_path):
 def test_missing_cli_names_the_install_command(tmp_path):
     with pytest.raises(SfCliError) as info:
         sf_cli.command(tmp_path)
-    assert sf_cli.install_cmd(tmp_path) in str(info.value)
+    assert sf_cli.install_cmd() in str(info.value)
 
 
 def test_environment(tmp_path, monkeypatch):
@@ -97,9 +97,9 @@ def test_environment(tmp_path, monkeypatch):
     assert env["KEEP_ME"] == "1"
 
 
-def test_install_cmd_quotes_the_folder():
-    assert sf_cli.install_cmd(None) == sf_cli.INSTALL
-    assert sf_cli.install_cmd(Path("C:/a b/data")).endswith(' --data-dir "' + str(Path("C:/a b/data")) + '"')
+def test_the_not_installed_message_names_the_skill():
+    assert "/i18n-setup" in sf_cli.install_cmd() and "--project" not in sf_cli.install_cmd()
+    assert sf_cli.TERMINAL_INSTALL.startswith("uv run --project $plugin ")
 
 
 # --- install ---

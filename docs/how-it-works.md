@@ -24,7 +24,7 @@ cleanup, the language switch and the browser's one-time login link (`/services/o
 `sf org open` uses, after a check that the token belongs to the configured, active user). The
 token is fetched once per role per run, kept in memory only and never written anywhere: it is redacted from
 every output. An expired token is refreshed once; if that does not help, the pass stops and says to run
-`check --fix`. A read is retried on a network error; a write never is.
+`/i18n-setup`. A read is retried on a network error; a write never is.
 
 ## The run cycle
 

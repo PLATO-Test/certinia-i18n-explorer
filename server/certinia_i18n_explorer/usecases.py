@@ -15,7 +15,7 @@ and the agent always checks every kind of localization problem, so none of that 
 `start_run --usecase ID` reads it; the agent gets the body in the results of `start_run` and
 `next_pass`. Check every use case of the working folder:
 
-    uv run --project certinia-i18n-explorer python -m certinia_i18n_explorer.usecases check
+    uv run --project $plugin python -m certinia_i18n_explorer.usecases check
 """
 
 from __future__ import annotations

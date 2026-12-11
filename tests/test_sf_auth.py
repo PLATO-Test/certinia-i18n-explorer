@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from certinia_i18n_explorer import sf_auth
-from certinia_i18n_explorer.sf_auth import Role, check_role, main
+from certinia_i18n_explorer.sf_auth import Role, check_role
 
 URL = "https://example--test.sandbox.my.salesforce.com"
 FAKE_TOKEN = "00DFAKE!fake-access-token"
@@ -48,7 +48,7 @@ def test_ok():
 def test_missing_alias_prints_login_command():
     r = check_role(ROLE, URL, runner(error("NamedOrgNotFoundError", "No authorization information found", 2)))
     assert r.status == "not-logged-in"
-    assert r.fix == sf_auth.fix_cmd() and "sf.ps1" not in r.fix
+    assert r.fix == sf_auth.fix_cmd() and "/i18n-setup" in r.fix and "sf.ps1" not in r.fix
 
 
 @pytest.mark.parametrize("message", [
@@ -58,7 +58,7 @@ def test_missing_alias_prints_login_command():
 def test_expired_token_needs_relogin(message):
     r = check_role(ROLE, URL, runner(display_ok(), error("SfError", message)))
     assert r.status == "re-login"
-    assert "sf_auth check --fix" in r.fix
+    assert "/i18n-setup" in r.fix
 
 
 def test_expired_token_on_display():
@@ -115,35 +115,6 @@ roles:
 """
 
 
-def test_main_ok_never_prints_token(tmp_path, capsys):
-    cfg = write_config(tmp_path, CONFIG)
-    assert main(["check", "--config", str(cfg)], run=runner(display_ok(), query_ok())) == 0
-    out = capsys.readouterr().out
-    assert "ok" in out and FAKE_TOKEN not in out
-
-
-def test_main_failure_exit_1(tmp_path, capsys):
-    cfg = write_config(tmp_path, CONFIG)
-    run = runner(error("NamedOrgNotFoundError", "No authorization information found", 2))
-    assert main(["check", "--config", str(cfg)], run=run) == 1
-    assert "To fix:" in capsys.readouterr().out
-
-
-def test_config_rejects_same_username(tmp_path):
-    cfg = write_config(tmp_path, f"""
-instance_url: {URL}
-roles:
-  staff: {{alias: a, username: same@example.com}}
-  manager: {{alias: b, username: SAME@example.com}}
-""")
-    assert main(["check", "--config", str(cfg)], run=runner(display_ok())) == 2
-
-
-def test_config_requires_fields(tmp_path):
-    cfg = write_config(tmp_path, "roles: {staff: {alias: a}}")
-    assert main(["check", "--config", str(cfg)], run=runner(display_ok())) == 2
-
-
 def fake_proc(code, stdout="", stderr=""):
     return subprocess.CompletedProcess([], code, stdout=stdout, stderr=stderr)
 
@@ -163,20 +134,13 @@ def test_runner_timeout_is_network(monkeypatch):
     assert code == -1 and r.status == "retry"
 
 
-def test_defaults_come_from_the_working_folder(tmp_path, monkeypatch, capsys):
-    (tmp_path / "config").mkdir()
-    (tmp_path / "config" / "run.yaml").write_text(CONFIG, encoding="utf-8")
-    monkeypatch.setenv("I18N_EXPLORER_PROJECT_DIR", str(tmp_path))
-    assert main(["check"], run=runner(display_ok(), query_ok())) == 0
-
-
 def test_working_folder_falls_back_to_cwd(tmp_path, monkeypatch):
     monkeypatch.delenv("I18N_EXPLORER_PROJECT_DIR", raising=False)
     monkeypatch.chdir(tmp_path)
     assert sf_auth.default_config() == tmp_path / "config" / "run.yaml"
 
 
-# --- ensure_login, --fix ---
+# --- retries ---
 
 NETWORK = error("SfError", "getaddrinfo ENOTFOUND example.my.salesforce.com")
 
@@ -198,29 +162,6 @@ def no_sleep(_s):
     pass
 
 
-def test_ensure_login_logs_in_once_then_continues():
-    run = script(display=[error("NamedOrgNotFoundError", "none", 2), display_ok()], query=query_ok())
-    logins = []
-    result = sf_auth.ensure_login(ROLE, URL, run, login=lambda role, r, u: logins.append((role, r.status, u)))
-    assert result.ok and logins == [(ROLE, "not-logged-in", URL)]
-
-
-def test_ensure_login_still_wrong_after_login_stops():
-    run = script(display=display_ok("boss@example.com.test"), query=query_ok("boss@example.com.test"))
-    logins = []
-    result = sf_auth.ensure_login(ROLE, URL, run, login=lambda *a: logins.append(a))
-    assert result.status == "wrong-user" and len(logins) == 1
-
-
-@pytest.mark.parametrize("query,status", [(query_ok(active=False), "inactive"),
-                                          ((0, {"result": {"records": []}}), "error")])
-def test_ensure_login_inactive_or_error_never_logs_in(query, status):
-    logins = []
-    result = sf_auth.ensure_login(ROLE, URL, script(display=display_ok(), query=query),
-                                  login=lambda *a: logins.append(a))
-    assert result.status == status and logins == []
-
-
 def test_the_check_retries_network_then_succeeds():
     sleeps = []
     run = script(display=display_ok(), query=[NETWORK, NETWORK, query_ok()])
@@ -233,81 +174,6 @@ def test_the_check_gives_up_after_the_retries():
     result = sf_auth.check_with_retry(ROLE, URL, run, sleep=no_sleep)
     assert result.status == "retry"
     assert sum(c[1] == "query" for c in run.calls) == sf_auth.RETRY_ATTEMPTS
-
-
-def login_web_ok():
-    return 0, {"status": 0, "result": {"accessToken": FAKE_TOKEN, "refreshToken": "5AepFAKE-refresh",
-                                       "username": ROLE.username, "instanceUrl": URL}}
-
-
-def test_interactive_login_warns_waits_and_runs_login_web(capsys):
-    calls, asked = [], []
-
-    def login_run(args):
-        calls.append(args)
-        return login_web_ok()
-
-    login = sf_auth.interactive_login(login_run, browser="chrome", ask=asked.append)
-    r = sf_auth.Result(ROLE.name, ROLE.alias, "not-logged-in", "never logged in")
-    login(ROLE, r, URL)
-    assert calls == [["org", "login", "web", "--instance-url", URL, "--alias", "ts-staff",
-                      "--browser", "chrome", "--json"]]
-    out = capsys.readouterr().out
-    assert asked and "log out of Salesforce" in out and ROLE.username in out
-    assert FAKE_TOKEN not in out and "5AepFAKE" not in out
-
-
-def test_interactive_login_failure_shows_first_line_only(capsys):
-    login = sf_auth.interactive_login(lambda a: error("AuthCodeExchangeError", "denied\nsecret stack"),
-                                      ask=lambda p: "")
-    login(ROLE, sf_auth.Result(ROLE.name, ROLE.alias, "re-login", ""), URL)
-    out = capsys.readouterr().out
-    assert "login web failed: AuthCodeExchangeError: denied" in out and "secret stack" not in out
-
-
-def test_main_fix_logs_in_and_exits_0(tmp_path, capsys):
-    cfg = write_config(tmp_path, CONFIG)
-    run = script(display=[error("NamedOrgNotFoundError", "none", 2), display_ok()], query=query_ok())
-    logins = []
-    assert main(["check", "--fix", "--config", str(cfg)], run=run, login=lambda *a: logins.append(a)) == 0
-    assert len(logins) == 1 and "To fix:" not in capsys.readouterr().out
-
-
-def test_main_fix_skips_roles_that_are_ok(tmp_path):
-    cfg = write_config(tmp_path, CONFIG)
-    logins = []
-    assert main(["check", "--fix", "--config", str(cfg)], run=runner(display_ok(), query_ok()),
-                login=lambda *a: logins.append(a)) == 0
-    assert logins == []
-
-
-def test_main_fix_without_terminal_does_not_wait(tmp_path, capsys, monkeypatch):
-    cfg = write_config(tmp_path, CONFIG)
-    monkeypatch.setattr(sf_auth, "has_terminal", lambda: False)
-    monkeypatch.setattr("builtins.input", lambda *a: pytest.fail("must not wait for input"))
-    run = runner(error("NamedOrgNotFoundError", "No authorization information found", 2))
-    assert main(["check", "--fix", "--config", str(cfg)], run=run) == 1
-    out = capsys.readouterr().out
-    assert "not a terminal" in out and "sf_auth check --fix" in out
-
-
-def test_null_device_is_not_a_terminal(monkeypatch):
-    # On Windows isatty() is true for NUL; has_terminal must still say no.
-    import os
-
-    with open(os.devnull, encoding="utf-8") as null:
-        monkeypatch.setattr(sf_auth.sys, "stdin", null)
-        assert sf_auth.has_terminal() is False
-
-
-def test_interactive_login_eof_skips_login_web(capsys):
-    def eof(_prompt):
-        raise EOFError
-
-    calls = []
-    login = sf_auth.interactive_login(lambda a: calls.append(a) or login_web_ok(), ask=eof)
-    login(ROLE, sf_auth.Result(ROLE.name, ROLE.alias, "not-logged-in", ""), URL)
-    assert calls == [] and "login skipped" in capsys.readouterr().out
 
 
 # --- the plugin's own CLI (sf_cli), aliases, fix texts ---
@@ -345,22 +211,6 @@ def test_an_sf_command_from_the_config_runs_as_written(monkeypatch):
     assert seen["argv"] == ["pwsh", "-File", "x.ps1", "org", "display"] and seen["env"] is None
 
 
-def test_missing_cli_makes_check_exit_2_with_the_install_command(tmp_path, capsys):
-    cfg = write_config(tmp_path, CONFIG)
-    assert main(["check", "--config", str(cfg), "--data-dir", str(tmp_path / "data")]) == 2
-    assert sf_auth.sf_cli.install_cmd(tmp_path / "data") in capsys.readouterr().err
-
-
-def test_check_uses_data_dir_and_names_it_in_the_fix(tmp_path, monkeypatch, capsys):
-    monkeypatch.delenv("CLAUDE_PLUGIN_DATA", raising=False)
-    fake_cli(tmp_path)
-    seen = capture_run(monkeypatch)
-    cfg = write_config(tmp_path, CONFIG)
-    assert main(["check", "--config", str(cfg), "--data-dir", str(tmp_path)]) == 1  # `{"status": 0}` is no org
-    assert str(tmp_path / "sf-home") == seen["env"]["HOME"]
-    assert f'--data-dir "{tmp_path}"' in sf_auth.fix_cmd()
-
-
 def test_alias_is_derived_or_kept(tmp_path):
     cfg = write_config(tmp_path, """
 instance_url: https://platotech--test.sandbox.my.salesforce.com
@@ -380,33 +230,12 @@ def test_alias_cannot_be_derived_from_a_foreign_url(tmp_path):
     assert sf_auth.load_config(ok)[2][0].alias == "a"
 
 
-def test_fix_cmd_names_the_data_folder_when_known(monkeypatch):
-    monkeypatch.delenv("CLAUDE_PLUGIN_DATA", raising=False)
-    assert sf_auth.fix_cmd() == sf_auth.FIX
-    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", "C:/a b")
-    assert sf_auth.fix_cmd() == sf_auth.FIX + ' --data-dir "C:/a b"'
-
-
 @pytest.mark.parametrize("status", ["not-logged-in", "re-login", "wrong-user"])
 def test_auth_error_text_names_the_fix_and_no_pwsh(status, monkeypatch):
     monkeypatch.setenv("CLAUDE_PLUGIN_DATA", "C:/data")
     fix = sf_auth.fix_cmd()
     text = str(sf_auth.AuthError(sf_auth.Result("staff", "a", status, "d", fix)))
     assert fix in text and "sf.ps1" not in text and "by hand" not in text
-
-
-def test_login_tokens_never_reach_the_output(tmp_path, capsys, monkeypatch):
-    cfg = write_config(tmp_path, CONFIG)
-    login = sf_auth.interactive_login(lambda args: login_web_ok(), ask=lambda p: "")
-    calls = []
-
-    def run(args):
-        calls.append(args)
-        return error("NamedOrgNotFoundError", "none", 2) if len(calls) == 1 else (display_ok() if args[1] == "display" else query_ok())
-
-    assert main(["check", "--fix", "--config", str(cfg)], run=run, login=login) == 0
-    seen = capsys.readouterr()
-    assert FAKE_TOKEN not in seen.out + seen.err and "5AepFAKE" not in seen.out + seen.err
 
 
 ACCESS = "00D5e000000AbCdE!AQ0AQFakeAccessToken.abc_123"
@@ -421,10 +250,7 @@ REFRESH = "5Aep861FakeRefreshToken.xyz_789"
 def test_cli_errors_never_carry_a_token(tmp_path, capsys, display, query):
     r = check_role(ROLE, URL, runner(display, query))
     assert ACCESS not in r.detail and REFRESH not in r.detail and "[redacted]" in r.detail
-    cfg = write_config(tmp_path, CONFIG)
-    main(["check", "--config", str(cfg)], run=runner(display, query))
-    out = capsys.readouterr()
-    assert all(t not in out.out + out.err for t in (ACCESS, REFRESH, "Fake"))
+    assert sf_auth.mask_tokens(f"{ACCESS} {REFRESH}") == "[redacted] [redacted]"
 
 
 # --- the language note --------------------------------------------------------------------------
@@ -447,7 +273,7 @@ def test_a_language_left_by_a_run_fails_the_check_with_the_fix(tmp_path, monkeyp
     r = check_role(ROLE, URL, runner(display_ok(), query_ok(language="fr", locale="fr_CA")))
     assert r.status == "language" and not r.ok
     assert "fr:fr_CA" in r.detail and "usual en_US:en_CA" in r.detail and "2026-12-10 19:30" in r.detail
-    assert "check --fix" in r.fix and path.exists()
+    assert "/i18n-setup" in r.fix and "puts the usual language back" in r.fix and path.exists()
 
 
 def test_a_language_put_back_by_hand_clears_the_note(tmp_path, monkeypatch):
@@ -463,40 +289,70 @@ def test_an_unreadable_note_asks_for_the_settings_page(tmp_path, monkeypatch):
     assert "Settings > Language" in r.fix and str(path) in r.fix
 
 
-def test_fix_puts_the_usual_language_back(tmp_path, monkeypatch, capsys):
-    path = note(tmp_path, monkeypatch)
-    org = {"pair": ("fr", "fr_CA")}
-    calls = []
-
-    def run(args):
-        calls.append(args)
-        if args[:2] == ["org", "display"]:
-            return display_ok("staff@example.com.test")
-        if args[:3] == ["data", "update", "record"]:
-            org["pair"] = ("en_US", "en_CA")
-            return 0, {"status": 0, "result": {"id": "005000000000001AAA"}}
-        return query_ok("staff@example.com.test", language=org["pair"][0], locale=org["pair"][1])
-
-    cfg = write_config(tmp_path, CONFIG)
-    assert main(["check", "--fix", "--config", str(cfg)], run=run) == 0
-    update = next(a for a in calls if a[:3] == ["data", "update", "record"])
-    assert update[update.index("--record-id") + 1] == "005000000000001AAA"
-    assert update[update.index("--values") + 1] == "LanguageLocaleKey='en_US' LocaleSidKey='en_CA'"
-    assert update[update.index("--target-org") + 1] == "ts-staff"
-    assert not path.exists()
-    assert "set back to en_US:en_CA" in capsys.readouterr().out
-
-
-def test_fix_without_a_known_pair_writes_nothing(tmp_path, monkeypatch):
-    note(tmp_path, monkeypatch, original="")
-    run = runner(display_ok(), query_ok(language="fr", locale="fr_CA"))
-    cfg = write_config(tmp_path, CONFIG)
-    assert main(["check", "--fix", "--config", str(cfg)], run=run) == 1
-    assert not any(a[:2] == ["data", "update"] for a in run.calls)
-
-
 def test_the_note_keeps_the_first_pair(tmp_path, monkeypatch):
     monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path))
     sf_auth.write_pending(ROLE.username, "en_US:en_CA", "en_US:en_US")
     sf_auth.write_pending(ROLE.username, "en_US:en_US", "fr:fr_CA")
     assert sf_auth.read_pending(ROLE.username)["original"] == "en_US:en_CA"
+
+
+# --- config shapes, masking, doctor's read-only check -------------------------------------------------
+def test_config_rejects_same_username(tmp_path):
+    cfg = write_config(tmp_path, f"""
+instance_url: {URL}
+roles:
+  staff: {{alias: a, username: same@example.com}}
+  manager: {{alias: b, username: SAME@example.com}}
+""")
+    with pytest.raises(sf_auth.ConfigError, match="different usernames"):
+        sf_auth.load_config(cfg)
+
+
+@pytest.mark.parametrize("text", [
+    "roles: {staff: {alias: a}}",                       # no instance_url
+    "just text",                                         # a scalar document
+    "- a\n- b",                                          # a list document
+    f"instance_url: {URL}\nroles: [staff, manager]",     # roles is a list
+    f"instance_url: {URL}\nroles: {{staff: bob}}",       # a role that is not a mapping
+    f"instance_url: {URL}\nroles: {{staff: {{username: [a]}}}}",
+    f"instance_url: [{URL}]\nroles: {{staff: {{username: a@x.com}}}}",
+    f"instance_url: {URL}\nsf_command: sf\nroles: {{staff: {{alias: a, username: a@x.com}}}}",
+])
+def test_config_with_the_wrong_shape_is_a_config_error(tmp_path, text):
+    with pytest.raises(sf_auth.ConfigError):
+        sf_auth.load_config(write_config(tmp_path, text))
+
+
+@pytest.mark.parametrize("text", [
+    "open https://x.my.salesforce.com/secur/frontdoor.jsp?otp=abc123&startURL=%2F now",
+    "bad url https://x.my.salesforce.com/home?sid=00DFAKE123 here",
+    "otp=SECRET and sid=SECRET2",
+])
+def test_login_links_are_masked_in_cli_errors(text):
+    masked = sf_auth.mask_tokens(text)
+    assert "SECRET" not in masked and "abc123" not in masked and "00DFAKE123" not in masked and "[redacted]" in masked
+
+
+def test_check_role_leaves_a_language_note_that_is_back_when_asked_to(tmp_path, monkeypatch):
+    path = note(tmp_path, monkeypatch)
+    assert check_role(ROLE, URL, runner(display_ok(), query_ok()), clear_note=False).ok
+    assert path.exists()
+    assert check_role(ROLE, URL, runner(display_ok(), query_ok())).ok and not path.exists()
+
+
+def test_check_role_reads_the_id_and_the_manager_in_the_one_user_query():
+    run = runner(display_ok(), query_ok())
+    r = check_role(ROLE, URL, run)
+    soql = run.calls[1][run.calls[1].index("--query") + 1]
+    assert "ManagerId" in soql and "Manager.Username" in soql and r.user["Id"] == "005000000000001AAA"
+
+
+def test_the_login_runner_gets_extra_environment(monkeypatch):
+    seen = capture_run(monkeypatch)
+    sf_auth.make_runner(["sf"], extra_env={"SF_WEB_OAUTH_SERVER_TIMEOUT": "300000"})(["org", "display"])
+    assert seen["env"]["SF_WEB_OAUTH_SERVER_TIMEOUT"] == "300000" and "PATH" in seen["env"]
+
+
+def test_the_fix_texts_name_the_skill_and_no_old_command():
+    for text in (sf_auth.FIX, sf_auth.FIX_WRONG_USER, sf_auth.FIX_LANGUAGE, sf_auth.fix_cmd()):
+        assert "/i18n-setup" in text and "sf_auth" not in text and "--project" not in text

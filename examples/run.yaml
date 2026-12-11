@@ -1,7 +1,8 @@
-# Example run config. Copy it to <working folder>/config/run.yaml, or pass it with --config PATH.
+# Example run config. `/i18n-setup` writes <working folder>/config/run.yaml for you (without the aliases);
+# copy this file there only to write it by hand.
 # One entry per role: the username it must be and, optionally, the sf CLI alias the role is logged in as
 # (default: <org>-<role>, <org> the My Domain name of instance_url, e.g. platotech--test-staff).
-# Install the plugin's sf CLI once (`sf_cli install`), then log each role in: `sf_auth check --fix`.
+# `/i18n-setup` also installs the plugin's sf CLI and logs each role in.
 instance_url: https://<org>.sandbox.my.salesforce.com
 # sf_command: [sf]    # an override: run as written, with its own login. Default: the plugin's own sf CLI
 roles:

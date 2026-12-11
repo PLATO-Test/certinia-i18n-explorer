@@ -27,7 +27,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from .sf_auth import AuthError, Role, fix_cmd, soql_quote
+from .sf_auth import FIX_LANGUAGE, AuthError, Role, soql_quote
 from .sf_lang import LangError, Language, LanguageSwitcher, Pair, lang_errors, own_user_id, parse_pair
 from .sf_rest import NetworkError, RestError, SfRest
 
@@ -346,7 +346,7 @@ class Passes:
         except Exception as exc:
             self.restored = False
             self.restore_error = (f"could not restore {self.role.name} to {self.switcher.original}: {exc}; "
-                                  f"put it back with: {fix_cmd()}")
+                                  f"put it back with: {FIX_LANGUAGE}")
             return self.restore_error
         self.restored = True
         return f"language restored to {self.switcher.original}"

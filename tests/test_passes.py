@@ -99,7 +99,7 @@ def test_a_submitted_timecard_with_no_manager_role_in_the_config_stops_before_an
 
 def test_the_managers_login_failure_is_a_pass_error_with_the_fix():
     org = PsaOrg([timecard(A2, "Submitted")], manager_logged_in=False)
-    with pytest.raises(PassError, match=r"(?s)manager.*not-logged-in.*check --fix"):
+    with pytest.raises(PassError, match=r"(?s)manager.*not-logged-in.*/i18n-setup"):
         passes(org).begin()
     assert org.writes == []
 
@@ -295,7 +295,7 @@ def test_a_failed_restore_is_reported_and_retried():
     p = passes(org)
     p.begin()
     org.fail_update = lambda values: True
-    assert "could not restore" in p.restore() and p.restored is False and "sf_auth check --fix" in p.restore_error
+    assert "could not restore" in p.restore() and p.restored is False and "/i18n-setup" in p.restore_error
     org.fail_update = None
     assert p.restore().startswith("language restored") and p.restored is True
 
@@ -526,7 +526,7 @@ def test_a_refresh_that_does_not_help_stops_the_pass_with_the_fix_and_the_restor
     p.begin()
     org.expire("ts-staff")
     writes = len(org.writes)
-    with pytest.raises(PassError, match="check --fix"):
+    with pytest.raises(PassError, match="/i18n-setup"):
         p.next_pass()
     assert len(org.writes) == writes and len(p.records) == 1  # nothing written after it
     assert "could not restore" in p.restore() and p.restored is False  # it tried, with the dead token
@@ -595,7 +595,7 @@ def test_a_failed_restore_reaches_the_agent_and_blocks_the_next_run(tmp_path, mo
     run(session.start("x"))
     org.fail_update = lambda values: True
     result = result_text(run(session.call("finish", {"summary": "s"})))
-    assert "could not restore" in result and "sf_auth check --fix" in result
+    assert "could not restore" in result and "/i18n-setup" in result
     explorer = Explorer()
     explorer.session = session
     run(explorer.close())
@@ -923,5 +923,5 @@ def test_a_missing_sf_cli_is_run_not_started_with_the_install_command(tmp_path, 
     monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "data"))
     explorer = Explorer()
     result = run(explorer.start_run("--role staff"))
-    assert result.is_error and "sf_cli install" in result.content[0].text
+    assert result.is_error and "/i18n-setup" in result.content[0].text
     assert str(tmp_path / "data") in result.content[0].text and explorer.session is None

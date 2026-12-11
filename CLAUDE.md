@@ -23,6 +23,8 @@ Claude Code plugin: an agent explores Certinia PSA in Salesforce (an English pas
 - `agents/explorer-quick.md`, `explorer-opus-low.md`, `explorer-opus-medium.md`: the other presets, the same agent
   on another model or effort level. A test fails unless their body and frontmatter equal `explorer.md` except
   `name`, `description`, `model` and `effort`; edit all four files together.
+- `skills/i18n-setup/SKILL.md`: `/i18n-setup` (see `setup.py` below); `tests/test_plugin_config.py` checks the module
+  and subcommands it names.
 - `skills/i18n-explore/SKILL.md`: the `/i18n-explore` entry point (`context: fork`, `agent: certinia-i18n-explorer:explorer`).
   `skills/i18n-explore-quick/SKILL.md` forks into `explorer-quick` and passes `--preset quick` to `start_run`.
   Presets (agent, model, effort) are in `options.py`.
@@ -54,17 +56,28 @@ Claude Code plugin: an agent explores Certinia PSA in Salesforce (an English pas
   `CLAUDE_PLUGIN_DATA`, else the one folder under `~/.claude/plugins/data`), `command`, `environment`, and
   `python -m certinia_i18n_explorer.sf_cli install` (locked, sha256 checked, unpacked through `\\?\` paths with links
   skipped, `--version` checked before the folder is published). No pass-through to sf: its output holds tokens.
-  `sf_auth.py`: auth preflight of the sf CLI roles. It reads `config/run.yaml` from the
-  working folder (`I18N_EXPLORER_PROJECT_DIR`, else the current directory); the alias per role is optional
-  (`<org>-<role>`); a `sf_command` there overrides the plugin's CLI. From the working folder:
-  `uv run --project certinia-i18n-explorer python -m certinia_i18n_explorer.sf_auth check [--fix] [--data-dir DIR]`.
-  A run opens Salesforce through `SfRest.frontdoor` (`server.salesforce` builds the run's one `Connector` and the
-  opener); it never logs in by itself (the server's stdin is MCP), so a login problem raises `AuthError`
-  pointing to `check --fix`, which needs a real console.
+  `sf_auth.py`: the library for the sf CLI roles (no command line of its own): `load_config` (reads
+  `config/run.yaml` from the working folder, `I18N_EXPLORER_PROJECT_DIR`, else the current directory; checks its
+  shapes; the alias per role is optional, `<org>-<role>`; a `sf_command` there overrides the plugin's CLI),
+  `make_runner`, `check_role`, `restore_language`, the language note, `mask_tokens` (also login links), and the
+  fix texts (`FIX*`: "run /i18n-setup"). A run opens Salesforce through `SfRest.frontdoor` (`server.salesforce`
+  builds the run's one `Connector` and the opener); it never logs in by itself (the server's stdin is MCP), so a
+  login problem raises `AuthError` pointing to `/i18n-setup`.
+  `setup.py` (standard library and PyYAML): `python -m certinia_i18n_explorer.setup [--project-dir] [--data-dir]
+  doctor | config | install | settings | login | language | clear-auth-cache | logout`, the commands behind
+  `skills/i18n-setup/SKILL.md` (`/i18n-setup`, runs in the session, `allowed-tools` for the venv's python and this
+  module only; the skill stays thin, every decision is in `setup.py`). `doctor` is read only (rows `plugin` ... `mcp
+  cache`, one `role <name>` row per role); it never prints a token, a login link or sf output; its role rows use
+  `check_role(clear_note=False)`. `login` reuses an existing login (`org display` by username, then `alias set`),
+  else `org login web` with `SF_WEB_OAUTH_SERVER_TIMEOUT` and a 330 s timeout, its payload dropped. `logout` only
+  removes the local logins (it does not revoke). Terminal fallback: `uv run --project $plugin python -m
+  certinia_i18n_explorer.setup ...` (`$plugin` as `docs/getting-started.md` defines it). `tests/sfdoubles.py`
+  `FakeSf` is the sf CLI of its tests. A test fails on the old clone-path option (`--project` followed by the plugin's folder name) in the package, the texts,
+  the docs and the skills (that was the path of a clone beside the working folder).
   `sf_lang.py` (`LanguageSwitcher`, REST): switches a role's own User language/locale for the passes and restores it;
   before the first switch it writes the language note (`<data>/language-pending/<username>.json`, helpers in
-  `sf_auth`), removed after the restore's read-back; while a note stays, `start` refuses and `sf_auth check` reports
-  `language` (`--fix` writes the usual pair back);
+  `sf_auth`), removed after the restore's read-back; while a note stays, `start` refuses and `doctor` reports
+  `language` (`setup language` writes the usual pair back);
   `languages.yaml` (default locale, `expect` per language) ships with the package.
   `usecases.py`: `usecases/<ID>.md` of the working folder (front matter `role` only, `# <ID> <title>`, free-text
   body), read and validated for `start_run --usecase ID` (it sets the role; a run always starts on home; the agent

@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import quote, urlsplit
 
-from .sf_auth import AuthError, Result, Role, Runner, _failure, fix_cmd
+from .sf_auth import FIX_WRONG_USER, AuthError, Result, Role, Runner, _failure, fix_cmd
 
 API_VERSION = "v68.0"
 DATA = f"/services/data/{API_VERSION}"
@@ -256,7 +256,7 @@ class SfRest:
         if str(username).lower() != self.role.username.lower():
             raise AuthError(Result(self.role.name, self.role.alias, "wrong-user",
                                    f"alias is {username}, expected {self.role.username}",
-                                   fix_cmd() + "  (log out of Salesforce in the browser first, or add --browser edge)"))
+                                   FIX_WRONG_USER))
         if info.get("active") is not True:
             raise AuthError(Result(self.role.name, self.role.alias, "inactive",
                                    f"{self.role.username} is deactivated", "ask the admin to activate the user"))

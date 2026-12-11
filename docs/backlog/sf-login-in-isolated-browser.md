@@ -2,7 +2,7 @@
 worth: yes
 added: 2026-12-07
 ---
-# `sf_auth check --fix` logs in through the system browser, which can pick the wrong user
+# `setup login` (`/i18n-setup`) logs in through the system browser, which can pick the wrong user
 
 `sf org login web` opens the system browser with its cookies. If that browser already has a session on the
 sandbox's My Domain (for example the staff user), the OAuth flow silently authorizes that user and the alias of

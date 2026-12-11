@@ -76,6 +76,35 @@ def test_skills_fork_into_their_preset_agents():
         assert body(SKILLS[name]) == f"Arguments for start_run: --preset {name} $ARGUMENTS\n"
 
 
+def test_the_setup_skill_runs_only_the_setup_module():
+    path = ROOT / "skills" / "i18n-setup" / "SKILL.md"
+    skill, text = frontmatter(path), body(path)
+    assert skill["name"] == "i18n-setup" and skill["disable-model-invocation"] == "true"
+    assert "context" not in skill  # it runs in the session: the person answers its questions
+    module = "certinia_i18n_explorer.setup"
+    assert importlib.util.find_spec(module) is not None
+    assert skill["allowed-tools"] == 'Bash("${CLAUDE_PLUGIN_DATA}/venv/Scripts/python.exe" -P -m ' + module + " *)"
+    assert f"-P -m {module} --project-dir \"${{CLAUDE_PROJECT_DIR}}\" --data-dir \"${{CLAUDE_PLUGIN_DATA}}\"" in text
+    from certinia_i18n_explorer.setup import build_parser
+
+    commands = set(build_parser()._subparsers._group_actions[0].choices)
+    named = set(re.findall(r"`SETUP ([a-z][a-z-]+)", text)) | set(re.findall(r"`(config|install|settings|login|language|clear-auth-cache)\b", text))
+    assert named and named <= commands and {"doctor", "config", "install", "login", "logout"} <= named
+    for flag in re.findall(r"(?<![\w-])--[a-z][a-z-]*", text):
+        assert flag in {"--project-dir", "--data-dir", "--instance-url", "--staff", "--manager", "--replace", "--role", "--usecase", "--lang"}, flag
+    assert not re.search(r"\bsf (org|data|alias|login|logout)\b", text) and "$CLAUDE_PLUGIN_DATA" not in text.replace("${CLAUDE_PLUGIN_DATA}", "")
+    assert len(text.splitlines()) < 40  # thin: every decision is in Python
+
+
+def test_no_fix_text_or_doc_names_the_old_clone_path():
+    """`--project certinia-i18n-explorer` was the path of a clone beside the working folder; there is none now."""
+    old = "--project " + "certinia-i18n-explorer"
+    files = [*SERVER.rglob("*.py"), *SERVER.rglob("*.yaml"), *ROOT.glob("*.md"), *(ROOT / "docs").rglob("*.md"),
+             *(ROOT / "skills").rglob("*.md"), *(ROOT / "agents").glob("*.md"), *(ROOT / "examples").glob("*")]
+    assert len(files) > 20
+    assert [str(f) for f in files if old in f.read_text(encoding="utf-8") and f.name != "CHANGELOG.md"] == []
+
+
 def test_versions_agree():
     plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]

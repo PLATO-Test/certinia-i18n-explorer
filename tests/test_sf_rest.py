@@ -145,7 +145,7 @@ def test_the_token_is_fetched_once_for_many_requests():
 
 def test_a_second_401_is_an_auth_error_naming_the_fix():
     c, t = client(EXPIRED, EXPIRED)
-    with pytest.raises(AuthError, match="check --fix") as info:
+    with pytest.raises(AuthError, match="/i18n-setup") as info:
         c.query("SELECT Id FROM User")
     assert info.value.result.status == "re-login" and len(t.requests) == 2
 
@@ -161,7 +161,7 @@ def test_a_refresh_that_fails_is_the_cli_auth_error():
 
     transport = Script(EXPIRED)
     c = SfRest(ROLE, INSTANCE, cli_token(run, INSTANCE), transport, sleep=lambda s: None)
-    with pytest.raises(AuthError, match="check --fix") as info:
+    with pytest.raises(AuthError, match="/i18n-setup") as info:
         c.query("SELECT Id FROM User")
     assert info.value.result.status == "re-login" and len(transport.requests) == 1
 
@@ -259,7 +259,7 @@ def test_cli_token_reads_the_token_of_the_alias():
 
 def test_cli_token_not_logged_in():
     run = lambda args: (1, {"name": "NamedOrgNotFoundError", "message": "No authorization information found"})  # noqa: E731
-    with pytest.raises(AuthError, match="check --fix") as info:
+    with pytest.raises(AuthError, match="/i18n-setup") as info:
         cli_token(run, INSTANCE)(ROLE)
     assert info.value.result.status == "not-logged-in"
 
@@ -553,7 +553,7 @@ def test_frontdoor_refuses_the_wrong_or_inactive_user_before_singleaccess(info, 
         c.frontdoor("/x")
     assert exc.value.result.status == status
     if status == "wrong-user":
-        assert "check --fix" in str(exc.value)
+        assert "/i18n-setup" in str(exc.value)
     assert len(t.requests) == 1
 
 
@@ -621,7 +621,7 @@ def test_frontdoor_not_logged_in_names_the_fix():
     c = SfRest(ROLE, INSTANCE, source, Script(), sleep=lambda s: None)
     with pytest.raises(AuthError) as exc:
         c.frontdoor("/x")
-    assert "check --fix" in str(exc.value)
+    assert "/i18n-setup" in str(exc.value)
 
 
 def test_a_network_error_on_the_frontdoor_calls_is_retried_like_any_get():

@@ -4,6 +4,34 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.18.0] - 2026-12-11
+
+### Added
+
+- **`/i18n-setup`**: a skill that sets the plugin up in a working folder and checks it, in Claude Code (terminal or
+  desktop app), with no commands to type. Behind it, `python -m certinia_i18n_explorer.setup`:
+  `doctor` (a read-only table: plugin and data folder, working folder not under OneDrive, uv, Python environment,
+  Chromium, `config/run.yaml`, the sf CLI, per role: logged in, token alive, right user, active, language, own User
+  editable, login link, the staff user's Manager is the manager user; use cases, settings, Claude Code's
+  "needs login" cache; each row with its fix), `config` (writes `config/run.yaml` from the URL and the two users,
+  turns a Lightning URL into the My Domain URL, and copies `examples/usecase.md` to `usecases/UC-01.md` into an empty
+  `usecases/`), `install`, `settings` (the tool permission and `MCP_TIMEOUT` in `.claude/settings.local.json`),
+  `login --role` (reuses a login the machine already has under another alias, else `org login web` with a 5-minute
+  window; reports a wrong user after the login), `language --role`, `clear-auth-cache` and `logout`.
+- `examples/usecase.md`: the UC-01 example of the getting-started guide.
+- A test fails on `--project certinia-i18n-explorer` (the old clone path) in the package, the texts and the docs.
+
+### Changed
+
+- **`sf_auth check [--fix]` is gone: use `/i18n-setup doctor` and `/i18n-setup`.** `sf_auth.py` keeps the library
+  (`load_config`, `check_role`, `restore_language`, the language note). `load_config` checks the shapes of the file
+  (a scalar or a list document, `roles` of the wrong type) and raises `ConfigError`.
+- Every fix text says "run /i18n-setup" (run errors, the sf CLI's not-installed message, the report's language
+  note); `mask_tokens` also masks login links (`frontdoor.jsp`, `otp=`, `sid=`).
+- `logout` removes the logins from this laptop only; it does not revoke them at Salesforce (`sf org logout` does
+  not). The README says how to revoke them there.
+- Getting started: create an empty working folder, install the plugin, start Claude Code, type `/i18n-setup`.
+
 ## [0.17.1] - 2026-12-11
 
 ### Changed

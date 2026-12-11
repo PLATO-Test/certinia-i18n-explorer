@@ -425,3 +425,133 @@ def call_ok(session, tool, args):
     text = result_text(result)
     assert not result.get("is_error") and not text.startswith(("refused", "invalid")), (tool, text)
     return text
+
+
+# -- the sf CLI of the setup commands ---------------------------------------------------------------------
+STAFF_USER, MANAGER_USER = ROLE.username, MANAGER.username
+LOGIN_ACCESS, LOGIN_REFRESH = "00D5e000000AbCdE!AQ0AQLoginAccess.abc_123", "fake-login-refresh-token"
+
+
+def sf_error(name, message="", code=1):
+    return code, {"name": name, "message": message, "status": code}
+
+
+class FakeSf:
+    """The sf CLI runner of `setup` (`sf_auth.Runner`): aliases, the logins on this laptop and the users.
+
+    `login_as` is who the browser logs in as (the wrong user when a session of another one is open; always set). A login
+    payload holds tokens and a frontdoor URL, as the real one does, so a test can prove none reaches the output."""
+
+    def __init__(self, users=None, logged_in=(), aliases=None, login_as=None):
+        self.users = users if users is not None else {
+            STAFF_USER: self.user(STAFF_USER, "005000000000001AAA", manager=MANAGER_USER),
+            MANAGER_USER: self.user(MANAGER_USER, "005000000000002AAA")}
+        self.logged_in = set(logged_in)  # usernames with a login on this laptop, under any alias
+        self.aliases = dict(aliases or {})  # alias -> username
+        self.login_as = login_as  # a username
+        self.login_error = None  # an (exit code, payload) that `login web` answers
+        self.display_error = None  # an (exit code, payload) every `org display` answers
+        self.query_error = None  # an (exit code, payload) every `data query` answers
+        self.calls, self.factory_calls = [], []
+
+    @staticmethod
+    def user(username, user_id, manager=None, language="en_US", locale="en_CA", active=True, editable=True):
+        return {"Id": user_id, "Username": username, "IsActive": active, "LanguageLocaleKey": language,
+                "LocaleSidKey": locale, "Manager": manager, "editable": editable}
+
+    def factory(self, sf_command, timeout=None, data_dir=None, extra_env=None):
+        """Stands for sf_auth.make_runner: records how the runner was asked for."""
+        self.factory_calls.append({"sf_command": sf_command, "timeout": timeout, "extra_env": extra_env})
+        return self.run
+
+    def _username(self, target):
+        if target in self.aliases:
+            return self.aliases[target]
+        return target if target in self.logged_in else None
+
+    def run(self, args):
+        self.calls.append(list(args))
+        flag = lambda name: args[args.index(name) + 1] if name in args else None  # noqa: E731
+        head = args[:2]
+        if head == ["org", "display"]:
+            if self.display_error:
+                return self.display_error
+            username = self._username(flag("--target-org"))
+            if username is None:
+                return sf_error("NamedOrgNotFoundError", "No authorization information found", 2)
+            return 0, {"status": 0, "result": {"username": username, "accessToken": "[REDACTED] hidden"}}
+        if head == ["data", "query"]:
+            return self._query(flag("--target-org"), flag("--query"))
+        if args[:3] == ["data", "update", "record"]:
+            user = self.users[self._username(flag("--target-org"))]
+            values = dict(p.split("=", 1) for p in flag("--values").split())
+            user["LanguageLocaleKey"], user["LocaleSidKey"] = (values[k].strip("'") for k in ("LanguageLocaleKey", "LocaleSidKey"))
+            return 0, {"status": 0, "result": {"id": user["Id"]}}
+        if head == ["alias", "set"]:
+            alias, _, username = args[2].partition("=")
+            self.aliases[alias] = username
+            return 0, {"status": 0, "result": [{"alias": alias, "value": username}]}
+        if args[:3] == ["org", "login", "web"]:
+            if self.login_error:
+                return self.login_error
+            username = self.login_as
+            assert username is not None, "set login_as: who the browser logs in as"
+            self.aliases[flag("--alias")] = username
+            self.logged_in.add(username)
+            return 0, {"status": 0, "result": {"accessToken": LOGIN_ACCESS, "refreshToken": LOGIN_REFRESH,
+                                               "username": username, "instanceUrl": INSTANCE,
+                                               "loginUrl": FRONTDOOR_URL}}
+        if head == ["org", "logout"]:
+            username = self.aliases.pop(flag("--target-org"), None)
+            if username is None:
+                return sf_error("NamedOrgNotFoundError", "No authorization information found", 2)
+            self.logged_in.discard(username)
+            return 0, {"status": 0, "result": [username]}
+        if args[:3] == ["org", "auth", "show-access-token"]:
+            alias = flag("--target-org")
+            if alias not in self.aliases:
+                return sf_error("NamedOrgNotFoundError", "No authorization information found", 2)
+            return 0, {"status": 0, "result": {"accessToken": f"00DFAKE!token-{alias}"}}
+        raise AssertionError(f"unexpected sf call {args}")
+
+    def _query(self, alias, soql):
+        if self.query_error:
+            return self.query_error
+        username = self._username(alias)
+        if username is None:
+            return sf_error("NamedOrgNotFoundError", "No authorization information found", 2)
+        if "FROM UserRecordAccess" in soql:
+            user = self.users[username]
+            return 0, {"status": 0, "result": {"records": [{"RecordId": user["Id"], "HasEditAccess": user["editable"]}]}}
+        wanted = soql.split("Username = '")[1].split("'")[0]
+        user = self.users.get(wanted)
+        if user is None:
+            return 0, {"status": 0, "result": {"records": []}}
+        record = {k: v for k, v in user.items() if k != "editable"}
+        record["ManagerId"] = "005000000000009AAA" if user["Manager"] else None
+        record["Manager"] = {"attributes": {"type": "User"}, "Username": user["Manager"]} if user["Manager"] else None
+        if "SELECT Id FROM User" in soql:
+            record = {"Id": user["Id"]}
+        return 0, {"status": 0, "result": {"records": [record]}}
+
+
+def link_transport(sf, fail=None):
+    """A REST transport for the login link: userinfo by token, singleaccess answers a frontdoor URL.
+    `fail`: an HTTP status that singleaccess answers instead, or "network" (no answer at all)."""
+    from certinia_i18n_explorer.sf_rest import NetworkError
+
+    def transport(request):
+        path = request.url[len(INSTANCE):].partition("?")[0]
+        alias = request.headers["Authorization"].removeprefix("Bearer 00DFAKE!token-")
+        username = sf.aliases[alias]
+        if path == "/services/oauth2/userinfo":
+            return _json(200, {"user_id": sf.users[username]["Id"], "preferred_username": username, "active": True})
+        if path == SINGLEACCESS:
+            if fail == "network":
+                raise NetworkError("getaddrinfo ENOTFOUND example.my.salesforce.com")
+            if fail:
+                return _error(fail, "INSUFFICIENT_ACCESS", "no\nstack")
+            return _json(200, {"frontdoor_uri": FRONTDOOR_URL})
+        raise AssertionError(f"unexpected request {path}")
+
+    return transport

@@ -26,7 +26,7 @@ from pathlib import Path
 
 import yaml
 
-from .sf_auth import AuthError, Role, clear_pending, fix_cmd, pending_text, read_pending, soql_quote, write_pending
+from .sf_auth import FIX_LANGUAGE, AuthError, Role, clear_pending, pending_text, read_pending, soql_quote, write_pending
 from .sf_rest import NetworkError, RestError, SfRest
 
 LANGUAGES_FILE = Path(__file__).with_name("languages.yaml")
@@ -175,7 +175,7 @@ class LanguageSwitcher:
             if note is not None:
                 if note["original"] != str(current):
                     raise LangError(pending_text(self.role, note, str(current))
-                                    + f". Put it back first: {fix_cmd()}")
+                                    + f". Put it back first: {FIX_LANGUAGE}")
                 clear_pending(self.role.username)
             self.original = current
         return self.original
@@ -211,7 +211,7 @@ class LanguageSwitcher:
             self.restore()
         except Exception as restore_exc:
             message = (f"could not restore {self.role.name} ({self.role.alias}) to {self.original}: {restore_exc}; "
-                       f"put it back with: {fix_cmd()}")
+                       f"put it back with: {FIX_LANGUAGE}")
             if exc is None:
                 raise LangError(message) from restore_exc
             exc.add_note(message)  # keep the original error; the note tells what to fix by hand

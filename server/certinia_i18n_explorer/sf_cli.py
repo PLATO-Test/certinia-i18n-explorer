@@ -7,11 +7,12 @@ lives beside it. Nothing of that is in the working folder:
     <data>/sf-home/          HOME and USERPROFILE of the CLI: .sfdx/ (aliases, key, tokens), .sf/ (logs)
       sf-data/, sf-cache/    SF_DATA_DIR, SF_CACHE_DIR (so a global sf's plugins are never loaded)
 
-Install it once (about 2 minutes, 250 MB):
-    uv run --project certinia-i18n-explorer python -m certinia_i18n_explorer.sf_cli install [--data-dir DIR]
+Install it once (about 2 minutes, 250 MB): `/i18n-setup` does it (`setup install`). From a terminal, without Claude
+Code, with $plugin the folder Claude Code downloaded the plugin to:
+    uv run --project $plugin python -m certinia_i18n_explorer.sf_cli install [--data-dir DIR]
 
 There is no pass-through to sf: `org login web --json` and `org auth show-access-token` print tokens. The login is
-`sf_auth check --fix`, which drops the login's output.
+`setup login`, which drops the login's output.
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ ARCHIVE_URL = ("https://developer.salesforce.com/media/salesforce-cli/sf/version
                "sf-v2.161.16-2bb9238-win32-x64.tar.xz")
 ARCHIVE_SHA256 = "bc7b7c4467f90c69589e929edad686edd56c0b2c8880329195b382f805f97856"
 DATA_IDS = ("certinia-i18n-explorer-certinia-i18n-explorer", "certinia-i18n-explorer-inline")
-INSTALL = "uv run --project certinia-i18n-explorer python -m certinia_i18n_explorer.sf_cli install"
+TERMINAL_INSTALL = "uv run --project $plugin python -m certinia_i18n_explorer.sf_cli install"
 SOCKET_TIMEOUT_S = 60
 VERSION_TIMEOUT_S = 300
 TOP_FOLDER = "sf"
@@ -43,8 +44,8 @@ class SfCliError(Exception):
     """The message says what is wrong and the command that fixes it; it holds no token."""
 
 
-def install_cmd(data: Path | None) -> str:
-    return INSTALL + (f' --data-dir "{data}"' if data is not None else "")
+def install_cmd() -> str:
+    return "run /i18n-setup in Claude Code (it installs the sf CLI)"
 
 
 def data_dir(explicit: Path | None = None) -> Path:
@@ -96,7 +97,7 @@ def cli_root(data: Path) -> Path | None:
 def command(data: Path) -> list[str]:
     root = cli_root(data)
     if root is None:
-        raise SfCliError(f"the sf CLI is not installed in {data / 'sf'}. Run: {install_cmd(data)}")
+        raise SfCliError(f"the sf CLI is not installed in {data / 'sf'}: {install_cmd()}")
     return [str(root / "bin" / "node.exe"), "--no-deprecation", str(root / "bin" / "run.js")]
 
 
@@ -243,7 +244,6 @@ def main(argv: list[str] | None = None) -> int:
     inst = sub.add_parser("install", help=f"download and unpack the sf CLI {VERSION}")
     inst.add_argument("--data-dir", type=Path, default=None)
     args = parser.parse_args(argv)
-    data = None
     try:
         data = data_dir(args.data_dir)
         os.environ["CLAUDE_PLUGIN_DATA"] = str(data)
@@ -252,7 +252,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     except OSError as exc:  # access denied, disk full, a file in use: no traceback
-        print(f"error: {exc}\nClose every Claude Code session and run the install again: {install_cmd(data)}",
+        print(f"error: {exc}\nClose every Claude Code session and run the install again: {TERMINAL_INSTALL} --data-dir \"{data}\"",
               file=sys.stderr)
         return 1
     return 0

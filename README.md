@@ -21,21 +21,18 @@ New to the plugin? [Getting started](docs/getting-started.md) takes you from not
   Python if needed.
 - Your own **working folder**: the folder you create and start Claude Code in. Nobody hands it out. It holds
   what is specific to your sandbox, and this plugin is installed for it ([Getting started](docs/getting-started.md#step-2-create-your-working-folder)
-  creates it step by step):
+  creates it step by step; `/i18n-setup` writes the files below):
 
   | Path | What it is |
   |---|---|
-  | `config/run.yaml` | The sandbox's `instance_url` and, per role (`staff`, `manager`), the username and, optionally, the sf CLI alias (you write it; `examples/run.yaml` is a commented sample). |
+  | `config/run.yaml` | The sandbox's `instance_url` and, per role (`staff`, `manager`), the username and, optionally, the sf CLI alias (`/i18n-setup` writes it; `examples/run.yaml` is a commented sample for writing it by hand). |
   | `usecases/<ID>.md` | Your use cases ([format](#writing-a-use-case)). |
   | `i18n-explorer-runs/` | Where the runs are written. Created by the first run. |
 
 - No Node.js and no PowerShell 7: the plugin runs Salesforce's own sf CLI (it ships its Node) from its data folder,
-  `~/.claude/plugins/data/<plugin id>/sf/`, and keeps the roles' logins beside it in `sf-home/`. Install it once
-  (about 2 minutes, 250 MB), after Claude Code has started once with the plugin (that creates the data folder):
-
-  ```powershell
-  uv run --project $plugin python -m certinia_i18n_explorer.sf_cli install
-  ```
+  `~/.claude/plugins/data/<plugin id>/sf/`, and keeps the roles' logins beside it in `sf-home/`. `/i18n-setup`
+  installs it (about 2 minutes, 250 MB), after Claude Code has started once with the plugin (that creates the
+  data folder).
 
 - Two sandbox users of your own (the Salesforce admins issue them): **staff** (enters and submits the timesheet) and **manager** (the staff user's
   People Manager; the cleanup uses it to reject a Submitted timecard).
@@ -55,27 +52,39 @@ start Claude Code with `claude --plugin-dir <a clone of this repository>`. Check
 
 Nothing else to install by hand: a `SessionStart` hook creates the plugin's Python environment with uv and
 installs the Chromium build the plugin drives (about 350 MB), so the first session after an install or an
-update starts slowly. To let the server's first start take longer than Claude Code's 30 seconds, add
-`{ "env": { "MCP_TIMEOUT": "300000" } }` to `.claude/settings.local.json`. To stop Claude Code asking
-for each tool, add `mcp__plugin_certinia-i18n-explorer_explorer` to `permissions.allow` there.
+update starts slowly. `/i18n-setup` adds `{ "env": { "MCP_TIMEOUT": "300000" } }` to `.claude/settings.local.json`
+(it lets the server's first start take longer than Claude Code's 30 seconds) and `mcp__plugin_certinia-i18n-explorer_explorer`
+to `permissions.allow` (so Claude Code does not ask for each tool).
 
-## Log in once per role
+## Set up and check: `/i18n-setup`
+
+Start Claude Code in the working folder and type `/i18n-setup`. It asks for the sandbox URL and the two users, then
+writes `config/run.yaml` and a first use case (`usecases/UC-01.md`, from `examples/usecase.md`), installs the sf
+CLI, adds the settings above, and logs each role in. Then it prints the `doctor` table and says what is left.
+
+| Command | What it does |
+|---|---|
+| `/i18n-setup` | The whole setup; it skips what is done. Arguments `--instance-url URL --staff USER --manager USER` answer its questions. |
+| `/i18n-setup doctor` | Checks and changes nothing: plugin and data folder, the working folder (not under OneDrive), uv, the Python environment, Chromium, `config/run.yaml`, the sf CLI, per role (logged in, token alive, right user, active, language, own User editable, the login link works, the staff user's Manager is the manager user), the use cases, the settings, and Claude Code's "needs login" cache. Each row is `ok`, `warn`, `fail`, `skip` or `retry`, with its fix. |
+| `/i18n-setup logout` | Removes both logins from this laptop (see [Security](#security-logins)). |
 
 The plugin reads each role's access token from the sf CLI login (kept in memory, never written) and uses it for
 the one-time link that opens Salesforce, the cleanup and the language switch, so each role must be logged in once.
-The CLI must be installed first (above). In the working folder:
+The login opens a browser; Salesforce reuses the browser's session, so **log out of Salesforce in it before the
+second role** (the setup reports `wrong-user` when the wrong user came back). A login the machine already has
+(for example under another alias) is reused without a browser. The refresh token can expire or be revoked: run
+`/i18n-setup doctor` before a series of runs. A run itself never logs in: it stops and tells you to run `/i18n-setup`.
+
+Without Claude Code, from a terminal (`$plugin` is the folder Claude Code downloaded the plugin to,
+`$env:USERPROFILE\.claude\plugins\marketplaces\certinia-i18n-explorer`), from the working folder:
 
 ```powershell
-uv run --project $plugin python -m certinia_i18n_explorer.sf_auth check --fix
+uv run --project $plugin python -m certinia_i18n_explorer.setup doctor
 ```
 
-`check` alone only reports each role (`ok`, `not-logged-in`, `re-login`, `wrong-user`, `language`, ...) and
-prints the command to fix it. An `ok` row shows the user's language and locale (and says so when it is not
-English); `language` means a run did not put the language back. With `--fix`, for each role that needs it, the command opens a browser and you log in as
-that role's user. Log out of Salesforce in that browser first (or add `--browser chrome|edge|firefox` to
-pick another one), because Salesforce reuses the browser's session. It needs a real console. The refresh
-token can expire or be revoked, so run `check` before a series of runs. A run itself never logs in: it stops
-with the command to run.
+The same module has `config`, `install`, `settings`, `login --role ROLE`, `language --role ROLE`,
+`clear-auth-cache` and `logout` (`--help` lists their options; add `--data-dir "<plugin data folder>"` when the
+data folder cannot be found). `/i18n-setup` runs exactly these.
 
 ## Run a use case
 
@@ -85,7 +94,7 @@ Start Claude Code in the working folder and check `/mcp`. Then:
 /i18n-explore --usecase UC-01 --lang fr:fr_CA
 ```
 
-Check the use cases first: `uv run --project $plugin python -m certinia_i18n_explorer.usecases check`.
+`/i18n-setup doctor` checks your use cases.
 
 The run happens in a separate agent context; your session gets only a summary and the path to `report.md`.
 A run takes about 5 to 10 minutes.
@@ -180,17 +189,23 @@ timecards accumulate; both are expected. The server also switches the user's **l
 passes (English baseline `en_US:en_CA`, then the target) and restores the original ones when the run ends,
 also after an error. Before the first switch it notes the original pair in the plugin's data folder
 (`language-pending/<username>.json`) and removes the note once the restore is read back. If restoring fails,
-`report.md` says so (`language_restored: false`), `sf_auth check` reports the role as `language` (usual and
-current pair), `sf_auth check --fix` puts the usual pair back, and until then a run with `--lang` refuses to
+`report.md` says so (`language_restored: false`), `/i18n-setup doctor` reports the role as `language` (usual and
+current pair), `/i18n-setup` puts the usual pair back, and until then a run with `--lang` refuses to
 start, also from another session. Tokens and login links never
 reach the run folder.
 
+### Security: logins
+
 The logins sit in `~/.claude/plugins/data/<plugin id>/sf-home` and work like your Salesforce session: do not copy,
-zip or sync that folder.
+zip or sync that folder. `/i18n-setup logout` removes both logins from this laptop (the local auth files and
+aliases; it refuses while a role's language is not put back). **It does not revoke them at Salesforce.** To do
+that: Salesforce > your name > Settings > Advanced User Details > OAuth Connected Apps > Salesforce CLI > Revoke.
+Do it for a laptop that is lost or handed on.
 
 ## Limitations
 
 - Needs the sf CLI logins of both roles and a sandbox user setup like the one in `config/run.yaml`.
+- `/i18n-setup` cannot pin the browser login to a user: Salesforce reuses the browser's session. It catches the wrong user after the login.
 - Only the use cases of the working folder; one role per use case.
 - Salesforce translates its platform strings; Certinia's own strings are English unless the org adds
   translations (Translation Workbench). Expect many untranslated findings in a fresh org.
@@ -201,18 +216,19 @@ zip or sync that folder.
 
 | Symptom | Fix |
 |---|---|
-| The run stops with an auth error | Run the `sf_auth check --fix` command above. |
-| "the sf CLI is not installed" | Run the `sf_cli install` command printed in the message (see "What you need"). |
-| "no plugin data folder found" / "two plugin data folders found" | Start Claude Code with the plugin once, or pass `--data-dir "<folder>"` (to `sf_cli install` and `sf_auth check`) with the plugin's data folder: `~/.claude/plugins/data/certinia-i18n-explorer-certinia-i18n-explorer` for a marketplace install, `...-inline` for `--plugin-dir`. |
+| Anything is wrong | Run `/i18n-setup doctor`: it checks everything and says what to do. |
+| The run stops with an auth error | Run `/i18n-setup`: it logs in the roles that need it. |
+| "the sf CLI is not installed" | Run `/i18n-setup`: it installs it. |
+| "no plugin data folder found" / "two plugin data folders found" | Start Claude Code with the plugin once. In a terminal, pass `--data-dir "<folder>"` to the `setup` module with the plugin's data folder: `~/.claude/plugins/data/certinia-i18n-explorer-certinia-i18n-explorer` for a marketplace install, `...-inline` for `--plugin-dir`. |
 | `/i18n-explore` is not found | Start Claude Code in the working folder: with `--scope local` the plugin is enabled there only. `/plugin` lists it as enabled. If another plugin has the same command, use `/certinia-i18n-explorer:i18n-explore`. |
 | "Agent … would be spawned with zero tools" | The plugin's server was not connected yet (the Python environment was still installing). Wait until `/mcp` shows `plugin:certinia-i18n-explorer:explorer` as connected and run again. If hooks are off (`disableAllHooks`), the hook cannot wait for it. |
-| `/mcp` shows the server as failed | Select it and reconnect. On a first start set `MCP_TIMEOUT` as above. Check `uv --version` in the terminal Claude Code was started from. |
+| `/mcp` shows the server as failed | Select it and reconnect. On a first start set `MCP_TIMEOUT` (`/i18n-setup` does). Check `uv --version` in the terminal Claude Code was started from. |
 | After an update, a new session starts without the server (Windows) | Another Claude Code session of this folder keeps the plugin's Python environment in use. Close it and restart Claude Code. |
 | "Chromium is not installed" | The hook could not download it (network). Restart Claude Code, or run the command the message prints. |
-| Every tool call asks for approval | Add `mcp__plugin_certinia-i18n-explorer_explorer` to `permissions.allow`. |
+| Every tool call asks for approval | Run `/i18n-setup` (it adds `mcp__plugin_certinia-i18n-explorer_explorer` to `permissions.allow`). |
 | `--lang` is refused | The language is not in `languages.yaml`, or it is the baseline's language, or a previous run did not restore the user's language. The message says which. |
-| `sf_auth check` shows `language` | A run switched the user's language and did not put it back (the run failed to restore it, or it was stopped). Run `sf_auth check --fix`: it sets the usual language and locale back. |
-| A run stops at once with "zero tools", and `/mcp` never shows the server starting | Claude Code may have marked the server as needing a login: remove the `plugin:certinia-i18n-explorer:explorer` entry from `~/.claude/mcp-needs-auth-cache.json` and start Claude Code again. |
+| `doctor` shows `language` | A run switched the user's language and did not put it back (the run failed to restore it, or it was stopped). Run `/i18n-setup`: it sets the usual language and locale back. |
+| A run stops at once with "zero tools", and `/mcp` never shows the server starting | Claude Code may have marked the server as needing a login (`doctor`'s `mcp cache` row says so). Run `/i18n-setup`, or in a terminal `... setup clear-auth-cache` (it removes the `plugin:certinia-i18n-explorer:explorer` entry from `~/.claude/mcp-needs-auth-cache.json`), then restart Claude Code. If the entry comes back, close every Claude Code session first. |
 | The cleanup stops the pass | The week holds a timecard in a status the cleanup does not handle, or a Submitted one with no manager role in `config/run.yaml`. The message lists the Ids and statuses. |
 | The report's status is `incomplete` | The agent stopped before `finish` (rate limit, interruption). The findings so far are in the report. |
 | `report.md` shows "used: not observed" | The `SubagentStop` hook did not run (hooks off, interrupted run) or the transcript could not be read. |

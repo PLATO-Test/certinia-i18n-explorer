@@ -1,6 +1,6 @@
 # Getting started
 
-From nothing to a first `report.md`, on Windows, in PowerShell. You need a Claude subscription, access
+From nothing to a first `report.md`, on Windows. You need a Claude subscription, access
 to the plugin's repository, and two sandbox users of your own (staff and manager) with their passwords: the
 Salesforce admins issue them. You create your own working folder in step 2.
 
@@ -21,45 +21,19 @@ Git is needed because Claude Code downloads the plugin from GitHub with it (step
 
 ## Step 2. Create your working folder
 
-The working folder is the folder you start Claude Code in. Nobody hands it out: you create it. It holds your
-settings and use cases, and the runs are written there. Create it anywhere, for example `C:\i18n-work`, with two
-subfolders, and open it:
+The working folder is the folder you start Claude Code in. Nobody hands it out: you create it, empty, outside
+OneDrive (it syncs the run folders). It will hold your settings and use cases, and the runs are written there:
 
 ```powershell
-mkdir C:\i18n-work\config, C:\i18n-work\usecases
+mkdir C:\i18n-work
 cd C:\i18n-work
 ```
 
-Create `config\run.yaml` (in Notepad, or `notepad config\run.yaml`):
-
-```yaml
-instance_url: https://<your-org>.sandbox.my.salesforce.com
-roles:
-  staff:
-    username: <the staff user's name>
-  manager:
-    username: <the manager user's name>
-```
-
-`instance_url` is your sandbox's My Domain URL (it ends in `.my.salesforce.com`, not `lightning.force.com`);
-the two usernames are the sandbox users the Salesforce admins issued to you. `staff` enters and submits the
-timecard; `manager` is the staff user's People Manager. Each role may also have an `alias` (the sf CLI name of
-its login; default `<org>-<role>`).
-
-Create your first use case, `usecases\UC-01.md`: the file name is the id, `role` is a role of `run.yaml`, and
-the body says what to do ([format](../README.md#writing-a-use-case)). Use cases are yours; none ship with the plugin.
-
-```markdown
----
-role: staff
----
-# UC-01 Create a timecard for the current week from an assignment
-
-Open the Time Entry tab. Use Create from Assignments and pick "<your assignment>". Enter 8 hours Monday to
-Friday on the <your task> task; delete the empty task row. Save. Then Submit the timecard (the Submit dialog, confirm).
-```
+Stay in this folder: the next step installs the plugin for it.
 
 ## Step 3. Install the plugin
+
+In the working folder (`C:\i18n-work`):
 
 ```powershell
 claude plugin marketplace add PLATO-Test/certinia-i18n-explorer
@@ -67,67 +41,58 @@ claude plugin install certinia-i18n-explorer@certinia-i18n-explorer --scope loca
 ```
 
 Claude Code downloads the plugin itself (you need access to the private GitHub repository; if it asks for
-credentials, sign in to GitHub first). `--scope local` enables the plugin in this folder only, for you. Then allow its tools and give its server
-time to start while the packages install, in `.claude\settings.local.json` of the working folder:
-
-```json
-{ "permissions": { "allow": ["mcp__plugin_certinia-i18n-explorer_explorer"] }, "env": { "MCP_TIMEOUT": "300000" } }
-```
-
-(If the file exists, add these two entries to it.)
+credentials, sign in to GitHub first). `--scope local` enables the plugin in this folder only, for you.
 
 **Check:** `claude plugin list`, run in the working folder, shows `certinia-i18n-explorer` with
 `Status: √ enabled`.
 
-The next commands run the plugin's own scripts from the folder Claude Code downloaded it to. Set a shortcut to
-it in each new terminal:
+## Step 4. Start Claude Code in the working folder
 
-```powershell
-$plugin = "$env:USERPROFILE\.claude\plugins\marketplaces\certinia-i18n-explorer"
-```
+Terminal: `cd C:\i18n-work; claude`. Desktop app: open a local Code session on that folder. The first start installs
+the plugin's Python packages and its Chromium (about 350 MB, a few minutes): wait until it is done (`/mcp` shows
+`plugin:certinia-i18n-explorer:explorer` as connected).
 
-## Step 4. Install the Salesforce CLI and log in as each role (once)
-
-First start `claude` in the working folder once and wait until `/mcp` shows
-`plugin:certinia-i18n-explorer:explorer` as connected (this creates the plugin's data folder and installs its
-Python packages and Chromium, a few minutes); then `/exit`. Install the CLI (about 2 minutes, 250 MB):
-
-```powershell
-uv run --project $plugin python -m certinia_i18n_explorer.sf_cli install
-```
-
-**Check:** it ends with `done: ...\sf\<version>`. The CLI and the logins live in the plugin's data folder
-(`~/.claude/plugins/data/<plugin id>/`), not in the working folder. Then log in:
-
-```powershell
-uv run --project $plugin python -m certinia_i18n_explorer.sf_auth check --fix
-```
-
-For each role that is not logged in, the command says which user to use and waits for Enter, then opens a
-browser. Log in there as that role's user (password and the second factor). **Log out of Salesforce in that
-browser first**, or add `--browser edge` (or `chrome`, `firefox`) to use another one: Salesforce reuses the
-browser's session, and you would log in as the wrong user.
-
-**Check:** run `uv run --project $plugin python -m certinia_i18n_explorer.sf_auth check`:
+## Step 5. Set up: `/i18n-setup`
 
 ```text
-ROLE     ALIAS             STATUS  DETAIL
-staff    certinia-staff    ok      <the staff user's name>
-manager  certinia-manager  ok      <the manager user's name>
+/i18n-setup
 ```
 
-Also check your use cases: `uv run --project $plugin python -m certinia_i18n_explorer.usecases check` prints
-`ok` and the title of each.
+It asks for your sandbox's My Domain URL (`https://<your-org>.sandbox.my.salesforce.com`) and the two sandbox
+usernames the Salesforce admins issued to you: **staff** (enters and submits the timecard) and **manager** (the
+staff user's Manager in Salesforce). Then it:
 
-## Step 5. Run a use case
+1. writes `config/run.yaml` and a first use case, `usecases/UC-01.md`;
+2. installs the Salesforce CLI into the plugin's data folder (a few minutes);
+3. asks to add the plugin's tool permission and `MCP_TIMEOUT` to `.claude/settings.local.json`;
+4. logs each role in: a browser opens, you log in as that role's user (password and verification code). **Log out
+   of Salesforce in the browser before the second role**, or Salesforce reuses the session and you log in as the
+   wrong user (the setup says when that happened). A login the machine already has is reused without a browser.
 
-```powershell
-claude
+**Check:** the last table, which `/i18n-setup` prints at the end, is all `ok`:
+
+```text
+CHECK        STATUS  DETAIL
+plugin       ok      0.18.0, data folder ...
+...
+role staff   ok      <staff user>, en_US:en_CA, own User editable, login link ok, Manager: manager
+role manager ok      <manager user>, en_US:en_CA, own User editable, login link ok
+use cases    ok      UC-01 (staff)
 ```
 
-The first start after an install takes a minute or more: the plugin installs its Python packages and its
-browser (about 350 MB). **Type `/mcp` and wait until `plugin:certinia-i18n-explorer:explorer` is connected**;
-a run started earlier fails with "spawned with zero tools". Then:
+Restart Claude Code if it added settings (they apply from the next session). `/i18n-setup doctor` shows the table
+any time and changes nothing.
+
+## Step 6. Edit your use case
+
+Open `usecases\UC-01.md` and change the assignment and the task to yours
+([format](../README.md#writing-a-use-case)). `examples/usecase.md` in the plugin is the same text; use cases are yours,
+none ship with the plugin.
+
+## Step 7. Run a use case
+
+In the working folder, in Claude Code (check `/mcp`: `plugin:certinia-i18n-explorer:explorer` is connected; a run
+started earlier fails with "spawned with zero tools"):
 
 ```text
 /i18n-explore --usecase UC-01 --lang fr:fr_CA
@@ -142,7 +107,7 @@ Do not use the staff user in a browser meanwhile.
 At the end Claude shows a summary and the path of the report, for example
 `i18n-explorer-runs\20261208-154805-<org>\report.md`.
 
-## Step 6. Read the report
+## Step 8. Read the report
 
 Open `report.md`. The top table shows the status (`completed`), the passes, and `User's language ...
 restored`. Then come the summary by category and severity, one section per finding (the element, the
@@ -162,7 +127,8 @@ claude plugin marketplace update certinia-i18n-explorer
 claude plugin update certinia-i18n-explorer@certinia-i18n-explorer
 ```
 
-To uninstall:
+To uninstall, first run `/i18n-setup logout` in Claude Code (it removes the Salesforce logins from this laptop;
+revoking them at Salesforce is separate, see the [README](../README.md#security-logins)). Then:
 
 ```powershell
 claude plugin uninstall certinia-i18n-explorer@certinia-i18n-explorer --scope local
@@ -171,18 +137,22 @@ claude plugin marketplace remove certinia-i18n-explorer
 
 ## Troubleshooting
 
+Start with `/i18n-setup doctor`: it checks everything and says what to do. Without Claude Code (a terminal):
+`$plugin = "$env:USERPROFILE\.claude\plugins\marketplaces\certinia-i18n-explorer"`, then
+`uv run --project $plugin python -m certinia_i18n_explorer.setup --project-dir C:\i18n-work doctor`.
+
 | What you see | What to do |
 |---|---|
-| `claude` or `uv` is not recognized | Open a new terminal. |
-| `check` shows `not-logged-in`, `re-login` or `wrong-user` | Run the step 4 `check --fix` command. `wrong-user`: you logged in as another user; log out in that browser and run it again. |
-| "the sf CLI is not installed" | Run the step 4 `sf_cli install` command. |
-| "no plugin data folder found" or "two plugin data folders found" | Start `claude` in the working folder once, or add `--data-dir "<folder>"` to the `sf_cli` and `sf_auth` commands (`~/.claude/plugins/data/certinia-i18n-explorer-certinia-i18n-explorer`, or `...-inline` for `--plugin-dir`). |
-| `check` shows `retry` | A network problem; run it again. |
-| `/i18n-explore` is unknown | Start `claude` in the working folder: the plugin is enabled there only. |
-| `/mcp` shows the plugin's server as failed | Select it and reconnect. Check `uv --version` works in this terminal and that `MCP_TIMEOUT` is set (step 3). |
+| `claude` or `uv` is not recognized | Open a new terminal (or restart the desktop app). |
+| A role is `not-logged-in`, `re-login` or `wrong-user` | Run `/i18n-setup`. `wrong-user`: you logged in as another user; log out of Salesforce in that browser first. |
+| "the sf CLI is not installed" | Run `/i18n-setup`. |
+| "no plugin data folder found" or "two plugin data folders found" | Start `claude` in the working folder once. In a terminal, add `--data-dir "<folder>"` (`~/.claude/plugins/data/certinia-i18n-explorer-certinia-i18n-explorer`, or `...-inline` for `--plugin-dir`). |
+| A role is `retry` | A network problem; run `/i18n-setup doctor` again. |
+| `/i18n-explore` or `/i18n-setup` is unknown | Start `claude` in the working folder: the plugin is enabled there only. |
+| `/mcp` shows the plugin's server as failed | Select it and reconnect. Check that `uv --version` works and that `MCP_TIMEOUT` is set (`/i18n-setup` adds it). |
 | "spawned with zero tools" | The plugin was still installing. Wait until `/mcp` shows it connected, then run again. |
 | The run says the week cannot be cleaned | The message lists the timecards (Ids and statuses). Ask your Salesforce admin or the Test Lead; the cleanup handles Saved, Rejected, Submitted (with a manager role), Approved and Canceled. |
-| The report says `User's language ... NOT restored` | Set the staff user's language and locale back by hand (Personal settings). The next run with `--lang` refuses to start until then. |
+| The report says `User's language ... NOT restored` | Run `/i18n-setup`: it puts the usual language back. The next run with `--lang` refuses to start until then. |
 | "Chromium is not installed" | The download failed (network). Restart Claude Code, or run the command the message prints. |
 
 More in the [README](../README.md#troubleshooting).

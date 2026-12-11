@@ -230,7 +230,7 @@ def test_a_failed_restore_keeps_the_note_and_the_next_run_refuses(tmp_path, monk
     assert org.pair == Pair("fr", "fr_CA") and sf_auth.read_pending(ROLE.username)["original"] == "en_US:en_CA"
     org.fail_update = None
     writes = len(org.updates)
-    with pytest.raises(LangError, match=r"did not put it back.*usual en_US:en_CA.*check --fix"):
+    with pytest.raises(LangError, match=r"did not put it back.*usual en_US:en_CA.*/i18n-setup"):
         switcher(org).start()
     assert len(org.updates) == writes
 

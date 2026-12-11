@@ -69,7 +69,8 @@ def test_config_writes_run_yaml_without_aliases_and_the_first_use_case(work, dat
     code, out = run_setup(work, data, *ARGS, capsys=capsys)
     assert code == 0 and out.splitlines()[0] == f"Working folder: {work.resolve()}"
     text = (work / "config" / "run.yaml").read_text(encoding="utf-8")
-    assert text.startswith("# Written by /i18n-setup.") and "alias" not in text
+    assert text.startswith("# Written by /i18n-setup; run it again") and "alias" not in text
+    assert "examples/" not in text  # a marketplace install has no examples folder at hand
     url, sf_command, roles = sf_auth.load_config(work / "config" / "run.yaml")
     assert (url, sf_command) == ("https://platotech--test.sandbox.my.salesforce.com", None)
     assert [(r.name, r.alias, r.username) for r in roles] == [

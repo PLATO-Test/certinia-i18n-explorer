@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.18.4] - 2026-12-11
+
+### Changed
+
+- **The comment `/i18n-setup` writes at the top of `config/run.yaml`** no longer points to `examples/run.yaml`: a
+  person who installed from the marketplace does not have that file at hand. It now reads
+  "Written by /i18n-setup; run it again to change these values."
+
 ## [0.18.3] - 2026-12-11
 
 ### Fixed

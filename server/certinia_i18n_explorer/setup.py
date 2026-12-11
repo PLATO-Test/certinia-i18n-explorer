@@ -155,7 +155,7 @@ def check_username(label: str, text: str) -> str:
 
 def run_yaml_text(url: str, staff: str, manager: str) -> str:
     return (
-        "# Written by /i18n-setup. Change it by running /i18n-setup again, or edit it by hand (examples/run.yaml).\n"
+        "# Written by /i18n-setup; run it again to change these values.\n"
         f"instance_url: {json.dumps(url)}\n"
         "roles:\n"
         "  staff:      # enters and submits the timecard\n"

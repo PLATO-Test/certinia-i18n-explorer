@@ -239,7 +239,7 @@ def test_auth_error_text_names_the_fix_and_no_pwsh(status, monkeypatch):
 
 
 ACCESS = "00D5e000000AbCdE!AQ0AQFakeAccessToken.abc_123"
-REFRESH = "5Aep861FakeRefreshToken.xyz_789"
+REFRESH = "5AepFakeRefreshToken.xyz_789"  # not "5Aep861...": GitHub push protection takes that for a real token
 
 
 @pytest.mark.parametrize("display, query", [

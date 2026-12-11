@@ -295,7 +295,7 @@ def test_a_failed_restore_is_reported_and_retried():
     p = passes(org)
     p.begin()
     org.fail_update = lambda values: True
-    assert "could not restore" in p.restore() and p.restored is False and "set it back by hand" in p.restore_error
+    assert "could not restore" in p.restore() and p.restored is False and "sf_auth check --fix" in p.restore_error
     org.fail_update = None
     assert p.restore().startswith("language restored") and p.restored is True
 
@@ -595,7 +595,7 @@ def test_a_failed_restore_reaches_the_agent_and_blocks_the_next_run(tmp_path, mo
     run(session.start("x"))
     org.fail_update = lambda values: True
     result = result_text(run(session.call("finish", {"summary": "s"})))
-    assert "could not restore" in result and "set it back by hand" in result
+    assert "could not restore" in result and "sf_auth check --fix" in result
     explorer = Explorer()
     explorer.session = session
     run(explorer.close())
@@ -912,3 +912,16 @@ def test_cancelling_the_start_waits_for_the_token_prefetch_thread(tmp_path):
         return list(finished)
 
     assert run(scenario()) == [ROLE.alias]
+
+
+def test_a_missing_sf_cli_is_run_not_started_with_the_install_command(tmp_path, monkeypatch):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "run.yaml").write_text(
+        "instance_url: https://example--test.sandbox.my.salesforce.com\n"
+        "roles: {staff: {username: staff@example.com.test}}\n", encoding="utf-8")
+    monkeypatch.setenv("I18N_EXPLORER_PROJECT_DIR", str(tmp_path))
+    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "data"))
+    explorer = Explorer()
+    result = run(explorer.start_run("--role staff"))
+    assert result.is_error and "sf_cli install" in result.content[0].text
+    assert str(tmp_path / "data") in result.content[0].text and explorer.session is None

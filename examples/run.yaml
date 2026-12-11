@@ -1,12 +1,13 @@
 # Example run config. Copy it to <working folder>/config/run.yaml, or pass it with --config PATH.
-# One entry per role: the sf CLI alias the role is logged in as, and the username it must be.
-# Log a role in once: `sf_auth check --fix` (or `sf org login web --instance-url <url> --alias <alias>`).
+# One entry per role: the username it must be and, optionally, the sf CLI alias the role is logged in as
+# (default: <org>-<role>, <org> the My Domain name of instance_url, e.g. platotech--test-staff).
+# Install the plugin's sf CLI once (`sf_cli install`), then log each role in: `sf_auth check --fix`.
 instance_url: https://<org>.sandbox.my.salesforce.com
-# sf_command: [sf]    # default: pwsh -NoProfile -File <working folder>/.tools/sf.ps1
+# sf_command: [sf]    # an override: run as written, with its own login. Default: the plugin's own sf CLI
 roles:
   staff:                # enters and submits the timesheet
-    alias: certinia-staff
+    alias: certinia-staff     # optional
     username: staff.user@example.com.test
   manager:              # approves the staff's timesheet
-    alias: certinia-manager
+    alias: certinia-manager   # optional
     username: manager.user@example.com.test

@@ -26,7 +26,7 @@ from pathlib import Path
 
 import yaml
 
-from .sf_auth import AuthError, Role, soql_quote
+from .sf_auth import AuthError, Role, clear_pending, fix_cmd, pending_text, read_pending, soql_quote, write_pending
 from .sf_rest import NetworkError, RestError, SfRest
 
 LANGUAGES_FILE = Path(__file__).with_name("languages.yaml")
@@ -166,9 +166,18 @@ class LanguageSwitcher:
             raise LangError(f"'{pair.locale}' is not an active locale of the org (User.LocaleSidKey)")
 
     def start(self) -> Pair:
-        """Read and keep the original pair. Called by `with`; a second call keeps the first value."""
+        """Read and keep the original pair. Called by `with`; a second call keeps the first value.
+        Refuses while an earlier run's language note says it did not put the language back: the current
+        pair would then be that run's target, not the user's own (sf_auth: "The language note")."""
         if self.original is None:
-            self.original = self.current()
+            current = self.current()
+            note = read_pending(self.role.username)
+            if note is not None:
+                if note["original"] != str(current):
+                    raise LangError(pending_text(self.role, note, str(current))
+                                    + f". Put it back first: {fix_cmd()}")
+                clear_pending(self.role.username)
+            self.original = current
         return self.original
 
     def switch(self, spec: str) -> Pair:
@@ -176,6 +185,7 @@ class LanguageSwitcher:
         pair = parse_pair(spec, self.languages)
         self.validate(pair)
         self.start()
+        write_pending(self.role.username, str(self.original), str(pair))  # before the first write
         self._dirty = True
         self._write(pair)
         return pair
@@ -186,8 +196,9 @@ class LanguageSwitcher:
             return False
         wrote = False
         if self.current() != self.original:
-            self._write(self.original)
+            self._write(self.original)  # reads it back
             wrote = True
+        clear_pending(self.role.username)
         self._dirty = False
         return wrote
 
@@ -200,7 +211,7 @@ class LanguageSwitcher:
             self.restore()
         except Exception as restore_exc:
             message = (f"could not restore {self.role.name} ({self.role.alias}) to {self.original}: {restore_exc}; "
-                       "set it back by hand")
+                       f"put it back with: {fix_cmd()}")
             if exc is None:
                 raise LangError(message) from restore_exc
             exc.add_note(message)  # keep the original error; the note tells what to fix by hand

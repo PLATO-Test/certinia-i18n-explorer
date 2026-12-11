@@ -1,6 +1,6 @@
 """Direct Salesforce REST calls for the cleanup and the language switch (standard library only).
 
-The sf CLI costs 3.5-12 s per call (pwsh + Node); a REST call from here takes 0.2-0.3 s. The CLI stays for
+The sf CLI costs 3.5-12 s per call (Node start-up); a REST call from here takes 0.2-0.3 s. The CLI stays for
 one thing only: `sf org auth show-access-token` gives each role's access token (it refreshes a stale one
 first, so it is both the fetch and the refresh). The login link is REST too (`SfRest.frontdoor`: the endpoint
 `sf org open --url-only` uses). The token lives in memory only, in
@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import quote, urlsplit
 
-from .sf_auth import AuthError, Result, Role, Runner, _failure, login_cmd
+from .sf_auth import AuthError, Result, Role, Runner, _failure, fix_cmd
 
 API_VERSION = "v68.0"
 DATA = f"/services/data/{API_VERSION}"
@@ -113,7 +113,7 @@ def cli_token(run: Runner, instance_url: str) -> TokenSource:
     def fetch(role: Role) -> str:
         code, out = run(["org", "auth", "show-access-token", "--target-org", role.alias, "--json"])
         if code != 0:
-            raise AuthError(_failure(role, out, instance_url))
+            raise AuthError(_failure(role, out))
         token = (out.get("result") or {}).get("accessToken") if isinstance(out, dict) else None
         if not isinstance(token, str) or not token.strip() or token.startswith("[REDACTED"):
             raise AuthError(Result(role.name, role.alias, "error", "the sf CLI returned no access token"))
@@ -210,7 +210,7 @@ class SfRest:
             if refreshed:
                 raise AuthError(Result(self.role.name, self.role.alias, "re-login",
                                        "the API session expired and the sf CLI could not renew it",
-                                       login_cmd(self.instance_url, self.role.alias)))
+                                       fix_cmd()))
             refreshed = True
             self._fetch_token()  # the sf CLI refreshes the token; a failure is its AuthError
         if 200 <= response.status < 300:
@@ -256,8 +256,7 @@ class SfRest:
         if str(username).lower() != self.role.username.lower():
             raise AuthError(Result(self.role.name, self.role.alias, "wrong-user",
                                    f"alias is {username}, expected {self.role.username}",
-                                   login_cmd(self.instance_url, self.role.alias)
-                                   + "  (log out of Salesforce in the browser first, or add --browser chrome)"))
+                                   fix_cmd() + "  (log out of Salesforce in the browser first, or add --browser edge)"))
         if info.get("active") is not True:
             raise AuthError(Result(self.role.name, self.role.alias, "inactive",
                                    f"{self.role.username} is deactivated", "ask the admin to activate the user"))

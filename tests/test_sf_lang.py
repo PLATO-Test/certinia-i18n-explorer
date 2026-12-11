@@ -201,3 +201,42 @@ def test_a_swallowed_request_validation_failure_still_fails_the_teardown_check()
         pass
     assert sfdoubles.refused_requests() and "User update" in sfdoubles.refused_requests()[0]
     sfdoubles.REGISTRY.clear()  # the point is made; the autouse check would fail this test otherwise
+
+
+# --- the language note (sf_auth "The language note") --------------------------------------------
+from certinia_i18n_explorer import sf_auth  # noqa: E402
+
+
+def test_the_note_is_written_before_the_switch_and_cleared_after_the_restore(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path))
+    org = FakeOrg("en_US", "en_CA")
+    with switcher(org) as sw:
+        assert sf_auth.read_pending(ROLE.username) is None
+        sw.switch("en_US:en_US")
+        sw.switch("fr")
+        assert sf_auth.read_pending(ROLE.username)["original"] == "en_US:en_CA"
+    assert org.pair == Pair("en_US", "en_CA") and sf_auth.read_pending(ROLE.username) is None
+
+
+def test_a_failed_restore_keeps_the_note_and_the_next_run_refuses(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path))
+    org = FakeOrg("en_US", "en_CA")
+    sw = switcher(org)
+    sw.start()
+    sw.switch("fr")
+    org.fail_update = lambda values: True
+    with pytest.raises(Exception):
+        sw.restore()
+    assert org.pair == Pair("fr", "fr_CA") and sf_auth.read_pending(ROLE.username)["original"] == "en_US:en_CA"
+    org.fail_update = None
+    writes = len(org.updates)
+    with pytest.raises(LangError, match=r"did not put it back.*usual en_US:en_CA.*check --fix"):
+        switcher(org).start()
+    assert len(org.updates) == writes
+
+
+def test_a_note_put_back_by_hand_is_cleared_at_the_start(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path))
+    sf_auth.write_pending(ROLE.username, "en_US:en_CA", "fr:fr_CA")
+    assert switcher(FakeOrg("en_US", "en_CA")).start() == Pair("en_US", "en_CA")
+    assert sf_auth.read_pending(ROLE.username) is None

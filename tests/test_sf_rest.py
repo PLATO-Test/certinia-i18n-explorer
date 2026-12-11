@@ -614,7 +614,7 @@ def test_an_absolute_or_protocol_relative_path_is_refused_before_any_request(pat
 
 def test_frontdoor_not_logged_in_names_the_fix():
     def source(role):
-        raise AuthError(sf_rest._failure(role, {"name": "NamedOrgNotFoundError"}, INSTANCE))
+        raise AuthError(sf_rest._failure(role, {"name": "NamedOrgNotFoundError"}))
 
     c = SfRest(ROLE, INSTANCE, source, Script(), sleep=lambda s: None)
     with pytest.raises(AuthError) as exc:
@@ -650,7 +650,7 @@ def test_a_prefetch_that_fails_with_an_auth_error_is_swallowed_and_the_first_use
 
     def source(role):
         calls.append(role.alias)
-        raise AuthError(sf_rest._failure(role, {"name": "NamedOrgNotFoundError"}, INSTANCE))
+        raise AuthError(sf_rest._failure(role, {"name": "NamedOrgNotFoundError"}))
 
     connector = Connector(INSTANCE, source, Script())
     connector.prefetch([ROLE])

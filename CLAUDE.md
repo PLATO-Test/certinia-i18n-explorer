@@ -3,8 +3,8 @@
 Started from i18n-explorer 0.6.2; nothing is taken from it any more (its base-URL mode for a public site was
 removed in 0.12.0: every run is a Salesforce run). Adapted to Certinia PSA on a Salesforce sandbox. This repo is the plugin only. It sits inside the working folder (`..`), which holds
 the design and decisions (`../project/`: `design.md`, `brainstorm.md`, `team-questions.md`), the run config
-(`../config/run.yaml`) and the project-local sf CLI (`../.tools/sf.ps1`; its install and auth are not in any
-repo). Never print or commit tokens or frontdoor URLs.
+(`../config/run.yaml`). The sf CLI and its logins are not in the working folder: they live in the plugin's data folder
+(`sf_cli.py`). Never print or commit tokens or frontdoor URLs.
 User docs (`README.md`, `docs/`) describe the Certinia tool; keep them in step with the code.
 
 Claude Code plugin: an agent explores Certinia PSA in Salesforce (an English pass, then a target-language pass) through an MCP server
@@ -48,13 +48,23 @@ Claude Code plugin: an agent explores Certinia PSA in Salesforce (an English pas
   for redaction; `prefetch` fetches the roles' tokens in parallel while Chromium starts), `cli_token` (the token
   from `sf org auth show-access-token`, once per role per run, memory only; a 401 refreshes it once). A write is
   never retried. `Session._redact` redacts every token of the run in every output.
-  `sf_auth.py`: auth preflight of the sf CLI roles. It reads `config/run.yaml` and `.tools/sf.ps1` from the
-  working folder (`I18N_EXPLORER_PROJECT_DIR`, else the current directory). From the working folder:
-  `uv run --project certinia-i18n-explorer python -m certinia_i18n_explorer.sf_auth check [--fix]`.
+  `sf_cli.py` (standard library only): Salesforce's standalone sf CLI (version and sha256 pinned) in
+  `${CLAUDE_PLUGIN_DATA}/sf/<version>/`, started as `node.exe run.js` (no pwsh, no Node on the machine), with
+  `HOME`/`USERPROFILE`/`SF_DATA_DIR`/`SF_CACHE_DIR` in `<data>/sf-home` (the logins). `data_dir` (`--data-dir`, else
+  `CLAUDE_PLUGIN_DATA`, else the one folder under `~/.claude/plugins/data`), `command`, `environment`, and
+  `python -m certinia_i18n_explorer.sf_cli install` (locked, sha256 checked, unpacked through `\\?\` paths with links
+  skipped, `--version` checked before the folder is published). No pass-through to sf: its output holds tokens.
+  `sf_auth.py`: auth preflight of the sf CLI roles. It reads `config/run.yaml` from the
+  working folder (`I18N_EXPLORER_PROJECT_DIR`, else the current directory); the alias per role is optional
+  (`<org>-<role>`); a `sf_command` there overrides the plugin's CLI. From the working folder:
+  `uv run --project certinia-i18n-explorer python -m certinia_i18n_explorer.sf_auth check [--fix] [--data-dir DIR]`.
   A run opens Salesforce through `SfRest.frontdoor` (`server.salesforce` builds the run's one `Connector` and the
   opener); it never logs in by itself (the server's stdin is MCP), so a login problem raises `AuthError`
   pointing to `check --fix`, which needs a real console.
   `sf_lang.py` (`LanguageSwitcher`, REST): switches a role's own User language/locale for the passes and restores it;
+  before the first switch it writes the language note (`<data>/language-pending/<username>.json`, helpers in
+  `sf_auth`), removed after the restore's read-back; while a note stays, `start` refuses and `sf_auth check` reports
+  `language` (`--fix` writes the usual pair back);
   `languages.yaml` (default locale, `expect` per language) ships with the package.
   `usecases.py`: `usecases/<ID>.md` of the working folder (front matter `role` only, `# <ID> <title>`, free-text
   body), read and validated for `start_run --usecase ID` (it sets the role; a run always starts on home; the agent

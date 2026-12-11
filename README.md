@@ -22,10 +22,17 @@ New to the plugin? [Getting started](docs/getting-started.md) takes you from not
 
   | Path | What it is |
   |---|---|
-  | `config/run.yaml` | The sandbox's `instance_url` and, per role (`staff`, `manager`), the sf CLI alias and the username (a template: `examples/run.yaml`). |
+  | `config/run.yaml` | The sandbox's `instance_url` and, per role (`staff`, `manager`), the username and, optionally, the sf CLI alias (a template: `examples/run.yaml`). |
   | `usecases/<ID>.md` | The use cases ([format](#writing-a-use-case)). |
-  | `.tools/sf.ps1` | Launcher of the project-local Salesforce CLI (`sf`) installed in `.tools/sf`; its login data stays in `.tools/sf-home`. Needs Node.js. |
   | `i18n-explorer-runs/` | Where the runs are written. Created by the first run. |
+
+- No Node.js and no PowerShell 7: the plugin runs Salesforce's own sf CLI (it ships its Node) from its data folder,
+  `~/.claude/plugins/data/<plugin id>/sf/`, and keeps the roles' logins beside it in `sf-home/`. Install it once
+  (about 2 minutes, 250 MB), after Claude Code has started once with the plugin (that creates the data folder):
+
+  ```powershell
+  uv run --project certinia-i18n-explorer python -m certinia_i18n_explorer.sf_cli install
+  ```
 
 - Two sandbox users: **staff** (enters and submits the timesheet) and **manager** (the staff user's
   People Manager; the cleanup uses it to reject a Submitted timecard).
@@ -53,14 +60,15 @@ for each tool, add `mcp__plugin_certinia-i18n-explorer_explorer` to `permissions
 
 The plugin reads each role's access token from the sf CLI login (kept in memory, never written) and uses it for
 the one-time link that opens Salesforce, the cleanup and the language switch, so each role must be logged in once.
-In the working folder:
+The CLI must be installed first (above). In the working folder:
 
 ```powershell
 uv run --project certinia-i18n-explorer python -m certinia_i18n_explorer.sf_auth check --fix
 ```
 
-`check` alone only reports each role (`ok`, `not-logged-in`, `re-login`, `wrong-user`, ...) and prints the
-command to fix it. With `--fix`, for each role that needs it, the command opens a browser and you log in as
+`check` alone only reports each role (`ok`, `not-logged-in`, `re-login`, `wrong-user`, `language`, ...) and
+prints the command to fix it. An `ok` row shows the user's language and locale (and says so when it is not
+English); `language` means a run did not put the language back. With `--fix`, for each role that needs it, the command opens a browser and you log in as
 that role's user. Log out of Salesforce in that browser first (or add `--browser chrome|edge|firefox` to
 pick another one), because Salesforce reuses the browser's session. It needs a real console. The refresh
 token can expire or be revoked, so run `check` before a series of runs. A run itself never logs in: it stops
@@ -167,9 +175,15 @@ Before each pass the server **cleans that week** (only the run user's own timeca
 So a run leaves the last pass's timecard in the week (the next run's cleanup removes it) and Canceled
 timecards accumulate; both are expected. The server also switches the user's **language and locale** for the
 passes (English baseline `en_US:en_CA`, then the target) and restores the original ones when the run ends,
-also after an error. If restoring fails, `report.md` says so (`language_restored: false`) and the next run
-with `--lang` refuses to start until the user's language is set back by hand. Tokens and login links never
+also after an error. Before the first switch it notes the original pair in the plugin's data folder
+(`language-pending/<username>.json`) and removes the note once the restore is read back. If restoring fails,
+`report.md` says so (`language_restored: false`), `sf_auth check` reports the role as `language` (usual and
+current pair), `sf_auth check --fix` puts the usual pair back, and until then a run with `--lang` refuses to
+start, also from another session. Tokens and login links never
 reach the run folder.
+
+The logins sit in `~/.claude/plugins/data/<plugin id>/sf-home` and work like your Salesforce session: do not copy,
+zip or sync that folder.
 
 ## Limitations
 
@@ -185,13 +199,17 @@ reach the run folder.
 | Symptom | Fix |
 |---|---|
 | The run stops with an auth error | Run the `sf_auth check --fix` command above. |
+| "the sf CLI is not installed" | Run the `sf_cli install` command printed in the message (see "What you need"). |
+| "no plugin data folder found" / "two plugin data folders found" | Start Claude Code with the plugin once, or pass `--data-dir "<folder>"` (to `sf_cli install` and `sf_auth check`) with the plugin's data folder: `~/.claude/plugins/data/certinia-i18n-explorer-certinia-i18n-explorer` for a marketplace install, `...-inline` for `--plugin-dir`. |
 | `/i18n-explore` is not found | Start Claude Code in the working folder: with `--scope local` the plugin is enabled there only. `/plugin` lists it as enabled. If another plugin has the same command, use `/certinia-i18n-explorer:i18n-explore`. |
 | "Agent … would be spawned with zero tools" | The plugin's server was not connected yet (the Python environment was still installing). Wait until `/mcp` shows `plugin:certinia-i18n-explorer:explorer` as connected and run again. If hooks are off (`disableAllHooks`), the hook cannot wait for it. |
 | `/mcp` shows the server as failed | Select it and reconnect. On a first start set `MCP_TIMEOUT` as above. Check `uv --version` in the terminal Claude Code was started from. |
 | After an update, a new session starts without the server (Windows) | Another Claude Code session of this folder keeps the plugin's Python environment in use. Close it and restart Claude Code. |
 | "Chromium is not installed" | The hook could not download it (network). Restart Claude Code, or run the command the message prints. |
 | Every tool call asks for approval | Add `mcp__plugin_certinia-i18n-explorer_explorer` to `permissions.allow`. |
-| `--lang` is refused | The language is not in `languages.yaml`, or it is the baseline's language, or the previous run did not restore the user's language. The message says which. |
+| `--lang` is refused | The language is not in `languages.yaml`, or it is the baseline's language, or a previous run did not restore the user's language. The message says which. |
+| `sf_auth check` shows `language` | A run switched the user's language and did not put it back (the run failed to restore it, or it was stopped). Run `sf_auth check --fix`: it sets the usual language and locale back. |
+| A run stops at once with "zero tools", and `/mcp` never shows the server starting | Claude Code may have marked the server as needing a login: remove the `plugin:certinia-i18n-explorer:explorer` entry from `~/.claude/mcp-needs-auth-cache.json` and start Claude Code again. |
 | The cleanup stops the pass | The week holds a timecard in a status the cleanup does not handle, or a Submitted one with no manager role in `config/run.yaml`. The message lists the Ids and statuses. |
 | The report's status is `incomplete` | The agent stopped before `finish` (rate limit, interruption). The findings so far are in the report. |
 | `report.md` shows "used: not observed" | The `SubagentStop` hook did not run (hooks off, interrupted run) or the transcript could not be read. |

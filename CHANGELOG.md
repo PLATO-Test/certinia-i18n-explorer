@@ -4,6 +4,40 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.17.0] - 2026-12-10
+
+### Changed
+
+- **The sf CLI and its login live in the plugin's data folder; no `pwsh`, no `.tools/sf.ps1`, no Node.js.** New
+  `sf_cli.py`: `python -m certinia_i18n_explorer.sf_cli install` downloads Salesforce's standalone sf CLI
+  (2.161.16, sha256 checked, 40 MB, about 2 minutes to unpack) into `${CLAUDE_PLUGIN_DATA}/sf/<version>/`, and runs it as
+  its own `node.exe run.js` with `HOME` and `USERPROFILE` set to `<data>/sf-home` (the logins) and
+  `SF_DATA_DIR`/`SF_CACHE_DIR` there too. The install is locked, writes through long `\\?\` paths, skips links and
+  checks `--version` before it publishes the folder; older version folders are kept.
+- `sf_auth`: `--data-dir`; the data folder is `--data-dir`, else `CLAUDE_PLUGIN_DATA`, else the one folder found under
+  `~/.claude/plugins/data`. The `alias` of a role is optional (`<org>-<role>`, `<org>` the My Domain name). A
+  `sf_command` in `run.yaml` is still run as written, so `[pwsh, -NoProfile, -File, .tools/sf.ps1]` keeps working.
+  Fix texts name the command with the data folder in use; `login_cmd` and `default_sf` are gone.
+- A missing CLI: `start_run` answers `run_not_started` with the install command; `sf_auth check` exits 2.
+- Token-shaped text (`00D...!...`, `5Aep...`) in an sf CLI error is masked before it reaches a check result or
+  `AuthError`. A file error during `sf_cli install` (access denied, disk full) prints a message, not a traceback.
+
+### Added
+
+- **The language check.** `sf_auth check` shows each role's language and locale (`, en_US:en_CA`; "not English"
+  when it is not). Before a run first switches a role's language it notes the original pair in
+  `<data folder>/language-pending/<username>.json`; the note goes once the restore is read back. A note that stays
+  (the restore failed, or the run was killed) makes `check` report `language` with the usual and the current pair,
+  `check --fix` writes the usual pair back (`sf data update record` on the role's own User, then a read-back), and a
+  new `--lang` run refuses to start until then, also from another session (before, only the same server knew).
+
+### Moving an existing login
+
+Close every Claude Code session, then run `sf_cli install`. Copy `<working folder>\.tools\sf-home\.sfdx` to
+`<data folder>\sf-home\.sfdx` only if that does not exist yet (each login is encrypted with the `key.json` beside it,
+so two stores cannot be merged; otherwise log in again with `check --fix`). Keep the aliases in `run.yaml`, then run
+`sf_auth check`.
+
 ## [0.16.1] - 2026-12-10
 
 ### Changed

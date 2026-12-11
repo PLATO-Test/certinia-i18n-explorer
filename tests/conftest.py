@@ -32,6 +32,13 @@ def salesforce_site(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_plugin_data(monkeypatch):
+    """No data folder unless a test sets one: main() of sf_auth / sf_cli sets CLAUDE_PLUGIN_DATA, and the
+    language notes live there. monkeypatch restores the variable after the test."""
+    monkeypatch.delenv("CLAUDE_PLUGIN_DATA", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def no_unexpected_salesforce_request():
     """A request the fake Salesforce refused fails the test, even where the code under test catches the error."""
     sfdoubles.REGISTRY.clear()

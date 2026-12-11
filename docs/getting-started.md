@@ -2,33 +2,25 @@
 
 From nothing to a first `report.md`, on Windows, in PowerShell. You need a Claude subscription and access
 to the plugin's repository and to the sandbox's two users (staff and manager). Ask the Test Lead for the
-working folder (it holds `config/run.yaml`, `usecases/` and `.tools/sf.ps1`) and for the two users' passwords.
+working folder (it holds `config/run.yaml` and `usecases/`) and for the two users' passwords.
 
 ## Step 1. Install the tools
 
 ```powershell
 irm https://claude.ai/install.ps1 | iex
 winget install --id=astral-sh.uv -e
-winget install --id=OpenJS.NodeJS.LTS -e
 ```
 
 Open a new terminal so it finds the programs, then log in to Claude Code once: run `claude`, log in
 with your Claude account, type `/exit`.
 
-**Check:** `claude --version`, `uv --version` (0.9.0 or later) and `node --version` each print a version.
+**Check:** `claude --version` and `uv --version` (0.9.0 or later) each print a version.
 
 ## Step 2. Set up the working folder
 
 Use the working folder you were given. It must contain the plugin's repository as a subfolder,
-`certinia-i18n-explorer` (clone it there if it is missing), and the project-local Salesforce CLI:
-
-```powershell
-cd <working-folder>
-npm install --prefix .tools\sf @salesforce/cli
-.tools\sf.ps1 --version
-```
-
-**Check:** the last command prints the CLI's version. `config\run.yaml` names the sandbox and the two roles.
+`certinia-i18n-explorer` (clone it there if it is missing). `config\run.yaml` names the sandbox and the two
+roles. The Salesforce CLI is not part of the working folder: step 4 installs it in the plugin's data folder.
 
 ## Step 3. Install the plugin in the working folder
 
@@ -49,7 +41,18 @@ time to start while the packages install, in `.claude\settings.local.json` of th
 **Check:** `claude plugin list`, run in the working folder, shows `certinia-i18n-explorer` with
 `Status: √ enabled`.
 
-## Step 4. Log in as each role (once)
+## Step 4. Install the Salesforce CLI and log in as each role (once)
+
+First start `claude` in the working folder once and wait until `/mcp` shows
+`plugin:certinia-i18n-explorer:explorer` as connected (this creates the plugin's data folder and installs its
+Python packages and Chromium, a few minutes); then `/exit`. Install the CLI (about 2 minutes, 250 MB):
+
+```powershell
+uv run --project certinia-i18n-explorer python -m certinia_i18n_explorer.sf_cli install
+```
+
+**Check:** it ends with `done: ...\sf\<version>`. The CLI and the logins live in the plugin's data folder
+(`~/.claude/plugins/data/<plugin id>/`), not in the working folder. Then log in:
 
 ```powershell
 uv run --project certinia-i18n-explorer python -m certinia_i18n_explorer.sf_auth check --fix
@@ -125,8 +128,10 @@ claude plugin marketplace remove certinia-i18n-explorer
 
 | What you see | What to do |
 |---|---|
-| `claude`, `uv`, `node` is not recognized | Open a new terminal. |
+| `claude` or `uv` is not recognized | Open a new terminal. |
 | `check` shows `not-logged-in`, `re-login` or `wrong-user` | Run the step 4 `check --fix` command. `wrong-user`: you logged in as another user; log out in that browser and run it again. |
+| "the sf CLI is not installed" | Run the step 4 `sf_cli install` command. |
+| "no plugin data folder found" or "two plugin data folders found" | Start `claude` in the working folder once, or add `--data-dir "<folder>"` to the `sf_cli` and `sf_auth` commands (`~/.claude/plugins/data/certinia-i18n-explorer-certinia-i18n-explorer`, or `...-inline` for `--plugin-dir`). |
 | `check` shows `retry` | A network problem; run it again. |
 | `/i18n-explore` is unknown | Start `claude` in the working folder: the plugin is enabled there only. |
 | `/mcp` shows the plugin's server as failed | Select it and reconnect. Check `uv --version` works in this terminal and that `MCP_TIMEOUT` is set (step 3). |

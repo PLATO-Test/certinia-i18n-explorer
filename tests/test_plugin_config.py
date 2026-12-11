@@ -11,6 +11,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 from helpers import load_sync_venv
+from certinia_i18n_explorer import launcher
 from certinia_i18n_explorer.findings import load_schema
 from certinia_i18n_explorer.options import FLAGS, PRESETS, Preset
 from certinia_i18n_explorer.server import RECORD_AGENT, RECORD_SCHEMA, Explorer
@@ -24,6 +25,7 @@ SKILLS = {"default": ROOT / "skills" / "i18n-explore" / "SKILL.md",
           "opus-medium": ROOT / "skills" / "i18n-explore-opus-medium" / "SKILL.md"}
 # the only frontmatter keys in which the agents of the presets may differ
 PER_PRESET = ("name", "description", "model", "effort")
+PYTHON = "3.14"  # what the hook and the launcher ask uv for: requires-python
 
 
 def frontmatter(path: Path) -> dict[str, str]:
@@ -141,21 +143,32 @@ def test_session_start_hook_syncs_the_servers_environment(monkeypatch):
     (entry,) = hooks["SessionStart"]
     assert set(entry["matcher"].split("|")) == {"startup", "resume"}
     (hook,) = entry["hooks"]
-    assert [hook["command"], *hook["args"]] == ["uv", "run", "--quiet", "--no-project",
+    # one Python for the hook and the launcher: a clean machine downloads it once
+    python = ["--python", PYTHON]
+    assert [hook["command"], *hook["args"]] == ["uv", "run", "--quiet", "--no-project", *python,
                                                 "${CLAUDE_PLUGIN_ROOT}/hooks/sync_venv.py"]
     assert hook["timeout"] > 600  # seconds; a first start downloads Python, packages and Chromium
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert project["requires-python"] == f">={PYTHON},<3.{int(PYTHON.split('.')[1]) + 1}"
 
     sync_venv = load_sync_venv(monkeypatch)
     server = json.loads((ROOT / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["explorer"]
-    # `python -m`, not a console-script launcher: Windows cannot replace a running .exe,
-    # so an update would fail while another session runs the server. -P: the user's
+    # the launcher: standard library only, run as a file with -I (nothing from the working folder)
+    launcher_file = "server/certinia_i18n_explorer/launcher.py"
+    assert [server["command"], *server["args"]] == ["uv", "run", "--quiet", "--no-project", *python, "python", "-I",
+                                                    f"${{CLAUDE_PLUGIN_ROOT}}/{launcher_file}"]
+    assert (ROOT / launcher_file).resolve() == Path(launcher.__file__).resolve()
+    assert launcher.ROOT == ROOT
+    # its child, the real server: `python -m`, not a console-script launcher: Windows cannot replace a
+    # running .exe, so an update would fail while another session runs the server. -P: the user's
     # project folder (the working directory) must not shadow the server's imports.
+    child = launcher.child_command(Path("${CLAUDE_PLUGIN_ROOT}"))
     start = ["python", "-P", "-m", "certinia_i18n_explorer"]
-    assert server["args"][0] == "run" and server["args"][-len(start):] == start
+    assert child[:2] == ["uv", "run"] and child[-len(start):] == start
     assert importlib.util.find_spec("certinia_i18n_explorer.__main__") is not None
-    assert "scripts" not in tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert "scripts" not in project
     # same project options as the server's `uv run`, and the same environment
-    assert sync_venv.command("${CLAUDE_PLUGIN_ROOT}") == ["uv", "sync", *server["args"][1:-len(start)]]
+    assert sync_venv.command("${CLAUDE_PLUGIN_ROOT}") == ["uv", "sync", *child[2:-len(start)]]
     assert sync_venv.warm_up("${CLAUDE_PLUGIN_ROOT}")[-3:] == [
         "-P", "-c", "import certinia_i18n_explorer.server, playwright.async_api, jsonschema"]
     assert sync_venv.environment("${CLAUDE_PLUGIN_DATA}") == str(Path(server["env"]["UV_PROJECT_ENVIRONMENT"]))

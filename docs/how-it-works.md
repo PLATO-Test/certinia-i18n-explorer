@@ -113,10 +113,13 @@ trajectory: per pass the checkpoints, the dialogs by title, the toasts and the c
 
 ## The server's start
 
-Claude Code starts the server with `uv run … python -P -m certinia_i18n_explorer` (not a console script:
-Windows cannot replace a running `.exe`), in a Python environment in the plugin's data folder that all
-sessions share. A `SessionStart` hook (`hooks/`) creates or updates it with `uv sync` before the first prompt,
-installs Chromium after an install or an update, and waits until the session's server has answered, because a
-forked agent gets only the tools connected when its prompt goes through; without that the run fails with
-"spawned with zero tools". The server loads Playwright and jsonschema only when a run starts, so it answers
+Claude Code starts a small launcher (`server/certinia_i18n_explorer/launcher.py`, standard library only), which
+needs nothing but Python. It answers Claude Code at once with the server's tool list and starts the server itself
+with `uv run … python -P -m certinia_i18n_explorer` (not a console script: Windows cannot replace a running
+`.exe`), in a Python environment in the plugin's data folder that all sessions share. When the server answers, the
+launcher passes every message through; a tool call before that waits up to a minute, then says the plugin is still
+preparing. A `SessionStart` hook (`hooks/`) creates or updates the environment with `uv sync` before the first
+prompt, installs Chromium after an install or an update, and waits until the session's server has answered,
+because a forked agent gets only the tools connected when its prompt goes through; without that the run fails
+with "spawned with zero tools". The server loads Playwright and jsonschema only when a run starts, so it answers
 quickly.

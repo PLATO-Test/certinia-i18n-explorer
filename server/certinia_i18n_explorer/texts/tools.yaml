@@ -154,3 +154,5 @@ Repeat what you did in pass 1 and compare. A checkpoint with a name from pass 1 
   error: "error: {message}"
   agent_recorded: "recorded the agent's model and effort level in run {run_id}"
   agent_not_recorded: "nothing recorded: no run of this agent"
+  launcher_preparing: "not started: the plugin is still preparing its environment (the first start after an install or update downloads Python packages and the Chromium browser: about a minute on a fast connection, a few minutes on a slow one). Tell the user to wait a minute and try again."
+  launcher_not_started: "not started: the plugin's server did not start (exit code {code}). Tell the user to run /i18n-setup, or to reconnect the server in /mcp."

@@ -1,7 +1,7 @@
 """SessionStart hook: bring the MCP server's environment up to date before the first prompt.
 
 Claude Code starts the MCP server in parallel with this hook and holds the first prompt
-until the hook finishes. The server's own `uv run` (.mcp.json) waits for the hook's sync
+until the hook finishes. The server's own `uv run` (launcher.child_command) waits for the hook's sync
 and starts once the environment is ready; without the hook, a new or stale environment
 could still be installing when /i18n-explore forks the explorer, which then fails with
 "zero tools". Standard library only: it runs before the environment exists.
@@ -62,7 +62,7 @@ def environment(plugin_data: str) -> str:
 
 
 def command(plugin_root: str) -> list[str]:
-    """`uv sync` with the project options of the server's `uv run` in .mcp.json."""
+    """`uv sync` with the project options of the server's `uv run` (launcher.child_command)."""
     return ["uv", "sync", "--quiet", "--project", plugin_root, "--locked", "--no-dev"]
 
 
@@ -77,7 +77,7 @@ def install_browser(plugin_root: str) -> list[str]:
 
 
 def warm_up(plugin_root: str) -> list[str]:
-    """Import the server in its environment; -P as in .mcp.json, so the working directory is not searched."""
+    """Import the server in its environment; -P as the launcher starts it, so the working directory is not searched."""
     return in_environment(plugin_root, "python", "-P", "-c",
                           "import certinia_i18n_explorer.server, playwright.async_api, jsonschema")
 

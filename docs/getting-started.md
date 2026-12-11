@@ -81,13 +81,15 @@ cd C:\i18n-work
 claude
 ```
 
-Trust the folder. **The first start takes about 5 minutes**: the plugin downloads Python, its packages and Chromium
-(about 350 MB) in the background, with little on screen. Then type `/mcp` (`Esc` closes it).
+Trust the folder. Type `/mcp` (`Esc` closes it).
 
-**You should see** `plugin:certinia-i18n-explorer:explorer` as **connected**.
+**You should see** `plugin:certinia-i18n-explorer:explorer` as **connected**, within seconds.
 
-**If not:** still connecting: wait and check again. Failed: select it and reconnect; if it fails again, `/exit`,
-`claude` again in the same folder, and wait.
+**The first start takes a few minutes more**: the plugin downloads its packages and Chromium (about 350 MB) in the
+background, with little on screen, and your first message waits until it is done.
+
+**If not connected:** still connecting: wait and check again. Failed: select it and reconnect (see
+[Troubleshooting](#troubleshooting)).
 
 The Claude desktop app works too, from this step on: a local Code session on `C:\i18n-work`, the same commands.
 The install (steps 1 and 3) needs PowerShell.
@@ -306,7 +308,8 @@ paste it to whoever helps you.
 | `claude`, `uv` or `git` `is not recognized` | Open a new PowerShell window (or restart the desktop app). |
 | `/i18n-setup` or `/i18n-explore` is unknown | `claude plugin list` must show the plugin enabled; else step 3. If another plugin has the same command: `/certinia-i18n-explorer:i18n-explore`. |
 | `/i18n-setup` cannot find the plugin's Python, or `doctor`: `environment` `fail` | The first start is not finished. Wait until `/mcp` shows the plugin connected; if it never does, restart Claude Code in the working folder. |
-| `/mcp`: the plugin failed | Reconnect it. Then `/i18n-setup` (it sets `MCP_TIMEOUT`) and restart Claude Code. |
+| `/mcp`: the plugin failed | Reconnect it. On a slow connection the first start can miss Claude Code's 30 s: `/i18n-setup` sets `MCP_TIMEOUT` (5 minutes), then restart Claude Code. |
+| A run stops at once: "the plugin is still preparing" | The first start after an install or update is not finished. Wait a minute, run again. |
 | The run stops at once: "spawned with zero tools" | The plugin was not connected yet. Wait for `/mcp` to show it connected, then run again. |
 | The run stops at once and `/mcp` never shows the plugin starting; `doctor`: `mcp cache` `fail` | Claude Code marked the plugin as needing a login. `/i18n-setup` (it offers to clear the mark), then restart Claude Code. If it comes back, close every session first. |
 | Every step of a run asks for approval; `doctor`: `settings` `warn` | `/i18n-setup`, say yes to the settings, restart Claude Code. |

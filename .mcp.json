@@ -5,14 +5,12 @@
       "args": [
         "run",
         "--quiet",
-        "--project",
-        "${CLAUDE_PLUGIN_ROOT}",
-        "--locked",
-        "--no-dev",
+        "--no-project",
+        "--python",
+        "3.14",
         "python",
-        "-P",
-        "-m",
-        "certinia_i18n_explorer"
+        "-I",
+        "${CLAUDE_PLUGIN_ROOT}/server/certinia_i18n_explorer/launcher.py"
       ],
       "env": {
         "UV_PROJECT_ENVIRONMENT": "${CLAUDE_PLUGIN_DATA}/venv",

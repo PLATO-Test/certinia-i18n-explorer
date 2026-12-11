@@ -14,9 +14,21 @@ Claude Code plugin: an agent explores Certinia PSA in Salesforce (an English pas
 ## Layout
 
 - `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`: the repo is its own marketplace (`source: "./"`).
-- `.mcp.json`: starts the server with `uv run --project ${CLAUDE_PLUGIN_ROOT} --locked --no-dev python -P -m certinia_i18n_explorer`.
-  Not a console script: on Windows a running `Scripts\*.exe` cannot be replaced, so updating the shared venv
-  would fail while another session runs the server. `-P` keeps the user's project folder off `sys.path`.
+- `.mcp.json`: starts `server/certinia_i18n_explorer/launcher.py` with `uv run --no-project --python 3.14 python -I`
+  (standard library only, imports nothing from the package): it answers `server/discover` and `tools/list` at once
+  from `launcher.json` (the server's own answers; regenerate with `python -m certinia_i18n_explorer.launcher_data`
+  after a change to the tools, their texts, the version or mcp: `tests/test_launcher.py` compares), so a first start
+  that still installs packages does not hit Claude Code's 30 s timeout. It starts the real server as a child with
+  `uv run --project <plugin> --locked --no-dev python -P -m certinia_i18n_explorer` and, once the child answers,
+  passes every line through; a `tools/call` before that is held (60 s), then answered with the "preparing" text and
+  never forwarded. One writer thread owns the child's stdin (ordered, never blocking the state lock); held calls are
+  queued before `ready` flips, so nothing overtakes them. The child picks the protocol era from the client's own
+  first request (a held first call sends it a private `server/discover`); a later `initialize` in the stateless era
+  gets the server's own refusal at once (Claude Code's fallback when its discover probe timed out). A child that
+  exits before it is ready is started again by the next call; one still starting when the client leaves is ended
+  with `taskkill /T` (killing uv leaves its Python running). The child writes the startup markers itself. Claude Code 2.1.346 speaks the stateless protocol (`server/discover`, `_meta` on each request).
+  The server is not a console script: on Windows a running `Scripts\*.exe` cannot be replaced, so updating the
+  shared venv would fail while another session runs the server. `-P` keeps the user's project folder off `sys.path`.
   The venv goes to `${CLAUDE_PLUGIN_DATA}/venv` (`UV_PROJECT_ENVIRONMENT`), the user's project folder
   comes in as `I18N_EXPLORER_PROJECT_DIR`, and `PYTHONDONTWRITEBYTECODE=1` keeps the plugin folder clean.
 - `agents/explorer.md`: the agent prompt. Its `tools:` list, `model:` and `effort:` are checked against the server by `tests/test_plugin_config.py`.
@@ -37,7 +49,7 @@ Claude Code plugin: an agent explores Certinia PSA in Salesforce (an English pas
   prompt is dequeued, and Claude Code's `alwaysLoad` wait ends after 5 s. The server writes
   `${CLAUDE_PLUGIN_DATA}/ready/<CLAUDE_CODE_SESSION_ID>.starting|.ready` (`startup.py`); keep Playwright and
   jsonschema out of the server's import path, so it answers before loading them.
-  The script is standard library only; a test keeps its uv options in line with `.mcp.json`.
+  The script is standard library only; a test keeps its uv options and Python request in line with the launcher's.
   A `SubagentStop` hook (type `mcp_tool`) calls the server's `record_agent` when an explorer agent stops:
   `observe.py` reads the model and effort level actually used from the agent's transcript.
 - `server/certinia_i18n_explorer/`: all logic. `session.py` (dispatch, budget accounting, trajectory, outputs),

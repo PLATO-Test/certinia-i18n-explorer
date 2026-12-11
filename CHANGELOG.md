@@ -4,6 +4,23 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.18.3] - 2026-12-11
+
+### Fixed
+
+- **The first start no longer times out.** On a new machine Claude Code gave up on the plugin's server after 30 s
+  (`/mcp`: failed, reconnect needed), because `uv run` had to download Python and the packages first. `.mcp.json`
+  now starts a launcher (`server/certinia_i18n_explorer/launcher.py`, standard library only) that needs only
+  Python: it answers Claude Code's `server/discover` and `tools/list` at once, from the server's own answers
+  captured in `launcher.json` (`python -m certinia_i18n_explorer.launcher_data`; a test captures again and
+  compares), and starts the real server as before. Once the server answers, every message passes through as it
+  is. A tool call before that waits up to a minute, then says the plugin is still preparing; it is never run
+  later. On a machine without Python the plugin connects after about 6 s (the Python download) instead of failing.
+- The `SessionStart` hook asks uv for Python 3.14, as the launcher and the server do. Before, a machine without
+  Python downloaded two (the newest one for the hook), and the hook started about 20 s later.
+- `docs/getting-started.md`: step 4 (connected within seconds; the first message waits for the preparation),
+  troubleshooting rows for a failed first start on a slow connection (`MCP_TIMEOUT`) and for "still preparing".
+
 ## [0.18.2] - 2026-12-11
 
 ### Added

@@ -15,15 +15,18 @@ New to the plugin? [Getting started](docs/getting-started.md) takes you from not
 
 - Windows 10 or 11, with PowerShell.
 - [Claude Code](https://claude.com/claude-code) with a Claude subscription login. No API key.
+- [Git for Windows](https://git-scm.com/download/win) (`winget install --id=Git.Git -e`): Claude Code uses it to
+  download the plugin from GitHub.
 - [uv](https://docs.astral.sh/uv/) 0.9.0 or later. It runs the plugin's Python 3.14 server and downloads
   Python if needed.
-- The **working folder**: the folder you start Claude Code in. It holds what is specific to your sandbox,
-  and this plugin is installed for it:
+- Your own **working folder**: the folder you create and start Claude Code in. Nobody hands it out. It holds
+  what is specific to your sandbox, and this plugin is installed for it ([Getting started](docs/getting-started.md#step-2-create-your-working-folder)
+  creates it step by step):
 
   | Path | What it is |
   |---|---|
-  | `config/run.yaml` | The sandbox's `instance_url` and, per role (`staff`, `manager`), the username and, optionally, the sf CLI alias (a template: `examples/run.yaml`). |
-  | `usecases/<ID>.md` | The use cases ([format](#writing-a-use-case)). |
+  | `config/run.yaml` | The sandbox's `instance_url` and, per role (`staff`, `manager`), the username and, optionally, the sf CLI alias (you write it; `examples/run.yaml` is a commented sample). |
+  | `usecases/<ID>.md` | Your use cases ([format](#writing-a-use-case)). |
   | `i18n-explorer-runs/` | Where the runs are written. Created by the first run. |
 
 - No Node.js and no PowerShell 7: the plugin runs Salesforce's own sf CLI (it ships its Node) from its data folder,
@@ -31,23 +34,23 @@ New to the plugin? [Getting started](docs/getting-started.md) takes you from not
   (about 2 minutes, 250 MB), after Claude Code has started once with the plugin (that creates the data folder):
 
   ```powershell
-  uv run --project certinia-i18n-explorer python -m certinia_i18n_explorer.sf_cli install
+  uv run --project $plugin python -m certinia_i18n_explorer.sf_cli install
   ```
 
-- Two sandbox users: **staff** (enters and submits the timesheet) and **manager** (the staff user's
+- Two sandbox users of your own (the Salesforce admins issue them): **staff** (enters and submits the timesheet) and **manager** (the staff user's
   People Manager; the cleanup uses it to reject a Submitted timecard).
 
 ## Install
 
-In the working folder, from a clone of this repository (the path is where you cloned it):
+In the working folder:
 
 ```powershell
-claude plugin marketplace add ./certinia-i18n-explorer
+claude plugin marketplace add PLATO-Test/certinia-i18n-explorer
 claude plugin install certinia-i18n-explorer@certinia-i18n-explorer --scope local
 ```
 
 `--scope local` enables the plugin in this folder only, for you. To try the plugin without installing it,
-start Claude Code with `claude --plugin-dir ./certinia-i18n-explorer`. Check with `/plugin` and `/mcp`
+start Claude Code with `claude --plugin-dir <a clone of this repository>`. Check with `/plugin` and `/mcp`
 (`plugin:certinia-i18n-explorer:explorer` is connected).
 
 Nothing else to install by hand: a `SessionStart` hook creates the plugin's Python environment with uv and
@@ -63,7 +66,7 @@ the one-time link that opens Salesforce, the cleanup and the language switch, so
 The CLI must be installed first (above). In the working folder:
 
 ```powershell
-uv run --project certinia-i18n-explorer python -m certinia_i18n_explorer.sf_auth check --fix
+uv run --project $plugin python -m certinia_i18n_explorer.sf_auth check --fix
 ```
 
 `check` alone only reports each role (`ok`, `not-logged-in`, `re-login`, `wrong-user`, `language`, ...) and
@@ -82,7 +85,7 @@ Start Claude Code in the working folder and check `/mcp`. Then:
 /i18n-explore --usecase UC-01 --lang fr:fr_CA
 ```
 
-Check the use cases first: `uv run --project certinia-i18n-explorer python -m certinia_i18n_explorer.usecases check`.
+Check the use cases first: `uv run --project $plugin python -m certinia_i18n_explorer.usecases check`.
 
 The run happens in a separate agent context; your session gets only a summary and the path to `report.md`.
 A run takes about 5 to 10 minutes.

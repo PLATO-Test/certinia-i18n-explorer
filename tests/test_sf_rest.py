@@ -358,6 +358,7 @@ class Target(BaseHTTPRequestHandler):
     seen = []
 
     def _answer(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
         Target.seen.append((self.command, self.path, self.headers.get("Authorization")))
         self.send_response(200)
         self.send_header("Content-Length", "2")
@@ -384,6 +385,7 @@ def test_a_redirect_is_not_followed_and_the_target_gets_no_request(status):
 
     class Redirect(BaseHTTPRequestHandler):
         def _answer(self):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
             self.send_response(status)
             self.send_header("Location", f"http://127.0.0.1:{target.server_port}/stolen")
             self.send_header("Content-Length", "0")

@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.17.1] - 2026-12-11
+
+### Changed
+
+- Docs: each person creates their own working folder; nobody hands one out. Getting started step 2 makes the
+  folder and gives the text of `config/run.yaml` (the sandbox URL, the staff and manager users) and of a first
+  use case. Nothing is cloned or copied: the plugin is installed from the GitHub marketplace
+  (`claude plugin marketplace add PLATO-Test/certinia-i18n-explorer`) and the setup commands run from the folder
+  Claude Code downloads it to (`$plugin`). The README says the same.
+
 ## [0.17.0] - 2026-12-10
 
 ### Changed

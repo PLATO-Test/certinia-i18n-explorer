@@ -26,13 +26,13 @@ from certinia_i18n_explorer.sf_rest import DATA, Connector, Response, cli_token
 from certinia_i18n_explorer.texts import load_texts
 
 FIXTURE = Path(__file__).parent / "fixtures" / "user_locale_describe.json"
-INSTANCE = "https://example.my.salesforce.com"
+INSTANCE = "https://example.sandbox.my.salesforce.com"
 ROLE = Role("staff", "ts-staff", "staff@example.com.test")
 USER_ID = "005FAKE0000001"
 FAKE_TOKEN = "00DFAKE!fake-access-token"
 MANAGER_TOKEN = "00DFAKE!fake-manager-token"
 FRONTDOOR_SECRET = "otpFAKE0123456789"  # a one-time login token the browser knows (BrowserSession._secrets)
-FRONTDOOR_URL = f"https://example.my.salesforce.com/secur/frontdoor.jsp?otp={FRONTDOOR_SECRET}&startURL=%2F"
+FRONTDOOR_URL = f"https://example.sandbox.my.salesforce.com/secur/frontdoor.jsp?otp={FRONTDOOR_SECRET}&startURL=%2F"
 SINGLEACCESS = "/services/oauth2/singleaccess"
 REGISTRY = []  # every fake org created in a test: conftest.py checks that none saw an unexpected request
 
@@ -76,8 +76,9 @@ class FakeOrg:
 
     def __init__(self, language="en_US", locale="en_CA", username="staff@example.com.test",
                  fail_update=None, ignore_update=False, stale_reads=0, expire_after=None, refresh_fails=(), echo_token=False,
-                 frontdoor_uri=FRONTDOOR_URL, inactive=False):
+                 frontdoor_uri=FRONTDOOR_URL, inactive=False, sandbox=True):
         self.pair = Pair(language, locale)
+        self.sandbox = sandbox  # userinfo names a sandbox domain (else a production one)
         self.username = username
         self.fail_update = fail_update  # a predicate on "LanguageLocaleKey=fr LocaleSidKey=fr_CA", or None
         self.ignore_update = ignore_update
@@ -172,7 +173,7 @@ class FakeOrg:
         if (method, path) == ("GET", "/services/oauth2/userinfo"):
             user_id, username = self._user(alias)  # a token answers for its own user
             return _json(200, {"user_id": user_id, "preferred_username": username, "organization_id": "00DFAKE",
-                               "active": not self.inactive})
+                               "active": not self.inactive, "urls": org_urls(self.sandbox)})
         if (method, path) == ("GET", SINGLEACCESS):
             self._staff_only(alias, "singleaccess")
             self._check(body is not None, "singleaccess without redirect_uri")
@@ -535,7 +536,12 @@ class FakeSf:
         return 0, {"status": 0, "result": {"records": [record]}}
 
 
-def link_transport(sf, fail=None):
+def org_urls(sandbox=True):
+    """userinfo's `urls`: the org's own domain, a sandbox's or a production one."""
+    return {"custom_domain": INSTANCE if sandbox else "https://example.my.salesforce.com"}
+
+
+def link_transport(sf, fail=None, sandbox=True):
     """A REST transport for the login link: userinfo by token, singleaccess answers a frontdoor URL.
     `fail`: an HTTP status that singleaccess answers instead, or "network" (no answer at all)."""
     from certinia_i18n_explorer.sf_rest import NetworkError
@@ -545,7 +551,8 @@ def link_transport(sf, fail=None):
         alias = request.headers["Authorization"].removeprefix("Bearer 00DFAKE!token-")
         username = sf.aliases[alias]
         if path == "/services/oauth2/userinfo":
-            return _json(200, {"user_id": sf.users[username]["Id"], "preferred_username": username, "active": True})
+            return _json(200, {"user_id": sf.users[username]["Id"], "preferred_username": username, "active": True,
+                               "urls": org_urls(sandbox)})
         if path == SINGLEACCESS:
             if fail == "network":
                 raise NetworkError("getaddrinfo ENOTFOUND example.my.salesforce.com")

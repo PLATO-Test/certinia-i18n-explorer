@@ -11,8 +11,8 @@ class FakeClock:
         return self.now
 
 
-def test_the_readme_states_the_default_limits():
-    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+def test_the_docs_state_the_default_limits():
+    readme = (Path(__file__).resolve().parents[1] / "docs" / "getting-started.md").read_text(encoding="utf-8")
     for option, value in Limits().as_dict().items():
         assert f"| `--{option.replace('_', '-')}` | {value:g} |" in readme, option
 

@@ -21,7 +21,7 @@ MCP server  ──►  Salesforce REST API (the cleanup and the language switch,
 which also refreshes a stale one); the tokens of the run's roles are fetched in parallel while the browser starts.
 Everything else is direct REST calls from the server (about 0.3 s each, against 4-12 s per sf CLI call): the
 cleanup, the language switch and the browser's one-time login link (`/services/oauth2/singleaccess`, the endpoint
-`sf org open` uses, after a check that the token belongs to the configured, active user). The
+`sf org open` uses, after a check that the token belongs to the configured, active user of a sandbox). The
 token is fetched once per role per run, kept in memory only and never written anywhere: it is redacted from
 every output. An expired token is refreshed once; if that does not help, the pass stops and says to run
 `/i18n-setup`. A read is retried on a network error; a write never is.
@@ -52,7 +52,7 @@ checkpoint when it made the finding at one. A finding about the English version 
 Saved and Rejected timecards are deleted; a Submitted one is rejected by the manager role through the REST
 API (the run user's `Manager`, matched to a role of `config/run.yaml`) and deleted; an Approved one is adjusted
 to Canceled in Timesheet Entry; a Canceled one stays. Anything else stops the pass. Every check comes
-before the first write, and writes are by Ids the scan found. See [Safety](../README.md#safety-what-a-run-changes-in-the-sandbox).
+before the first write, and writes are by Ids the scan found. See [What a run changes in the sandbox](getting-started.md#what-a-run-changes-in-the-sandbox).
 
 ## The agent
 
@@ -99,7 +99,7 @@ Tools: `navigate`, `click`, `fill`, `select`, `press`, `read_page`, `screenshot`
 
 `usecases/<ID>.md` of the working folder: a front matter with the `role`, a heading `# <ID> <title>`, and a
 free-text body. The server validates it at `start_run` (`usecases check` validates all of them) and gives
-the body to the agent at `start_run` and `next_pass`. See [Writing a use case](../README.md#writing-a-use-case).
+the body to the agent at `start_run` and `next_pass`. See [Write your use case](getting-started.md#step-6-write-your-use-case).
 
 ## The outputs
 

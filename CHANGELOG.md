@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.18.2] - 2026-12-11
+
+### Added
+
+- **Production orgs are refused.** `config/run.yaml` (so `/i18n-setup`, `doctor` and every run) takes only a sandbox
+  URL, `https://<name>.sandbox.my.salesforce.com`; `setup config` refuses a production My Domain or Lightning URL.
+  And the org itself must say it is a sandbox: the userinfo answer the plugin already gets before its first change
+  (the user check before the language switch and the cleanup, and before every login link) must name a
+  `*.sandbox.my.salesforce.com` domain (`urls.custom_domain`). No extra request and no new permission
+  (`SELECT IsSandbox FROM Organization` needs View Setup and Configuration, which the test users do not have).
+  `doctor` shows `sandbox` in each role row.
+- `docs/salesforce-admins.md`: a one-page checklist for the Salesforce admins who issue the sandbox users (a staff
+  and a manager user per person, their access, the data, and what a run changes in the sandbox).
+
+### Changed
+
+- `docs/getting-started.md` rewritten along the install path: before you start (including a first login per user
+  and "a sandbox only"), install, `/i18n-setup`, first run, use cases, the report, logins and security, update,
+  uninstall, and one troubleshooting table from what the person sees (`doctor` first). Each step: what to do, what
+  you should see, what to do if not, with the real output of the commands. It now holds the run options, the
+  presets, what a run changes in the sandbox (the cleanup and the language switch only with `--lang`) and the run
+  folder's files.
+- `README.md` is a short overview that points to the docs.
+
 ## [0.18.1] - 2026-12-11
 
 ### Changed

@@ -222,12 +222,20 @@ roles:
     assert sf is None and [r.alias for r in roles] == ["platotech--test-staff", "certinia-manager"]
 
 
-def test_alias_cannot_be_derived_from_a_foreign_url(tmp_path):
-    cfg = write_config(tmp_path, "instance_url: https://login.example.com\nroles: {staff: {username: a@x.com}}")
-    with pytest.raises(sf_auth.ConfigError, match="alias"):
+@pytest.mark.parametrize("url", ["https://acme.my.salesforce.com", "https://login.salesforce.com",
+                                 "https://test.salesforce.com", "https://acme.develop.my.salesforce.com",
+                                 "https://login.example.com", "http://acme.sandbox.my.salesforce.com",
+                                 "https://acme.sandbox.my.salesforce.com.evil.com"])
+def test_load_config_refuses_a_url_that_is_not_a_sandbox(tmp_path, url):
+    cfg = write_config(tmp_path, f"instance_url: {url}\nroles: {{staff: {{alias: a, username: a@x.com}}}}")
+    with pytest.raises(sf_auth.ConfigError, match="is not a sandbox URL: this tool works only with a Salesforce sandbox"):
         sf_auth.load_config(cfg)
-    ok = write_config(tmp_path, "instance_url: https://login.example.com\nroles: {staff: {alias: a, username: a@x.com}}")
-    assert sf_auth.load_config(ok)[2][0].alias == "a"
+
+
+@pytest.mark.parametrize("url", ["https://acme--uat.sandbox.my.salesforce.com", "https://ACME.Sandbox.My.Salesforce.com/"])
+def test_load_config_takes_a_sandbox_url(tmp_path, url):
+    cfg = write_config(tmp_path, f"instance_url: {url}\nroles: {{staff: {{username: a@x.com}}}}")
+    assert sf_auth.load_config(cfg)[0] == url
 
 
 @pytest.mark.parametrize("status", ["not-logged-in", "re-login", "wrong-user"])

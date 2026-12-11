@@ -31,7 +31,9 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import quote, urlsplit
 
-from .sf_auth import FIX_WRONG_USER, AuthError, Result, Role, Runner, _failure, fix_cmd
+from .sf_auth import FIX_WRONG_USER, NOT_SANDBOX, SANDBOX_URL_RE, AuthError, Result, Role, Runner, _failure, fix_cmd
+
+NOT_SANDBOX_CODE = "not_sandbox"
 
 API_VERSION = "v68.0"
 DATA = f"/services/data/{API_VERSION}"
@@ -233,6 +235,7 @@ class SfRest:
             user_id, username = (info or {}).get("user_id"), (info or {}).get("preferred_username")
             if not user_id or not username:
                 raise RestError(200, "invalid_answer", "GET services/oauth2/userinfo: no user_id or username")
+            check_sandbox_org(info)
             self._whoami = (str(user_id), str(username))
         return self._whoami
 
@@ -252,6 +255,7 @@ class SfRest:
         user_id, username = info.get("user_id"), info.get("preferred_username")
         if not user_id or not username:
             raise RestError(200, "invalid_answer", "GET services/oauth2/userinfo: no user_id or username")
+        check_sandbox_org(info)
         self._whoami = (str(user_id), str(username))
         if str(username).lower() != self.role.username.lower():
             raise AuthError(Result(self.role.name, self.role.alias, "wrong-user",
@@ -328,6 +332,18 @@ class SfRest:
 
     def post(self, path: str, body: dict) -> Any:
         return self._send("POST", f"{DATA}{path}", body)
+
+
+def check_sandbox_org(info: dict) -> None:
+    """The token's org is a sandbox: Salesforce names its own domain in userinfo (`urls.custom_domain`), and only a
+    sandbox has a *.sandbox.my.salesforce.com domain. No extra request: every userinfo answer is checked, and one
+    always comes before the first change (whoami before the language switch and the cleanup, the identity check
+    before the login link)."""
+    urls = info.get("urls") if isinstance(info.get("urls"), dict) else {}
+    domain = urls.get("custom_domain")
+    if not isinstance(domain, str) or not SANDBOX_URL_RE.match(domain):
+        raise RestError(200, NOT_SANDBOX_CODE, f"Salesforce says this org is {domain or 'of unknown domain'}, not a "
+                        f"sandbox: {NOT_SANDBOX}")
 
 
 def _segment(value: str) -> str:

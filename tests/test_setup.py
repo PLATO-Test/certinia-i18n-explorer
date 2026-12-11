@@ -13,7 +13,7 @@ from sfdoubles import (FRONTDOOR_SECRET, INSTANCE, LOGIN_ACCESS, LOGIN_REFRESH, 
                        link_transport, sf_error)
 
 ROOT = Path(__file__).resolve().parents[1]
-URL = "https://example.my.salesforce.com"
+URL = "https://example.sandbox.my.salesforce.com"
 FAKE_VERSION = "9.9.9"
 
 
@@ -89,6 +89,14 @@ def test_config_turns_a_lightning_url_into_the_my_domain_url_and_says_so(work, d
 def test_config_refuses_a_bad_url_with_an_example(work, data, capsys, url):
     code, out = run_setup(work, data, "config", "--instance-url", url, "--staff", "a@x.com", "--manager", "b@x.com", capsys=capsys)
     assert code == 2 and "Example: https://<name>.sandbox.my.salesforce.com" in out
+    assert not (work / "config").exists()
+
+
+@pytest.mark.parametrize("url", ["https://acme.my.salesforce.com", "https://acme.lightning.force.com/lightning/page/home",
+                                 "https://acme.develop.my.salesforce.com"])
+def test_config_refuses_a_production_url(work, data, capsys, url):
+    code, out = run_setup(work, data, "config", "--instance-url", url, "--staff", "a@x.com", "--manager", "b@x.com", capsys=capsys)
+    assert code == 2 and "is not a sandbox: this tool works only with a Salesforce sandbox" in out
     assert not (work / "config").exists()
 
 
@@ -422,10 +430,28 @@ def test_doctor_all_ok(work, data, tmp_path, monkeypatch, capsys):
     code, out = doctor(work, data, sf, capsys)
     assert code == 0, out
     assert "To fix:" not in out
-    assert f"{STAFF_USER}, en_US:en_CA, own User editable, login link ok, Manager: manager" in out
-    assert f"{MANAGER_USER}, en_US:en_CA, own User editable, login link ok" in out
+    assert f"{STAFF_USER}, en_US:en_CA, own User editable, login link ok, sandbox, Manager: manager" in out
+    assert f"{MANAGER_USER}, en_US:en_CA, own User editable, login link ok, sandbox" in out
     assert all(not re.search(r"\b(fail|retry)\b", line) for line in out.splitlines())
     assert FRONTDOOR_SECRET not in out and "frontdoor" not in out
+
+
+def test_doctor_fails_an_org_that_says_it_is_not_a_sandbox(work, data, tmp_path, monkeypatch, capsys):
+    sf = world(work, data, tmp_path, monkeypatch)
+    code, out = doctor(work, data, sf, capsys, transport=link_transport(sf, sandbox=False))
+    assert code == 1
+    assert re.search(r"role staff\s+fail\s+Salesforce says this org is https://example.my.salesforce.com, not a "
+                     r"sandbox: this tool works only with a Salesforce sandbox", out)
+    assert "use a sandbox: run /i18n-setup with the sandbox's URL" in out
+
+
+def test_doctor_fails_a_config_with_a_production_url(work, data, tmp_path, monkeypatch, capsys):
+    sf = world(work, data, tmp_path, monkeypatch)
+    path = work / "config" / "run.yaml"
+    path.write_text(path.read_text(encoding="utf-8").replace("example.sandbox.my", "example.my"), encoding="utf-8")
+    code, out = doctor(work, data, sf, capsys)
+    assert code == 1 and re.search(r"config\s+fail\s+https://example.my.salesforce.com is not a sandbox URL", out)
+    assert re.search(r"role staff\s+skip", out)
 
 
 @pytest.mark.parametrize("make,status,fix_start", [

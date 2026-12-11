@@ -17,6 +17,7 @@ from certinia_i18n_explorer.sf_rest import (DATA, READ_ATTEMPTS, Connector, Netw
 INSTANCE = "https://example.my.salesforce.com"
 ROLE = Role("staff", "ts-staff", "staff@example.com.test")
 OTHER = Role("manager", "ts-manager", "manager@example.com.test")
+SANDBOX_URLS = {"custom_domain": "https://example.sandbox.my.salesforce.com"}  # userinfo: the org's own domain
 EXPIRED = Response(401, b'[{"message":"Session expired or invalid","errorCode":"INVALID_SESSION_ID"}]')
 
 
@@ -112,7 +113,8 @@ def test_a_record_id_cannot_leave_its_path_segment():
 
 
 def test_whoami_is_cached():
-    c, t = client(ok({"user_id": "005XXXXXXXXXXXXXXX", "preferred_username": "a@b.test", "organization_id": "00D"}))
+    c, t = client(ok({"user_id": "005XXXXXXXXXXXXXXX", "preferred_username": "a@b.test", "organization_id": "00D",
+                          "urls": SANDBOX_URLS}))
     assert c.whoami() == ("005XXXXXXXXXXXXXXX", "a@b.test") and c.whoami() == c.whoami()
     assert len(t.requests) == 1 and t.requests[0].url == f"{INSTANCE}/services/oauth2/userinfo"
 
@@ -528,7 +530,7 @@ def test_a_stalled_body_retries_a_get_and_tries_a_write_once(stalled):
 
 OTP = "OTPSECRET1234567890"
 FRONTDOOR = f"https://example.my.salesforce.com/secur/frontdoor.jsp?otp={OTP}&startURL=%2Flightning%2Fpage%2Fhome"
-USER = {"user_id": "005X", "preferred_username": ROLE.username, "active": True}
+USER = {"user_id": "005X", "preferred_username": ROLE.username, "active": True, "urls": SANDBOX_URLS}
 
 
 def door(url=FRONTDOOR):
@@ -668,3 +670,19 @@ def test_a_prefetch_that_fails_otherwise_propagates():
 
     with pytest.raises(KeyError):
         Connector(INSTANCE, source, Script()).prefetch([ROLE])
+
+
+@pytest.mark.parametrize("urls", [{"custom_domain": "https://acme.my.salesforce.com"}, {}, None,
+                                  {"custom_domain": "https://acme.sandbox.my.salesforce.com.evil.com"}])
+def test_an_org_whose_domain_is_not_a_sandbox_is_refused_before_singleaccess(urls):
+    c, t = client(ok({**USER, "urls": urls}), door())
+    with pytest.raises(RestError, match="not a sandbox: this tool works only with a Salesforce sandbox") as caught:
+        c.frontdoor("/lightning/page/home")
+    assert caught.value.code == "not_sandbox"
+    assert [r.url.removeprefix(INSTANCE) for r in t.requests] == ["/services/oauth2/userinfo"]  # no other request
+
+
+def test_whoami_refuses_an_org_whose_domain_is_not_a_sandbox():
+    c, _ = client(ok({"user_id": "005X", "preferred_username": "a@b.test", "urls": {"custom_domain": "https://acme.my.salesforce.com"}}))
+    with pytest.raises(RestError, match="Salesforce says this org is https://acme.my.salesforce.com, not a sandbox"):
+        c.whoami()

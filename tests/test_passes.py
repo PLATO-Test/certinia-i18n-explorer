@@ -18,7 +18,7 @@ from certinia_i18n_explorer.passes import PassError, PassRecord, browser_locale,
 from certinia_i18n_explorer.server import Explorer
 from certinia_i18n_explorer.sf_lang import Pair
 from certinia_i18n_explorer.sf_rest import Response
-from sfdoubles import (SINGLEACCESS, FAKE_TOKEN, FRONTDOOR_SECRET, FRONTDOOR_URL, MANAGER, MANAGER_ID, MANAGER_TOKEN, OTHER_ID, ROLE,
+from sfdoubles import (DATA, SINGLEACCESS, FAKE_TOKEN, FRONTDOOR_SECRET, FRONTDOOR_URL, MANAGER, MANAGER_ID, MANAGER_TOKEN, OTHER_ID, ROLE,
                        WORKITEM, Adjuster,
                        FakeBrowser, FakePage, PsaOrg, call_ok, connector, make_session, passes, result_text, run, timecard)
 
@@ -732,6 +732,19 @@ def test_a_run_cleans_every_status_and_says_so(tmp_path):
     assert events[0]["cleanup"] == {"pass": 1, "deleted": [A1, A2], "rejected": [A2], "adjusted": [A3],
                                     "canceled": [A4]}
     assert org.pair == Pair("de", "de_DE")
+
+
+@pytest.mark.parametrize("lang", ["--lang fr:fr_CA", ""])
+def test_the_start_refuses_an_org_that_is_not_a_sandbox_before_any_change(tmp_path, lang):
+    org = PsaOrg([timecard(A1), timecard(A2, "Submitted")], language="de", locale="de_DE", sandbox=False)
+    session = make_session(tmp_path, org, target="fr:fr_CA" if lang else None)
+    # with --lang the whoami before the language switch refuses (a SetupError); without it, the login link's
+    # identity check (FakeBrowser passes the opener's error on; the real browser turns it into a SetupError)
+    with pytest.raises(Exception, match="Salesforce says this org is https://example.my.salesforce.com, not a "
+                                         "sandbox: this tool works only with a Salesforce sandbox"):
+        run(session.start(f"--role staff {lang}".strip()))
+    assert org.writes == [] and org.pair == Pair("de", "de_DE")  # refused before the first change
+    assert not any("Organization" in str(c[3]) for c in org.calls)  # no extra request: userinfo says it
 
 
 def test_a_failed_adjust_at_the_start_is_a_setup_error_and_restores(tmp_path):

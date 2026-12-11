@@ -37,7 +37,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from . import sf_auth, sf_cli, usecases
-from .sf_rest import Connector, NetworkError, RestError, Transport, cli_token, urllib_transport
+from .sf_rest import NOT_SANDBOX_CODE, Connector, NetworkError, RestError, Transport, cli_token, urllib_transport
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[2]
 SERVER_KEY = "plugin:certinia-i18n-explorer:explorer"
@@ -47,7 +47,7 @@ STAMP = ".i18n-explorer-warm"  # hooks/sync_venv.py writes it: the sha256 of uv.
 USERNAME_RE = re.compile(r"^[A-Za-z0-9._%+'][A-Za-z0-9._%+'-]*@[A-Za-z0-9.-]+$")
 MY_DOMAIN_RE = re.compile(r"^https://([A-Za-z0-9-]+)\.((?:[A-Za-z0-9-]+\.)?)my\.salesforce\.com(?:[/:?#]|$)", re.I)
 LIGHTNING_RE = re.compile(r"^https://([A-Za-z0-9-]+)\.((?:sandbox\.)?)lightning\.force\.com(?:[/:?#]|$)", re.I)
-URL_EXAMPLE = "https://<name>.sandbox.my.salesforce.com"
+URL_EXAMPLE = sf_auth.SANDBOX_EXAMPLE
 LOGIN_TIMEOUT_S = 330  # the CLI's callback server waits 300 s (SF_WEB_OAUTH_SERVER_TIMEOUT below)
 LOGIN_SERVER_TIMEOUT_MS = "300000"
 DOCTOR_TIMEOUT_S = 60
@@ -135,13 +135,14 @@ def auth_cache() -> Path:
 def normalize_instance_url(text: str) -> tuple[str, str]:
     """(My Domain URL, a note for the person or ""). A Lightning URL is turned into the My Domain URL."""
     text = text.strip()
-    match = MY_DOMAIN_RE.match(text)
-    if match:
-        return f"https://{match[1].lower()}.{match[2].lower()}my.salesforce.com", ""
-    match = LIGHTNING_RE.match(text)
-    if match:
-        url = f"https://{match[1].lower()}.{match[2].lower()}my.salesforce.com"
-        return url, f"{text.split('?')[0]} is a Lightning URL; using the My Domain URL {url}"
+    for regex, lightning in ((MY_DOMAIN_RE, False), (LIGHTNING_RE, True)):
+        match = regex.match(text)
+        if not match:
+            continue
+        if match[2].lower() != "sandbox.":
+            raise SetupError(f"{text.split('?')[0]} is not a sandbox: {sf_auth.NOT_SANDBOX}. Example: {URL_EXAMPLE}", 2)
+        url = f"https://{match[1].lower()}.sandbox.my.salesforce.com"
+        return url, (f"{text.split('?')[0]} is a Lightning URL; using the My Domain URL {url}" if lightning else "")
     raise SetupError(f"{text!r} is not a Salesforce My Domain URL. Example: {URL_EXAMPLE}", 2)
 
 
@@ -596,12 +597,16 @@ def row_role(ctx: Context, role: sf_auth.Role, url: str, run: sf_auth.Runner, ro
     except RestError as exc:
         if exc.code == "network":
             return Row(check, "retry", "login link: no answer from Salesforce (network)", "run doctor again")
+        if exc.code == NOT_SANDBOX_CODE:
+            return Row(check, "fail", str(exc), "use a sandbox: run /i18n-setup with the sandbox's URL")
         text = f"login link refused: HTTP {exc.status} {exc.code}".rstrip()
         if exc.status in (400, 403):
             return Row(check, "fail", text, "ask the Salesforce admins: the user cannot get a one-time login link "
                        "(the frontdoor/singleaccess login must be allowed for it)")
         return Row(check, "fail", text)
     parts.append("login link ok")
+
+    parts.append("sandbox")
 
     if role.name == "staff":
         manager = (user.get("Manager") or {}).get("Username") if isinstance(user.get("Manager"), dict) else None

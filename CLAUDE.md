@@ -46,7 +46,8 @@ Claude Code plugin: an agent explores Certinia PSA in Salesforce (an English pas
   `report_md.py` (pure renderer), `options.py` (argument parsing), `texts/tools.yaml` (every text the agent reads).
   `sf_rest.py`: direct Salesforce REST calls (standard library only) for the cleanup, the language switch and the
   login link: `SfRest` per role (`frontdoor(path)`: `/services/oauth2/singleaccess` after an uncached userinfo
-  identity check; a 403 there renews the token once), `Connector` (role -> client, one per run, collects every token
+  identity check; a 403 there renews the token once; every userinfo answer, `whoami` too, must name a sandbox domain
+  in `urls.custom_domain`: `check_sandbox_org`, no extra request; `load_config` refuses a non-sandbox `instance_url`), `Connector` (role -> client, one per run, collects every token
   for redaction; `prefetch` fetches the roles' tokens in parallel while Chromium starts), `cli_token` (the token
   from `sf org auth show-access-token`, once per role per run, memory only; a 401 refreshes it once). A write is
   never retried. `Session._redact` redacts every token of the run in every output.

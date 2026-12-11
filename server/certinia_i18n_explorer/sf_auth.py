@@ -56,6 +56,9 @@ RECORD_ID_RE = re.compile(r"[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?")
 FIX = "run /i18n-setup in Claude Code (it logs in the roles that need it)"
 FIX_WRONG_USER = "run /i18n-setup in Claude Code (log out of Salesforce in the browser first)"
 FIX_LANGUAGE = "run /i18n-setup in Claude Code (it puts the usual language back)"
+SANDBOX_URL_RE = re.compile(r"^https://[A-Za-z0-9-]+\.sandbox\.my\.salesforce\.com/?$", re.I)
+SANDBOX_EXAMPLE = "https://<name>.sandbox.my.salesforce.com"
+NOT_SANDBOX = "this tool works only with a Salesforce sandbox"
 
 
 def project_dir() -> Path:
@@ -187,8 +190,15 @@ class Result:
         return self.status == "ok"
 
 
+def check_sandbox_url(url: str) -> None:
+    """A production (or any non-sandbox) URL is a ConfigError: the tool deletes timecards and switches languages."""
+    if not SANDBOX_URL_RE.match(url.strip()):
+        raise ConfigError(f"{url.strip()} is not a sandbox URL: {NOT_SANDBOX} ({SANDBOX_EXAMPLE})")
+
+
 def load_config(path: Path) -> tuple[str, list[str] | None, list[Role]]:
-    """(instance URL, sf_command or None for the plugin's own CLI, roles)."""
+    """(instance URL, sf_command or None for the plugin's own CLI, roles). A URL that is not a sandbox's My Domain
+    URL is refused (`check_sandbox_url`)."""
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except yaml.YAMLError as exc:  # no snippet of the file: it may hold a secret
@@ -205,6 +215,7 @@ def load_config(path: Path) -> tuple[str, list[str] | None, list[Role]]:
         raise ConfigError(f"{path}: 'instance_url' and 'roles' are required")
     if not isinstance(url, str) or not isinstance(roles_raw, dict):
         raise ConfigError(f"{path}: 'instance_url' must be text and 'roles' a mapping of role names")
+    check_sandbox_url(url)
     roles = []
     for name, r in roles_raw.items():
         if not isinstance(r, dict) or not isinstance(r.get("username"), str) or not r["username"].strip():

@@ -129,15 +129,19 @@ quickly.
 The mechanics are in the docstrings of the modules named here; this section says where to look and what is not
 written anywhere else.
 
-- **The launcher** (`launcher.py`). `.mcp.json` runs it with `uv run --no-project --python 3.14 python -I`, so it
-  needs no environment. It speaks both protocol eras: the client's first request picks one, and the child gets the
-  same request, so it picks the same. A tool call before the child answers is held for 60 s; one writer thread
-  owns the child's stdin and the held calls are queued before the launcher turns ready, so nothing overtakes them.
-  A child that fails to start is started again by the next tool call; one still starting when Claude Code leaves
-  is ended as a tree (`taskkill /T`: killing uv leaves its Python running). `launcher.json` holds the server's own
+- **The launcher** (`launcher.py`). `.mcp.json` runs it with `uv run --quiet --no-project --python 3.14 python -I`,
+  so it needs no environment. The client's first request picks the protocol era, and the child gets that request
+  too, so it picks the same; when that first request is a tool call, which is held, the child gets a private
+  `server/discover` in its place. Only the stateless era (`server/discover`, `_meta` on each request) gets the
+  launcher's own answers; an old `initialize` handshake goes to the child. A tool call before the child answers is
+  held for 60 s, then gets the "preparing" text and never runs; one writer thread owns the child's stdin (a full
+  pipe never blocks the state lock), and the held calls are queued before the launcher turns ready, so no later
+  tool call overtakes them. In the stateless era, a child that failed to start is started again by the next tool
+  call; one still starting when Claude Code leaves is ended as a tree (`taskkill /T`: killing uv leaves its Python
+  running). `launcher.json` holds the server's own
   answers, captured by `launcher_data.py`.
 - **The server's environment** (`.mcp.json`, `launcher.child_command`). The child is
-  `uv run --project <plugin> --locked --no-dev python -P -m certinia_i18n_explorer`: with a stale `uv.lock`
+  `uv run --quiet --project <plugin> --locked --no-dev python -P -m certinia_i18n_explorer`: with a stale `uv.lock`
   it does not start at all (`docs/releasing.md`); `-P` keeps the person's working folder off `sys.path`.
   `UV_PROJECT_ENVIRONMENT` puts the venv in `${CLAUDE_PLUGIN_DATA}/venv`, shared by all sessions;
   `I18N_EXPLORER_PROJECT_DIR` is the person's working folder; `PYTHONDONTWRITEBYTECODE=1` keeps the plugin folder
@@ -146,12 +150,16 @@ written anywhere else.
   `MCP_TIMEOUT` is set; a plugin cannot set it, so `/i18n-setup` (`setup settings`) writes it into the working
   folder's `.claude/settings.local.json`. The hook's own timeout is in `hooks/hooks.json`.
 - **Salesforce access** (`sf_rest.py`, `sf_auth.py`). `SfRest.frontdoor` checks the user through userinfo before
-  each login link; a 403 there means an expired token and fetches a new one once. `Connector.prefetch` fetches the
+  each login link; a 403 from `singleaccess` fetches a new token and checks the user again, once (an expired token gets a 403 there,
+  not a 401); a 403 that stays is a missing permission, for the Salesforce admins. `Connector.prefetch` fetches the
   roles' tokens while Chromium starts. `sf_auth.load_config` reads the run config, checks its shapes and the sandbox
   URL; the alias per role defaults to `<org>-<role>`, and a `sf_command` there replaces the plugin's sf CLI.
 - **The sf CLI** (`sf_cli.py`). Salesforce's standalone build, version and sha256 pinned, in
   `${CLAUDE_PLUGIN_DATA}/sf/<version>/`, started as `node.exe run.js` (no Node or PowerShell needed), with its
   home and logins in `<data>/sf-home`.
-- **Setup** (`setup.py`). Every decision of `/i18n-setup` is here; the skill only runs it. `doctor` is read only
-  and prints no token, login link or sf output. `login` reuses an existing login, else opens the browser;
+- **Setup** (`setup.py`, `skills/i18n-setup/SKILL.md`). `setup.py` does and checks everything; the skill decides
+  the order of the commands and asks the person before the ones that change Claude Code's files or remove logins
+  (`setup logout` itself does not ask). `doctor` is read only and prints no token, login link or sf output. `login`
+  reuses an existing login of the same user, else opens the browser; it stops without one when a login would not
+  help (an inactive user, for one);
   `logout` removes the local logins only (it does not revoke them at Salesforce).

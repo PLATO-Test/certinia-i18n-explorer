@@ -18,7 +18,8 @@ from launcher.json (the real server's own answers, captured by launcher_data.py)
   The child decides the protocol era from the client's own first request, and writes the
   startup markers itself (startup.py), so the SessionStart hook still waits for the real server.
 - The child exits: the launcher exits too. Before it was ready, it does not: tool calls get the
-  "did not start" text, the tools stay listed, and the next tool call starts a new child. The client
+  "did not start" text, the tools stay listed, and in the stateless era the next tool call starts a
+  new child. The client
   closes stdin: a ready child gets its stdin closed and is waited for, never killed (its `finally`
   restores the language); one that is not ready yet (uv still installing, no run possible) is ended
   at once, as a tree (Child.kill_tree).

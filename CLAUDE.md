@@ -1,45 +1,40 @@
 # certinia-i18n-explorer
 
-A Claude Code plugin: an agent explores Certinia PSA on a Salesforce sandbox, first in English, then in a target
-language, through this plugin's MCP server (Python, Playwright). Each run writes `report.md`, `findings.json`,
-`trajectory.jsonl`, `checkpoints/` and `screenshots/`.
+A Claude Code plugin: an agent explores Certinia PSA on a Salesforce sandbox through this plugin's MCP server
+(Python, Playwright); with `--lang`, first in English, then in the target language. Each run writes `report.md`,
+`findings.json`, `trajectory.jsonl`, `screenshots/` and, once a checkpoint is taken, `checkpoints/`.
+`.claude-plugin/marketplace.json` makes the repository its own marketplace (`source: "./"`).
 
 This repository is the plugin only. The maintainer's working folder (`..`) holds the design and decisions
 (`../project/design.md`, `brainstorm.md`, `team-questions.md`) and the maintainer's own `config/run.yaml`; each
 person who uses the plugin has their own working folder. User docs: `README.md`, `docs/`. How the parts fit
-together, with a section for maintainers: `docs/how-it-works.md`. Most modules explain their mechanics in their
-docstring: read it before changing one.
+together, with a section for maintainers: `docs/how-it-works.md`. All logic is in `server/certinia_i18n_explorer/`;
+each module's docstring explains it: read it before changing the module.
 
-## Layout
+## Files that change together
 
-- `.claude-plugin/`: `plugin.json`, and `marketplace.json`: the repository is its own marketplace (`source: "./"`).
-- `.mcp.json` starts `launcher.py` (standard library only, run with `python -I`), which answers Claude Code at once
-  from `launcher.json` and starts the real server as a child. After a change to the tools, their texts, the
-  version or `mcp`, regenerate it: `uv run python -m certinia_i18n_explorer.launcher_data` (`test_launcher` compares).
-  The server name `explorer` is the tools' prefix (a test checks).
-- `agents/explorer.md`: the agent prompt; its `tools:`, `model:` and `effort:` are checked against the server.
-  `explorer-quick.md`, `explorer-opus-low.md`, `explorer-opus-medium.md` are the same agent on another model or
-  effort: a test fails unless they equal `explorer.md` except `name`, `description`, `model`, `effort`. Edit all four
-  together; a new preset also goes into `options.py` and the `SubagentStop` matcher in `hooks/hooks.json`.
-- `skills/i18n-explore*/`: thin entry points that fork into their preset agent. `skills/i18n-setup/`: `/i18n-setup`;
-  it may run only the venv's python and `setup.py`, and names only its subcommands (a test checks).
-- `hooks/`: `SessionStart` (`sync_venv.py`, standard library only): `uv sync`, Chromium after an install or update,
-  then waits for this session's server (the markers of `startup.py`; a test keeps the names and the uv options in
-  step with the launcher's). `SubagentStop` calls `record_agent`, which reads the model and effort actually used.
-- `server/certinia_i18n_explorer/`: all logic. `session.py` (dispatch, budget, trajectory, outputs, redaction),
-  `browser.py` (Playwright, org lock, settle, toasts, dialogs, grid cells), `page_js.py`, `passes.py` (the two
-  passes, the cleanup of the week, the restore), `sf_rest.py` (REST: cleanup, language, login link), `sf_lang.py`,
-  `sf_auth.py` (run config, logins, the language note), `sf_cli.py` (the plugin's own sf CLI in the data folder),
-  `setup.py` (`/i18n-setup`), `usecases.py`, `findings.py` + `schema/`, `coverage.py`, `report_md.py`,
-  `options.py` (arguments, presets), `texts/tools.yaml` (every text the agent reads).
-- `tests/`: `sfdoubles.py` imitates the sf CLI and Salesforce REST; browser tests use local imitation pages.
+Tests check most of these; keep them in step by hand where they do not.
+
+- A change to the tools, their texts, the version or `mcp`: regenerate `launcher.json` (the launcher's answers while
+  the server starts): `uv run python -m certinia_i18n_explorer.launcher_data`.
+- The four agents (`agents/explorer*.md`) are one agent on another model or effort: they differ only in `name`,
+  `description`, `model` and `effort`; edit them together. Their `tools:` are the server's tools except `record_agent` (the hook's), and their `name`,
+  `model` and `effort` are their entry in `PRESETS` (`options.py`).
+- A new preset: its agent, its skill (`skills/i18n-explore-<name>/`), `PRESETS`, `SKILLS` in
+  `tests/test_plugin_config.py`, the `SubagentStop` matcher in `hooks/hooks.json`, and the `preset` enum in
+  `findings.schema.json` (a schema change: see the ground rules).
+- `skills/i18n-setup/` may run only the venv's python with `setup.py`, and names only its subcommands.
+- `hooks/sync_venv.py` uses the launcher's uv options and Python, and the startup marker names of `startup.py`.
+- The `.mcp.json` server name `explorer` is part of the tool prefix in the agents:
+  `mcp__plugin_certinia-i18n-explorer_explorer__`.
 
 ## Environment
 
 - Windows; Claude Code runs natively with a subscription login. There is no API key, and nothing may require one.
 - Python 3.14 via uv (0.9.0 or later): `uv sync`, `uv run pytest` (`-m "not browser"` skips the Chromium tests),
   `claude plugin validate .` (its warning that `CLAUDE.md` is not loaded is expected: this file is for maintainers).
-- Try the working tree with `claude --plugin-dir .`. People install from `main` through the GitHub marketplace.
+- Try the working tree from a separate working folder with `claude --plugin-dir <this repository>` (`/i18n-setup`
+  refuses the plugin's own folder). People install from `main` through the GitHub marketplace.
 - No test calls the model; whole runs are checked live on the sandbox (`../project/design.md` §1).
 - In Git Bash, a bare `/i18n-explore` argument to `claude -p` is rewritten into a Windows path: set
   `MSYS_NO_PATHCONV=1` or use PowerShell.
@@ -52,15 +47,19 @@ docstring: read it before changing one.
   protection blocked two pushes for that. Never print or commit tokens or login links.
 - **Sandbox only.** `instance_url` must be a `*.sandbox.my.salesforce.com` URL (`sf_auth.check_sandbox_url`), and
   every userinfo answer must name a sandbox domain (`sf_rest.check_sandbox_org`). Keep both checks.
-- Every token of a run is redacted from every output. There is no pass-through to sf: its output holds tokens.
-  A Salesforce write is never retried. Every exit of a run ends in `Session._restore_language`.
+- Every token of a run is redacted from every text output (screenshots cannot be). There is no pass-through to
+  sf: its output holds tokens. A Salesforce write is never retried after a network error (it may have been
+  applied); a 401 means it was not, so it is repeated once with a new token. Every exit of a run ends in
+  `Session._restore_language`.
 - Keep the agent and the skills thin; behaviour belongs in the server.
 - `agents/explorer.md` is a measured prompt: change it only when the runtime requires it, and record why.
-- Every text the agent reads is in `texts/tools.yaml`, and every one is used (tests check both).
+- Every text the agent reads belongs in `texts/tools.yaml` (tests check that each message used exists and each
+  one is used, not that no text is written inline).
 - Keep Playwright and jsonschema out of the server's import path, so it answers before loading them. The server is
   not a console script: Windows cannot replace a running `.exe` in the shared venv.
-- A test fails on the old clone-path option (`--project` followed by the plugin's folder name) anywhere in the
-  package, the texts, the docs, the skills and this file.
+- A test fails on the old clone-path option (`--project` followed by the plugin's folder name) in the package's
+  Python and YAML, the Markdown of the root, `docs/`, `skills/` and `agents/`, and `examples/` (not in
+  `CHANGELOG.md`).
 - A change to `findings.schema.json` bumps the schema version and goes into `docs/findings-schema.md` and
   `CHANGELOG.md`.
 - The version is in `pyproject.toml`, `.claude-plugin/plugin.json`, `uv.lock` and `launcher.json`, with a

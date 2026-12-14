@@ -583,7 +583,7 @@ def test_login_output_never_holds_a_token_or_a_login_link(work, data, tmp_path, 
     seen = capsys.readouterr()
     joined = out + seen.out + seen.err
     assert code == 0 and "Log in as" in out and "ok: " in out  # the capture is not empty
-    assert all(secret not in joined for secret in (LOGIN_ACCESS, LOGIN_REFRESH, FRONTDOOR_SECRET, "frontdoor", "5Aep", "00D5e"))
+    assert all(secret not in joined for secret in (LOGIN_ACCESS, LOGIN_REFRESH, FRONTDOOR_SECRET, "frontdoor", "5Aep", "00DFAKE"))
 
 
 def test_login_wrong_user_after_the_browser_says_what_to_do(work, data, tmp_path, monkeypatch, capsys):

@@ -246,7 +246,7 @@ def test_auth_error_text_names_the_fix_and_no_pwsh(status, monkeypatch):
     assert fix in text and "sf.ps1" not in text and "by hand" not in text
 
 
-ACCESS = "00D5e000000AbCdE!AQ0AQFakeAccessToken.abc_123"
+ACCESS = "00DFAKEFAKEFAKE!fake-access-token.abc_123"  # the shape mask_tokens redacts, not a real token's
 REFRESH = "5AepFakeRefreshToken.xyz_789"  # not "5Aep861...": GitHub push protection takes that for a real token
 
 

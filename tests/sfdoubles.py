@@ -430,7 +430,8 @@ def call_ok(session, tool, args):
 
 # -- the sf CLI of the setup commands ---------------------------------------------------------------------
 STAFF_USER, MANAGER_USER = ROLE.username, MANAGER.username
-LOGIN_ACCESS, LOGIN_REFRESH = "00D5e000000AbCdE!AQ0AQLoginAccess.abc_123", "fake-login-refresh-token"
+# shaped so that sf_auth.mask_tokens takes it for a token, and nothing else would (the repository is public)
+LOGIN_ACCESS, LOGIN_REFRESH = "00DFAKEFAKEFAKE!fake-login-access-token", "fake-login-refresh-token"
 
 
 def sf_error(name, message="", code=1):

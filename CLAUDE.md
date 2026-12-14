@@ -2,7 +2,7 @@
 
 A Claude Code plugin: an agent explores Certinia PSA on a Salesforce sandbox, first in English, then in a target
 language, through this plugin's MCP server (Python, Playwright). Each run writes `report.md`, `findings.json`,
-`trajectory.jsonl`, `checkpoints/` and `screenshots/`. Started from i18n-explorer 0.6.2; nothing of it is left.
+`trajectory.jsonl`, `checkpoints/` and `screenshots/`.
 
 This repository is the plugin only. The maintainer's working folder (`..`) holds the design and decisions
 (`../project/design.md`, `brainstorm.md`, `team-questions.md`) and the maintainer's own `config/run.yaml`; each

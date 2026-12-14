@@ -7,7 +7,7 @@ don't. Stuck: [Troubleshooting](#troubleshooting).
 
 - A Claude Team seat.
 - Your own **staff** and **manager** sandbox users, and the sandbox URL (`https://<name>.sandbox.my.salesforce.com`),
-  from the Salesforce admins ([their checklist](salesforce-admins.md)). The staff user enters and submits the
+  from the Salesforce admins. The staff user enters and submits the
   timesheet; the manager user is its Manager in Salesforce. Do not share them with anyone else who runs the tool:
   a run deletes the staff user's timecards of the current week and switches its language.
 - **A sandbox only.** The tool refuses any other org: the URL must be `https://<name>.sandbox.my.salesforce.com`, and
@@ -159,8 +159,7 @@ Friday on the <your task> task; delete the empty task row. Save. Then Submit the
 Replace `<your assignment>` and `<your task>`, including the `<>`, by names the staff user really has: Time Entry,
 **Create from Assignments** lists them.
 
-- `role`: the user who does it, `staff` (the usual case) or `manager` (needs more setup from the admins, see
-  [their checklist](salesforce-admins.md)).
+- `role`: the user who does it, `staff` (the usual case) or `manager`.
 - The ID is the file name and starts the heading: `UC-01.md`, `# UC-01 <title>`. Letters, digits, `_`, `-`.
 - The body says what to do, in plain words. The tool does it in English, then in the target language.
 - Not in the file: the start page (always the Salesforce home page), what to check (always every kind of
@@ -322,12 +321,12 @@ paste it to whoever helps you.
 | A user is `wrong-user` | The browser was logged in as someone else. Log out of Salesforce there, then `/i18n-setup`. |
 | "no login within 5 minutes" | `/i18n-setup` again, and log in sooner. |
 | "another Salesforce login is open" | Another Claude Code session is waiting for a login. Finish or close it, then `/i18n-setup`. |
-| A user is `inactive`, or "cannot edit its own User record", "cannot get a one-time login link", "has no Manager in Salesforce", "the Manager of ... is ..." | A Salesforce setting: send the `doctor` lines to the admins ([checklist](salesforce-admins.md)). |
+| A user is `inactive`, or "cannot edit its own User record", "cannot get a one-time login link", "has no Manager in Salesforce", "the Manager of ... is ..." | A Salesforce setting: send the `doctor` lines to the admins. |
 | A user is `retry`, or "no answer from Salesforce (network)" | Network. Check the connection and run `doctor` again. |
 | A user is `error` | Send the line to the admins or whoever helps you. |
 | A user is `language`, the report says `NOT restored`, or `--lang` is refused because the language was not put back | `/i18n-setup` restores the usual language and locale. |
 | `--lang` is refused for another reason | The message says why: not in the tool's list, not active in the sandbox, or English. Pick another, or ask the admins to activate it. |
-| The run stops: the week cannot be cleaned (for example "expected one resource Contact", "approval workitems", "not Pending for the Manager") | The message lists the timecards or the setting. Send it to the admins ([checklist](salesforce-admins.md)) or your Test Lead. |
+| The run stops: the week cannot be cleaned (for example "expected one resource Contact", "approval workitems", "not Pending for the Manager") | The message lists the timecards or the setting. Send it to the admins or your Test Lead. |
 | The run stops with a login problem | `/i18n-setup`, then run again. |
 | Claude Code closes or the run stops mid-way with no summary | Probably low memory. Close Teams, Outlook and browser tabs (Task Manager, Performance, Memory: keep about 3 GB available), restart Claude Code, run again. |
 | The report says `incomplete` | The run stopped early (a Claude usage limit, an interruption). The findings so far are in it. Run again later. |

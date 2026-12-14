@@ -13,7 +13,6 @@ language, and compares what it sees at the same states. Every finding needs a hu
 | Document | For |
 |---|---|
 | [Getting started](docs/getting-started.md) | Everyone who runs the tool: install, set up, first run, use cases, the report, security, update, troubleshooting. |
-| [Checklist for the Salesforce admins](docs/salesforce-admins.md) | The admins who issue the sandbox users: what each user needs, and what the tool changes in the sandbox. |
 | [How it works](docs/how-it-works.md) | The parts: the command, the agent, the server, the two passes, the cleanup. |
 | [Findings schema](docs/findings-schema.md) | `findings.json`, for tools that read it. |
 | [Releasing](docs/releasing.md) | Maintainers: how a version is published. |

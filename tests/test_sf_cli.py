@@ -1,5 +1,8 @@
+import contextlib
 import hashlib
 import io
+import os
+import subprocess
 import tarfile
 from pathlib import Path
 
@@ -218,17 +221,178 @@ def test_main_reports_errors_on_stderr(tmp_path, capsys, monkeypatch):
     assert "nope" in capsys.readouterr().err
 
 
-def test_main_turns_a_filesystem_error_into_a_message(data, pinned, capsys, monkeypatch):
-    real_install = sf_cli.install
-    monkeypatch.setattr(sf_cli, "install", lambda d: real_install(d, fetch=fetcher(d), run_version=ok_version,
-                                                                   out=lambda t: None))
+# --- the installer's failure points, through the command line ---
+class FakeResponse:
+    """What urlopen returns: the body in chunks, then `end` (b"" or an exception)."""
 
+    def __init__(self, chunks, end=b""):
+        self.chunks, self.end = list(chunks), end
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self, size):
+        if self.chunks:
+            return self.chunks.pop(0)
+        if isinstance(self.end, BaseException):
+            raise self.end
+        return self.end
+
+
+def serve(monkeypatch, response):
+    monkeypatch.setattr(sf_cli.urllib.request, "urlopen", lambda url, timeout: response)
+
+
+def archive_bytes(tmp_path):
+    build_archive(tmp_path / "a.tar.xz")
+    return (tmp_path / "a.tar.xz").read_bytes()
+
+
+def install_via_main(data, monkeypatch, capsys, fetch, run_version=ok_version):
+    real_install = sf_cli.install
+    monkeypatch.setattr(sf_cli, "install", lambda d: real_install(d, fetch=fetch, run_version=run_version))
+    code = sf_cli.main(["install", "--data-dir", str(data)])
+    captured = capsys.readouterr()
+    return code, captured.out, captured.err
+
+
+def write_and_claim_sha(content):
+    def fetch(url, dest):
+        dest.write_bytes(content)
+        return sf_cli.ARCHIVE_SHA256
+    return fetch
+
+
+def case_download_fails(data, tmp_path, monkeypatch, stack):
+    import urllib.error
+
+    def fetch(url, dest):
+        raise urllib.error.URLError("offline")
+    return fetch, ok_version, "download failed"
+
+
+def case_download_cut_short_chunked(data, tmp_path, monkeypatch, stack):
+    import http.client
+
+    serve(monkeypatch, FakeResponse([archive_bytes(tmp_path)[:100]], http.client.IncompleteRead(b"", 50)))
+    return sf_cli._download, ok_version, "download failed"
+
+
+def case_download_cut_short_with_length(data, tmp_path, monkeypatch, stack):
+    serve(monkeypatch, FakeResponse([archive_bytes(tmp_path)[:100]]))
+    return sf_cli._download, ok_version, "unexpected sha256"
+
+
+def case_archive_not_xz(data, tmp_path, monkeypatch, stack):
+    return write_and_claim_sha(b"not an archive"), ok_version, "cannot be unpacked"
+
+
+def case_disk_full_while_unpacking(data, tmp_path, monkeypatch, stack):
+    def full(self, *args, **kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(tarfile.TarFile, "extract", full)
+    return fetcher(data), ok_version, "No space left on device"
+
+
+def case_archive_without_the_cli(data, tmp_path, monkeypatch, stack):
+    with tarfile.open(tmp_path / "empty.tar.xz", "w:xz") as tar:
+        info = tarfile.TarInfo("sf/README")
+        tar.addfile(info, io.BytesIO(b""))
+    return write_and_claim_sha((tmp_path / "empty.tar.xz").read_bytes()), ok_version, "no bin/node.exe"
+
+
+def case_version_fails(data, tmp_path, monkeypatch, stack):
+    return fetcher(data), lambda r, e: (1, "boom"), "does not start (--version: boom)"
+
+
+def case_version_times_out(data, tmp_path, monkeypatch, stack):
+    def hangs(argv, **kwargs):
+        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+
+    monkeypatch.setattr(sf_cli.subprocess, "run", hangs)
+    expected = f"does not start (--version: timed out after {sf_cli.VERSION_TIMEOUT_S} seconds)"
+    return fetcher(data), sf_cli._run_version, expected
+
+
+def case_target_locked(data, tmp_path, monkeypatch, stack):
     def denied(src, dst):
         raise PermissionError(13, "Access is denied", str(dst))
 
     monkeypatch.setattr(sf_cli.os, "replace", denied)
-    assert sf_cli.main(["install", "--data-dir", str(data)]) == 1
-    err = capsys.readouterr().err
-    assert "Access is denied" in err and "run the install again" in err and str(data) in err
-    assert "Traceback" not in err
-    assert sf_leftovers(data) == ["install.lock"]
+    return fetcher(data), ok_version, "Access is denied"
+
+
+def case_incomplete_target_cannot_be_removed(data, tmp_path, monkeypatch, stack):
+    fake_cli(data, sf_cli.VERSION, complete=False)
+    monkeypatch.setattr(sf_cli.shutil, "rmtree", lambda path, ignore_errors=False: None)
+    return pytest.fail, ok_version, "delete that folder by hand"
+
+
+def case_second_install_at_the_same_time(data, tmp_path, monkeypatch, stack):
+    stack.enter_context(sf_cli._lock(data / "sf" / "install.lock"))
+    return pytest.fail, ok_version, "another install is running"
+
+
+def case_lock_file_cannot_be_opened(data, tmp_path, monkeypatch, stack):
+    (data / "sf" / "install.lock").mkdir(parents=True)
+    return pytest.fail, ok_version, "install.lock"
+
+
+@pytest.mark.parametrize("case", [
+    case_download_fails, case_download_cut_short_chunked, case_download_cut_short_with_length, case_archive_not_xz,
+    case_disk_full_while_unpacking, case_archive_without_the_cli, case_version_fails, case_version_times_out,
+    case_target_locked, case_incomplete_target_cannot_be_removed, case_second_install_at_the_same_time,
+    case_lock_file_cannot_be_opened,
+], ids=lambda c: c.__name__.removeprefix("case_"))
+def test_every_failure_is_a_message_and_exit_1_with_nothing_installed(case, data, pinned, tmp_path, monkeypatch,
+                                                                      capsys):
+    with contextlib.ExitStack() as stack:
+        fetch, run_version, expected = case(data, tmp_path, monkeypatch, stack)
+        code, out, err = install_via_main(data, monkeypatch, capsys, fetch, run_version)
+    assert code == 1 and err.startswith("error: ") and expected in err and "Traceback" not in err
+    assert sf_cli.cli_root(data) is None
+    assert not any(".partial-" in n or n.endswith(".part") for n in sf_leftovers(data))
+    assert "could not remove" not in out
+
+
+# --- a cleanup that fails is reported and never hides the result ---
+def cannot_remove(monkeypatch, *markers):
+    """Files and folders whose path holds one of `markers` stay where they are, as if in use."""
+    real_rmtree, real_unlink = sf_cli.shutil.rmtree, sf_cli.os.unlink
+
+    def rmtree(path, ignore_errors=False):
+        if not any(m in str(path) for m in markers):
+            real_rmtree(path, ignore_errors=ignore_errors)
+
+    def unlink(path):
+        if any(m in str(path) for m in markers):
+            raise PermissionError(32, "The process cannot access the file", str(path))
+        real_unlink(path)
+
+    monkeypatch.setattr(sf_cli.shutil, "rmtree", rmtree)
+    monkeypatch.setattr(sf_cli.os, "unlink", unlink)
+
+
+def test_a_failed_cleanup_after_a_failure_keeps_the_error_and_names_the_paths(data, pinned, monkeypatch, capsys):
+    cannot_remove(monkeypatch, f".partial-{os.getpid()}", f"-{os.getpid()}.tar.xz.part")
+    code, out, err = install_via_main(data, monkeypatch, capsys, fetcher(data), lambda r, e: (1, "boom"))
+    assert code == 1 and "does not start (--version: boom)" in err and "Traceback" not in err
+    staged = data / "sf" / f"{sf_cli.VERSION}.partial-{os.getpid()}"
+    part = data / "sf" / f"{sf_cli.VERSION}-{os.getpid()}.tar.xz.part"
+    assert f"could not remove {staged}" in out and f"could not remove {part}" in out and "by hand" in out
+    assert staged.is_dir() and part.is_file()
+    assert sf_cli.cli_root(data) is None and not (data / "sf" / sf_cli.VERSION).exists()
+
+
+def test_a_failed_cleanup_after_a_success_is_only_a_note(data, pinned, monkeypatch, capsys):
+    (data / "sf" / "2.0.0.partial-99").mkdir(parents=True)
+    cannot_remove(monkeypatch, ".partial-99", ".tar.xz.part")  # an old staging folder and this download
+    code, out, err = install_via_main(data, monkeypatch, capsys, fetcher(data))
+    assert code == 0 and err == ""
+    assert f"could not remove {data / 'sf' / '2.0.0.partial-99'}" in out
+    assert f"could not remove {data / 'sf' / f'{sf_cli.VERSION}-{os.getpid()}.tar.xz.part'}" in out
+    assert sf_cli.cli_root(data) == data / "sf" / sf_cli.VERSION

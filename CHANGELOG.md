@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.18.5] - 2026-12-15
+
+### Fixed
+
+- `setup install`: a download cut short ends in a message, not a traceback; a leftover the installer cannot remove
+  is named, with a note that it can be deleted by hand, and no longer hides the real error or fails a good install;
+  an incomplete `sf/<version>` folder that cannot be removed stops the install before the download; a `--version`
+  check that times out says so.
+
 ## [0.18.4] - 2026-12-11
 
 ### Changed
@@ -312,7 +321,8 @@ Close every Claude Code session, run `sf_cli install`, then copy `<working folde
 - `languages.yaml`: the 18 languages active in the sandbox.
 - `examples/run.yaml`: roles `resource` (staff) and `approver` (manager).
 
-[Unreleased]: https://github.com/PLATO-Test/certinia-i18n-explorer/compare/v0.18.4...HEAD
+[Unreleased]: https://github.com/PLATO-Test/certinia-i18n-explorer/compare/v0.18.5...HEAD
+[0.18.5]: https://github.com/PLATO-Test/certinia-i18n-explorer/compare/v0.18.4...v0.18.5
 [0.18.4]: https://github.com/PLATO-Test/certinia-i18n-explorer/compare/v0.18.3...v0.18.4
 [0.18.3]: https://github.com/PLATO-Test/certinia-i18n-explorer/compare/v0.18.2...v0.18.3
 [0.18.2]: https://github.com/PLATO-Test/certinia-i18n-explorer/compare/v0.18.1...v0.18.2

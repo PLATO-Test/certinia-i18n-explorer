@@ -709,6 +709,46 @@ def test_install_runs_the_cli_install_and_reports_a_failure(work, data, monkeypa
     assert code == 1 and "download failed: offline" in out
 
 
+@pytest.mark.parametrize("fault", ["download cut short", "target locked"])
+def test_install_turns_the_installers_faults_into_a_message(fault, work, data, monkeypatch, capsys):
+    import http.client
+
+    real_install = sf_cli.install
+    ok = lambda root, env: (0, "@salesforce/cli/9")
+    if fault == "download cut short":  # a chunked body that ends early: http.client.IncompleteRead, not an OSError
+        class Response:
+            __enter__ = lambda self: self
+            __exit__ = lambda self, *exc: False
+
+            def read(self, size):
+                raise http.client.IncompleteRead(b"", 50)
+
+        monkeypatch.setattr(sf_cli.urllib.request, "urlopen", lambda url, timeout: Response())
+        monkeypatch.setattr(sf_cli, "install", lambda d, out: real_install(d, run_version=ok, out=out))
+        expected = "download failed"
+    else:
+        def fetch(url, dest):
+            dest.write_bytes(b"x")
+            return sf_cli.ARCHIVE_SHA256
+
+        def denied(src, dst):
+            raise PermissionError(13, "Access is denied", str(dst))
+
+        monkeypatch.setattr(sf_cli, "_unpack", lambda archive, dest: fake_unpacked(dest))
+        monkeypatch.setattr(sf_cli.os, "replace", denied)
+        monkeypatch.setattr(sf_cli, "install", lambda d, out: real_install(d, fetch=fetch, run_version=ok, out=out))
+        expected = "Access is denied"
+    code, out = run_setup(work, data, "install", capsys=capsys)
+    assert code == 1 and "error: " in out and expected in out and "Traceback" not in out
+    assert sf_cli.cli_root(data) is None and sorted(p.name for p in (data / "sf").iterdir()) == ["install.lock"]
+
+
+def fake_unpacked(dest):
+    (dest / "bin").mkdir(parents=True)
+    (dest / "bin" / "node.exe").write_text("")
+    (dest / "bin" / "run.js").write_text("")
+
+
 def test_without_a_data_folder_the_commands_that_need_it_say_so(work, tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "empty"))
     code = setup.main(["--project-dir", str(work), "install"])

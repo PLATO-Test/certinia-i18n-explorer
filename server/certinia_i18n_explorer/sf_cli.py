@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import hashlib
+import http.client
 import os
 import shutil
 import subprocess
@@ -135,7 +136,9 @@ def _run_version(root: Path, env: dict[str, str]) -> tuple[int, str]:
     try:
         proc = subprocess.run(argv, capture_output=True, encoding="utf-8", errors="replace", env=env,
                               timeout=VERSION_TIMEOUT_S)
-    except (OSError, subprocess.TimeoutExpired) as exc:
+    except subprocess.TimeoutExpired:  # its text starts with the whole command: the message keeps 200 characters
+        return -1, f"timed out after {VERSION_TIMEOUT_S} seconds"
+    except OSError as exc:
         return -1, str(exc)
     return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
 
@@ -168,11 +171,21 @@ def _lock(path: Path) -> Iterator[None]:
                     msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
 
 
-def _remove(path: Path) -> None:
-    if path.is_dir():
-        shutil.rmtree(_long(path), ignore_errors=True)
-    else:
-        path.unlink(missing_ok=True)
+def _remove(path: Path) -> bool:
+    """Remove a file or folder, as much of it as can go; False when something is left (in use, access denied).
+    Never raises: a failed cleanup must not hide the error that led to it."""
+    with contextlib.suppress(OSError):
+        if os.path.isdir(_long(path)):
+            shutil.rmtree(_long(path), ignore_errors=True)
+        else:
+            os.unlink(_long(path))
+    return not os.path.lexists(_long(path))
+
+
+def _cleanup(paths: list[Path], out: Callable[[str], None]) -> None:
+    for path in paths:
+        if not _remove(path):
+            out(f"note: could not remove {path} (in use or access denied); it is safe to delete it by hand")
 
 
 def _unpack(archive: Path, dest: Path) -> None:
@@ -203,13 +216,13 @@ def install(data: Path, fetch: Callable[[str, Path], str] = _download,
     base = data / "sf"
     final = base / VERSION
     with _lock(base / "install.lock"):
-        for leftover in [*base.glob("*.partial-*"), *base.glob("*.tar.xz.part")]:
-            _remove(leftover)
+        _cleanup([*base.glob("*.partial-*"), *base.glob("*.tar.xz.part")], out)
         if _complete(final):
             out(f"the sf CLI {VERSION} is already installed in {final}")
             return final
-        if final.exists():
-            _remove(final)
+        if final.exists() and not _remove(final):  # what is left of it is incomplete: cli_root skips it
+            raise SfCliError(f"an incomplete sf CLI folder cannot be removed: {final}. Close every Claude Code "
+                             "session, delete that folder by hand and run the install again")
         pid = os.getpid()
         part = base / f"{VERSION}-{pid}.tar.xz.part"
         staged = base / f"{VERSION}.partial-{pid}"
@@ -217,10 +230,11 @@ def install(data: Path, fetch: Callable[[str, Path], str] = _download,
             out(f"downloading the sf CLI {VERSION} (40 MB)")
             try:
                 digest = fetch(ARCHIVE_URL, part)
-            except OSError as exc:
-                raise SfCliError(f"download failed: {exc}") from exc
+            except (OSError, http.client.HTTPException) as exc:  # a cut-short chunked body: IncompleteRead
+                raise SfCliError(f"download failed: {exc}; run the install again") from exc
             if digest != ARCHIVE_SHA256:
-                raise SfCliError("the downloaded archive has an unexpected sha256; nothing was installed")
+                raise SfCliError("the downloaded archive has an unexpected sha256 (cut short or changed); "
+                                 "nothing was installed. Run the install again")
             out("unpacking (about 2 minutes: Windows scans every file)")
             _unpack(part, staged)
             out("checking")
@@ -232,8 +246,7 @@ def install(data: Path, fetch: Callable[[str, Path], str] = _download,
                                  + (text.strip().splitlines() or ["no output"])[0][:200] + ")")
             os.replace(_long(staged), _long(final))
         finally:
-            _remove(staged)
-            _remove(part)
+            _cleanup([staged, part], out)
     out(f"done: {final}")
     return final
 

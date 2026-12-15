@@ -14,7 +14,7 @@ don't. Stuck: [Troubleshooting](#troubleshooting).
   Salesforce must name the org's domain as a sandbox's.
 - Log in once as each user (sandbox login: `https://test.salesforce.com`): set the password, register MFA, check
   that the Time Entry tab opens, then **log out**. The setup's login has 5 minutes, too short for a first login.
-- Admin rights on the laptop, about 2 GB free disk.
+- Admin rights on the laptop.
 - The test data your use cases need (for example an assignment of the staff user with a task).
 
 No GitHub account and no API key are needed.
@@ -172,9 +172,7 @@ More use cases: more files (`UC-02.md`, ...). The `use cases` row of `/i18n-setu
 
 ## Step 7. Run
 
-Before a run: close Teams, Outlook and unneeded browser tabs (Claude Code stops a run when free memory runs low;
-it happened at about 2.5 GB free on a 15 GB laptop), and do not use the staff user in a browser until the run
-ends.
+Do not use the staff user in a browser until the run ends.
 
 ```text
 /i18n-explore --usecase UC-01 --lang fr:fr_CA
@@ -328,7 +326,6 @@ paste it to whoever helps you.
 | `--lang` is refused for another reason | The message says why: not in the tool's list, not active in the sandbox, or English. Pick another, or ask the admins to activate it. |
 | The run stops: the week cannot be cleaned (for example "expected one resource Contact", "approval workitems", "not Pending for the Manager") | The message lists the timecards or the setting. Send it to the admins or your Test Lead. |
 | The run stops with a login problem | `/i18n-setup`, then run again. |
-| Claude Code closes or the run stops mid-way with no summary | Probably low memory. Close Teams, Outlook and browser tabs (Task Manager, Performance, Memory: keep about 3 GB available), restart Claude Code, run again. |
 | The report says `incomplete` | The run stopped early (a Claude usage limit, an interruption). The findings so far are in it. Run again later. |
 | The agent reports that something of the use case is not there | The data is missing for this user (assignment, task). Check the use case and the data. |
 | "Chromium is not installed" | Its download failed. Restart Claude Code and wait, or run the command the message shows. |

@@ -86,7 +86,7 @@ def isolated_environment(folder: Path) -> Iterator[None]:
 def serve(handler: type[BaseHTTPRequestHandler]) -> Iterator[str]:
     """Serve `handler` on an ephemeral port of 127.0.0.1; yields the site's URL (http://127.0.0.1:<port>)."""
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()  # a quick shutdown
     try:
         yield f"http://127.0.0.1:{httpd.server_address[1]}"
     finally:

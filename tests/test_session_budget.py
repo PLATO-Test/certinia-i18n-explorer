@@ -1,34 +1,24 @@
 """The budget's wind-down through Session.call: what the agent is told and what is refused once a limit is
 reached, the grace for findings, the calls after finish, and the run's status in findings.json."""
 
-import json
 
 import pytest
 
 from certinia_i18n_explorer import session as session_module
 from certinia_i18n_explorer.budget import Budget, Limits
 from certinia_i18n_explorer.sf_lang import Pair
-from sfdoubles import PsaOrg, make_session, result_text, run
+from helpers import Clock, run_outputs
+from sfdoubles import PsaOrg, finding, make_session, result_text, run
 
-FINDING = {"category": "missing_translation", "severity": "low", "locale": "target",
-           "element": None,
-           "target_text": "Save", "en_text": None, "suggested_fix": None, "description": "d"}
+FINDING = finding()
 
 
 def events_of(session):
-    return [json.loads(line) for line in session.trajectory_file.read_text("utf-8").splitlines()]
+    return run_outputs(session.run_dir).events
 
 
 def document_of(session):
-    return json.loads((session.run_dir / "findings.json").read_text("utf-8"))
-
-
-class Clock:
-    def __init__(self):
-        self.now = 0.0
-
-    def __call__(self):
-        return self.now
+    return run_outputs(session.run_dir).document
 
 
 @pytest.fixture

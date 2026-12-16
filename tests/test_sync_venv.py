@@ -10,10 +10,9 @@ import time
 import tomllib
 from pathlib import Path
 
-from helpers import load_sync_venv
+from helpers import ROOT, load_sync_venv
 from certinia_i18n_explorer import launcher, startup
 
-ROOT = Path(__file__).resolve().parents[1]
 PYTHON = "3.14"  # what the hook and the launcher ask uv for: requires-python
 SESSION = "0b6f4c1e-7d2a-4c55-9e1a-2f3b4c5d6e7f"
 

@@ -446,3 +446,9 @@ def call_ok(session, tool, args):
 def org_urls(sandbox=True):
     """userinfo's `urls`: the org's own domain, a sandbox's or a production one."""
     return {"custom_domain": INSTANCE if sandbox else "https://example.my.salesforce.com"}
+
+
+def finding(**changes):
+    """The arguments of a valid report_finding (a missing translation of "Save"), with `changes`."""
+    return {"category": "missing_translation", "severity": "low", "locale": "target", "element": None,
+            "target_text": "Save", "en_text": None, "suggested_fix": None, "description": "d", **changes}

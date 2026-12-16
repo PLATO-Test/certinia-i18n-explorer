@@ -10,6 +10,7 @@ import pytest
 
 from certinia_i18n_explorer import sf_cli
 from certinia_i18n_explorer.sf_cli import SfCliError
+from helpers import fake_cli
 
 
 def make_data(tmp_path, *ids):
@@ -49,15 +50,6 @@ def test_lookup_both_names_both(tmp_path):
 
 
 # --- cli_root / command / environment ---
-def fake_cli(data: Path, version: str, complete=True):
-    root = data / "sf" / version
-    (root / "bin").mkdir(parents=True)
-    (root / "bin" / "node.exe").write_text("")
-    if complete:
-        (root / "bin" / "run.js").write_text("")
-    return root
-
-
 def test_pinned_version_preferred(tmp_path):
     fake_cli(tmp_path, "1.0.0")
     pinned = fake_cli(tmp_path, sf_cli.VERSION)

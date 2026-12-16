@@ -14,9 +14,9 @@ from certinia_i18n_explorer.sf_auth import AuthError, Role
 from certinia_i18n_explorer.sf_rest import (DATA, READ_ATTEMPTS, Connector, NetworkError, Request, Response,
                                             RestError, SfRest, cli_token, urllib_transport)
 from helpers import serve
+from sfdoubles import ROLE
 
 INSTANCE = "https://example.my.salesforce.com"
-ROLE = Role("staff", "ts-staff", "staff@example.com.test")
 OTHER = Role("manager", "ts-manager", "manager@example.com.test")
 SANDBOX_URLS = {"custom_domain": "https://example.sandbox.my.salesforce.com"}  # userinfo: the org's own domain
 EXPIRED = Response(401, b'[{"message":"Session expired or invalid","errorCode":"INVALID_SESSION_ID"}]')

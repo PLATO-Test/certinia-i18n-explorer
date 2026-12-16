@@ -2,7 +2,6 @@
 and how their errors reach the agent.
 """
 
-import json
 import time
 
 import pytest
@@ -12,6 +11,7 @@ from certinia_i18n_explorer.browser import Org, SetupError
 from certinia_i18n_explorer.server import Explorer
 from certinia_i18n_explorer.sf_lang import Pair
 from sfcli import LOGIN_ACCESS
+from helpers import run_outputs
 from sfdoubles import (FAKE_TOKEN, MANAGER, ROLE, FakeBrowser, PsaOrg, call_ok, connector, make_session,
                        passes, result_text, run, timecard)
 
@@ -70,7 +70,7 @@ def test_record_agent_restores_the_language_whatever_it_can_read(tmp_path, argum
     explorer.session = session
     run(explorer.record_agent(arguments))
     assert org.pair == Pair("de", "de_DE")
-    document = json.loads((tmp_path / "run" / "findings.json").read_text("utf-8"))
+    document = run_outputs(tmp_path / "run").document
     assert document["run"]["language_restored"] is True
 
 
@@ -146,7 +146,7 @@ def test_a_next_pass_after_record_agent_is_restored_when_the_run_closes(tmp_path
     assert org.pair == Pair("fr", "fr_CA")
     run(explorer.close())
     assert org.pair == Pair("de", "de_DE") and explorer.unrestored is None
-    assert json.loads((tmp_path / "run" / "findings.json").read_text("utf-8"))["run"]["language_restored"] is True
+    assert run_outputs(tmp_path / "run").document["run"]["language_restored"] is True
 
 
 def write_run_config(folder, instance_url):

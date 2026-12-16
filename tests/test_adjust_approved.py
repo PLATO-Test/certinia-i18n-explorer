@@ -17,7 +17,7 @@ import pytest
 from certinia_i18n_explorer import browser
 from certinia_i18n_explorer.browser import BrowserSession, ToolError, adjust_request_ids, aura_succeeded, redact_aura_post
 from certinia_i18n_explorer.texts import load_texts
-from helpers import Handler, local_org, serve
+from helpers import LightningSite, local_org, serve
 
 T1, T2, T3 = "aHW000000000101", "aHW000000000102", "aHW000000000103"
 
@@ -82,18 +82,14 @@ class State:
     leave_unsaved = False
 
 
-class Site(Handler):
-    def do_GET(self):
-        path = self.path.split("?")[0]
-        if path == "/secur/frontdoor.jsp":
-            self.send_body("<!doctype html><script>location.replace('/lightning/page/home')</script>")
-        elif path == "/lightning/page/home":
-            page = PAGE.replace("__APPROVED__", json.dumps(State.approved))
-            if State.leave_unsaved and State.posts:  # the page still shows the Unsaved copy after the reload
-                page = page.replace("<h1>Home</h1>", "<h1>Home</h1><div role=row><span>Unsaved</span></div>")
-            self.send_body(page)
-        else:
-            self.not_found()
+class Site(LightningSite):
+    def page(self, path):
+        if path != "/lightning/page/home":
+            return None
+        page = PAGE.replace("__APPROVED__", json.dumps(State.approved))
+        if State.leave_unsaved and State.posts:  # the page still shows the Unsaved copy after the reload
+            page = page.replace("<h1>Home</h1>", "<h1>Home</h1><div role=row><span>Unsaved</span></div>")
+        return page
 
     def do_POST(self):
         post = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()

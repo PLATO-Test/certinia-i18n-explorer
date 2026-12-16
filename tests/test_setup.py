@@ -9,11 +9,11 @@ from pathlib import Path
 import pytest
 
 from certinia_i18n_explorer import sf_auth, sf_cli, setup, usecases
+from helpers import ROOT, fake_cli, unpacked_cli
 from sfcli import LOGIN_ACCESS, LOGIN_REFRESH, MANAGER_USER, STAFF_USER, FakeSf, link_transport, sf_error
-from sfdoubles import FRONTDOOR_SECRET
+from sfdoubles import FRONTDOOR_SECRET, INSTANCE
 
-ROOT = Path(__file__).resolve().parents[1]
-URL = "https://example.sandbox.my.salesforce.com"
+URL = INSTANCE  # link_transport answers this instance only
 
 
 @pytest.fixture(autouse=True)
@@ -308,12 +308,6 @@ def test_row_config_needs_both_roles(work):
     found = setup.Findings()
     assert setup.row_config(make_ctx(work), found).status == "ok" and found.config is not None
     assert setup.row_config(make_ctx(work / "elsewhere"), setup.Findings()).status == "fail"
-
-
-def fake_cli(data, name=sf_cli.VERSION):
-    (data / "sf" / name / "bin").mkdir(parents=True)
-    (data / "sf" / name / "bin" / "node.exe").write_text("")
-    (data / "sf" / name / "bin" / "run.js").write_text("")
 
 
 def test_row_sf_cli(work, data):
@@ -847,19 +841,13 @@ def test_install_turns_the_installers_faults_into_a_message(fault, work, data, m
         def denied(src, dst):
             raise PermissionError(13, "Access is denied", str(dst))
 
-        monkeypatch.setattr(sf_cli, "_unpack", lambda archive, dest: fake_unpacked(dest))
+        monkeypatch.setattr(sf_cli, "_unpack", lambda archive, dest: unpacked_cli(dest))
         monkeypatch.setattr(sf_cli.os, "replace", denied)
         monkeypatch.setattr(sf_cli, "install", lambda d, out: real_install(d, fetch=fetch, run_version=ok, out=out))
         expected = "Access is denied"
     code, out = run_setup(work, data, "install", capsys=capsys)
     assert code == 1 and "error: " in out and expected in out and "Traceback" not in out
     assert sf_cli.cli_root(data) is None and sorted(p.name for p in (data / "sf").iterdir()) == ["install.lock"]
-
-
-def fake_unpacked(dest):
-    (dest / "bin").mkdir(parents=True)
-    (dest / "bin" / "node.exe").write_text("")
-    (dest / "bin" / "run.js").write_text("")
 
 
 def test_without_a_data_folder_the_commands_that_need_it_say_so(work, tmp_path, monkeypatch, capsys):

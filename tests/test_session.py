@@ -14,9 +14,9 @@ from certinia_i18n_explorer.browser import SetupError, ToolError
 from certinia_i18n_explorer.report_md import render
 from certinia_i18n_explorer.sf_lang import Pair
 from certinia_i18n_explorer.sf_rest import RestError
-from helpers import isolated_environment
+from helpers import assert_no_secrets, isolated_environment, run_outputs
 from sfdoubles import (A1, A2, A3, A4, A5, FAKE_TOKEN, FRONTDOOR_SECRET, FRONTDOOR_URL, MANAGER_TOKEN, ROLE,
-                       SINGLEACCESS, WORKITEM, FakePage, PsaOrg, call_ok, make_session, result_text, run, timecard)
+                       SINGLEACCESS, WORKITEM, FakePage, finding, PsaOrg, call_ok, make_session, result_text, run, timecard)
 
 
 # --- the session: the tools and every way out -----------------------------------------------------
@@ -29,10 +29,7 @@ def two_pass_run(tmp_path_factory):
     folder = tmp_path_factory.mktemp("two-passes")
     org = PsaOrg([timecard(A1), timecard(A2, "Submitted")], language="de", locale="de_DE")
     session = make_session(folder, org)
-    finding = {"category": "missing_translation", "severity": "low", "locale": "target",
-               "element": None, "target_text": "Save", "en_text": None,
-               "suggested_fix": None, "description": f"d {FRONTDOOR_URL} {FRONTDOOR_SECRET}",
-               "checkpoint": "timecard-empty"}
+    reported = finding(description=f"d {FRONTDOOR_URL} {FRONTDOOR_SECRET}", checkpoint="timecard-empty")
 
     async def scenario():
         r = {"start": await session.start("--role staff --lang fr:fr_CA")}
@@ -41,8 +38,8 @@ def two_pass_run(tmp_path_factory):
         r["reference"] = await session.call("checkpoint", {"name": "timecard-empty"})
         r["no_reference"] = await session.call("checkpoint", {"name": "only-in-two"})
         r["next_again"] = await session.call("next_pass", {})
-        r["finding"] = await session.call("report_finding", finding)
-        r["bad_finding"] = await session.call("report_finding", dict(finding, checkpoint="nope"))
+        r["finding"] = await session.call("report_finding", reported)
+        r["bad_finding"] = await session.call("report_finding", dict(reported, checkpoint="nope"))
         r["finish"] = await session.call("finish", {"summary": f"done {MANAGER_TOKEN}"})  # the Reject's token
         return r
 
@@ -54,8 +51,7 @@ def two_pass_run(tmp_path_factory):
         org=org, session=session, run_dir=run_dir, results={k: v if isinstance(v, str) else result_text(v)
                                                             for k, v in results.items()},
         errors={k for k, v in results.items() if isinstance(v, dict) and v.get("is_error")},
-        events=[json.loads(line) for line in (run_dir / "trajectory.jsonl").read_text("utf-8").splitlines()],
-        document=json.loads((run_dir / "findings.json").read_text("utf-8")))
+        events=run_outputs(run_dir).events, document=run_outputs(run_dir).document)
 
 
 def test_two_passes_no_step_is_an_error(two_pass_run):
@@ -123,29 +119,20 @@ def test_two_passes_report_md_is_the_outputs_rendered(two_pass_run):
 
 def test_two_passes_no_output_holds_a_token(two_pass_run):
     assert two_pass_run.org.rejects == [WORKITEM]  # the Reject ran, with the manager's token
-    assert_no_secrets(two_pass_run.run_dir)
+    assert_no_secrets(two_pass_run.run_dir, SECRETS,
+                      written=("findings.json", "report.md", "trajectory.jsonl", "p1-timecard-empty.txt"))
 
 
 def assert_report_is_rendered_from_the_outputs(run_dir):
     """report.md is findings.json and the trajectory's coverage, rendered (the renderer: test_report_md.py)."""
-    document = json.loads((run_dir / "findings.json").read_text("utf-8"))
-    events = [json.loads(line) for line in (run_dir / "trajectory.jsonl").read_text("utf-8").splitlines()]
+    document = run_outputs(run_dir).document
+    events = run_outputs(run_dir).events
     expected = render(document, coverage.build(events))
     assert (run_dir / "report.md").read_text("utf-8") == expected
 
 
+# the API tokens (staff's, the manager's, the refreshed ones), the Aura token and the login link's one-time token
 SECRETS = (FAKE_TOKEN, MANAGER_TOKEN, "00DFAKE!", "SECRET-TOKEN", FRONTDOOR_SECRET, "frontdoor.jsp?otp")
-
-
-def assert_no_secrets(run_dir):
-    """No token in any output file of a run: the API tokens (staff's, the manager's, the refreshed ones), the
-    Aura token and the frontdoor URL's one-time token."""
-    files = [f for f in run_dir.rglob("*") if f.is_file() and f.suffix != ".png"]
-    assert {f.name for f in files} >= {"findings.json", "report.md", "trajectory.jsonl", "p1-timecard-empty.txt"}
-    for file in files:
-        content = file.read_text(encoding="utf-8")
-        for secret in SECRETS:
-            assert secret not in content, (file.name, secret)
 
 
 def test_an_expired_token_is_refreshed_once_and_the_run_goes_on(tmp_path):
@@ -163,9 +150,7 @@ def test_an_expired_token_is_refreshed_once_and_the_run_goes_on(tmp_path):
     assert refreshed in run(session.browser.read_page(1000))
     call_ok(session, "finish", {"summary": "s"})
     assert org.pair == Pair("de", "de_DE")
-    for file in (tmp_path / "run").rglob("*"):
-        if file.is_file() and file.suffix != ".png":
-            assert refreshed not in file.read_text("utf-8") and FAKE_TOKEN not in file.read_text("utf-8"), file.name
+    assert_no_secrets(tmp_path / "run", (refreshed, FAKE_TOKEN))
 
 
 def test_the_tools_are_refused_without_passes(tmp_path):
@@ -230,13 +215,10 @@ def test_a_finding_in_pass_two_does_not_get_pass_one_evidence(tmp_path):
     run(session.start("x"))
     call_ok(session, "checkpoint", {"name": "home"})  # a pass 1 screenshot of this very page
     call_ok(session, "next_pass", {})
-    finding = {"category": "missing_translation", "severity": "low", "locale": "target",
-               "element": None, "target_text": "Save", "en_text": None, "suggested_fix": None,
-               "description": "d"}
-    call_ok(session, "report_finding", finding)
+    call_ok(session, "report_finding", finding())
     assert not any("-p1-" in e for e in session.store.findings[0]["evidence"])
     call_ok(session, "checkpoint", {"name": "home"})
-    call_ok(session, "report_finding", dict(finding, target_text="Cancel"))
+    call_ok(session, "report_finding", finding(target_text="Cancel"))
     assert "checkpoint-p2-home.png" in " ".join(session.store.findings[1]["evidence"])
 
 
@@ -249,9 +231,8 @@ def test_an_english_finding_in_pass_two_names_its_pass_one_checkpoint(tmp_path):
     call_ok(session, "checkpoint", {"name": "submit-dialog"})
     call_ok(session, "next_pass", {})
     call_ok(session, "checkpoint", {"name": "home"})
-    english = {"category": "plural", "severity": "low", "locale": "en",
-               "element": None, "target_text": None, "en_text": "1 Saved timecards", "suggested_fix": None,
-               "description": "d", "checkpoint": "submit-dialog"}
+    english = finding(category="plural", locale="en", target_text=None, en_text="1 Saved timecards",
+                      checkpoint="submit-dialog")
     french = dict(english, locale="target", target_text="1 cartes", en_text=None)
     assert "recorded (finding 1)" in result_text(run(session.call("report_finding", english)))
     assert "recorded (finding 2)" in result_text(run(session.call("report_finding", dict(english, checkpoint="home"))))
@@ -261,7 +242,7 @@ def test_an_english_finding_in_pass_two_names_its_pass_one_checkpoint(tmp_path):
     assert "recorded (finding 4)" in result_text(run(session.call("report_finding", dict(french, checkpoint="home"))))
     call_ok(session, "finish", {"summary": "done"})
 
-    findings = json.loads((tmp_path / "run" / "findings.json").read_text("utf-8"))["findings"]
+    findings = run_outputs(tmp_path / "run").document["findings"]
     assert [(f["pass"], f["checkpoint"], f["checkpoint_pass"]) for f in findings] == [
         (2, "submit-dialog", 1), (2, "home", 1), (2, None, None), (2, "home", 2)]
     # the evidence of an English finding is from the English pass: the checkpoint's own screenshot
@@ -277,10 +258,8 @@ def test_in_pass_two_an_english_finding_cannot_name_a_checkpoint_of_pass_two_onl
     run(session.start("--role staff --lang fr:fr_CA"))
     call_ok(session, "next_pass", {})
     call_ok(session, "checkpoint", {"name": "only-in-two"})
-    finding = {"category": "plural", "severity": "low", "locale": "en",
-               "element": None, "target_text": None, "en_text": "x",
-               "suggested_fix": None, "description": "d", "checkpoint": "only-in-two"}
-    text = result_text(run(session.call("report_finding", finding)))
+    english = finding(category="plural", locale="en", target_text=None, en_text="x", checkpoint="only-in-two")
+    text = result_text(run(session.call("report_finding", english)))
     assert "is not a checkpoint of pass 1 (a finding with locale en names a checkpoint of the English pass)" \
         " (checkpoints: none)" in text, text
 
@@ -298,12 +277,12 @@ def test_a_run_cleans_every_status_and_says_so(tmp_path):
     assert "1 Approved adjusted to Canceled" in second and session.browser.adjusted_in == "en_US:en_CA"
     assert org.pair == Pair("fr", "fr_CA")
     call_ok(session, "finish", {"summary": "s"})
-    document = json.loads((tmp_path / "run" / "findings.json").read_text("utf-8"))
+    document = run_outputs(tmp_path / "run").document
     first = document["run"]["passes"][0]
     assert (first["deleted_timecards"], first["rejected_timecards"], first["adjusted_timecards"],
             first["canceled_timecards"]) == ([A1, A2], [A2], [A3], [A4])
     assert_report_is_rendered_from_the_outputs(tmp_path / "run")
-    events = [json.loads(line) for line in (tmp_path / "run" / "trajectory.jsonl").read_text("utf-8").splitlines()]
+    events = run_outputs(tmp_path / "run").events
     assert events[0]["cleanup"] == {"pass": 1, "deleted": [A1, A2], "rejected": [A2], "adjusted": [A3],
                                     "canceled": [A4]}
     assert org.pair == Pair("de", "de_DE")
@@ -365,10 +344,7 @@ def test_a_run_without_lang_has_an_api_token_too_and_no_output_holds_it_or_the_l
     assert FAKE_TOKEN not in shown and FRONTDOOR_SECRET not in shown and "[redacted]" in shown
     call_ok(session, "finish", {"summary": f"done {FAKE_TOKEN} {FRONTDOOR_URL}"})
     assert [c[0] for c in singleaccess(org)] == ["ts-staff"] and org.token_fetches == {"ts-staff": 1}
-    for file in (tmp_path / "run").rglob("*"):
-        if file.is_file() and file.suffix != ".png":
-            content = file.read_text(encoding="utf-8")
-            assert FAKE_TOKEN not in content and FRONTDOOR_SECRET not in content and "frontdoor.jsp?otp" not in content, file.name
+    assert_no_secrets(tmp_path / "run", (FAKE_TOKEN, FRONTDOOR_SECRET, "frontdoor.jsp?otp"))
 
 
 def test_the_adjust_of_approved_timecards_opens_the_org_through_the_shared_connector(tmp_path):
@@ -506,7 +482,7 @@ def test_a_failed_start_whose_restore_fails_too_says_so_in_both_outputs(tmp_path
         run(session.start("--role staff --lang fr:fr_CA"))
     run(session.close())
     assert org.pair == Pair("en_US", "en_CA") and session.passes.restored is False
-    document = json.loads((tmp_path / "run" / "findings.json").read_text("utf-8"))
+    document = run_outputs(tmp_path / "run").document
     assert (document["run"]["passes"], document["run"]["language_restored"]) == ([], False)
     assert "| User's language | `de:de_DE` · NOT restored: set it back by hand |" in \
         (tmp_path / "run" / "report.md").read_text("utf-8")
@@ -533,7 +509,7 @@ def test_a_browser_that_fails_to_close_still_gets_the_language_back_and_the_outp
     with pytest.raises(RuntimeError, match="the browser is gone"):
         run(session.close())
     assert org.pair == Pair("de", "de_DE")
-    assert json.loads((tmp_path / "run" / "findings.json").read_text("utf-8"))["run"]["language_restored"] is True
+    assert run_outputs(tmp_path / "run").document["run"]["language_restored"] is True
 
 
 # --- the fill arguments, refused before the browser (from test_grid_cell.py: no Chromium needed) ----------

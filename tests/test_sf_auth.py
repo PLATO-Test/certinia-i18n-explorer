@@ -4,11 +4,11 @@ from pathlib import Path
 import pytest
 
 from certinia_i18n_explorer import sf_auth
-from certinia_i18n_explorer.sf_auth import Role, check_role
+from certinia_i18n_explorer.sf_auth import check_role
+from helpers import fake_cli
+from sfdoubles import FAKE_TOKEN, ROLE
 
 URL = "https://example--test.sandbox.my.salesforce.com"
-FAKE_TOKEN = "00DFAKE!fake-access-token"
-ROLE = Role("staff", "ts-staff", "staff@example.com.test")
 
 
 def display_ok(username="staff@example.com.test"):
@@ -170,12 +170,6 @@ def test_the_check_gives_up_after_the_retries():
 
 
 # --- the plugin's own CLI (sf_cli), aliases, fix texts ---
-
-def fake_cli(data: Path):
-    (data / "sf" / sf_auth.sf_cli.VERSION / "bin").mkdir(parents=True)
-    (data / "sf" / sf_auth.sf_cli.VERSION / "bin" / "node.exe").write_text("")
-    (data / "sf" / sf_auth.sf_cli.VERSION / "bin" / "run.js").write_text("")
-
 
 def capture_run(monkeypatch):
     seen = {}

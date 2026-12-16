@@ -20,7 +20,7 @@ import asyncio
 import pytest
 
 from certinia_i18n_explorer.server import Explorer
-from helpers import Handler, text_of
+from helpers import LightningSite, only_run, run_outputs, text_of
 
 pytestmark = pytest.mark.browser
 
@@ -106,15 +106,8 @@ customElements.define("c-time-entry", TimeEntry);
 </script></body></html>"""
 
 
-class Site(Handler):
-    def do_GET(self):
-        path = self.path.split("?")[0]
-        if path == "/secur/frontdoor.jsp":
-            self.send_body("<!doctype html><script>location.replace('/lightning/page/home')</script>")
-        elif path == "/lightning/page/home":
-            self.send_body(GRID)
-        else:
-            self.not_found()
+class Site(LightningSite):
+    pages = {"/lightning/page/home": GRID}
 
 
 @pytest.fixture
@@ -272,9 +265,8 @@ def test_one_fill_enters_a_whole_row(site):
 
 def test_the_trajectory_records_the_cells_of_a_row_fill(site, tmp_path):
     calls([("fill", row_fill({"Mon 7": "8", "Tue 8": "30", "Wed 9": "1"}))])
-    import json
-    (run_dir,) = (tmp_path / "i18n-explorer-runs").iterdir()
-    events = [json.loads(line) for line in (run_dir / "trajectory.jsonl").read_text("utf-8").splitlines()]
+    run_dir = only_run(tmp_path)
+    events = run_outputs(run_dir).events
     (fill,) = [e for e in events if e["tool"] == "fill"]
     assert [(c["column"], c["asked"], c["accepted"]) for c in fill["cells"]] == [("Mon 7", "8", True), ("Tue 8", "30", False)]
     assert fill["stopped_at"] == "Tue 8" and fill["cells"][0]["value"] == "8.00"

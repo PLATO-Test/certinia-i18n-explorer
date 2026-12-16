@@ -4,7 +4,6 @@ the browser locale per pass, and the frontdoor URL kept out of every output. Nee
 not the internet."""
 
 import asyncio
-import json
 import time
 from types import SimpleNamespace
 
@@ -14,7 +13,8 @@ from certinia_i18n_explorer import server as server_module
 from certinia_i18n_explorer.browser import BrowserSession
 from certinia_i18n_explorer.server import Explorer
 from certinia_i18n_explorer.texts import load_texts
-from helpers import Handler, isolated_environment, local_org, serve, text_of
+from helpers import (Handler, LightningSite, assert_no_secrets, isolated_environment, local_org, only_run, run_outputs,
+                     serve, text_of)
 
 
 SECRET = "otpSECRET0123456789"
@@ -50,21 +50,16 @@ fetch('/aura?r=1').then(() => {
 EMPTY = "<!doctype html><html lang=en><title>Empty</title><body><main><h1>Only a heading</h1></main></body></html>"
 
 
-class Site(Handler):
+class Site(LightningSite):
+    pages = {"/lightning/page/home": HOME, "/lightning/page/empty": EMPTY}
+    redirect_delay_ms = 100
+
     def do_GET(self):
-        path = self.path.split("?")[0]
-        if path == "/secur/frontdoor.jsp":  # like Salesforce: 200, then a script redirect
-            self.send_body("<!doctype html><script>setTimeout(() => location.replace('/lightning/page/home'), 100)"
-                           "</script>")
-        elif path == "/aura":
+        if self.path.split("?")[0] == "/aura":
             time.sleep(1.2)  # Apex answers while the DOM sits still
             self.send_body("{}", "application/json")
-        elif path == "/lightning/page/home":
-            self.send_body(HOME)
-        elif path == "/lightning/page/empty":
-            self.send_body(EMPTY)
         else:
-            self.not_found()
+            super().do_GET()
 
 
 @pytest.fixture(scope="module")
@@ -99,11 +94,11 @@ def salesforce_run(tmp_path_factory):
             return r
 
         results = asyncio.run(scenario())
-    (run_dir,) = (project / "i18n-explorer-runs").iterdir()
+    run_dir = only_run(project)
     return SimpleNamespace(
         site=site, home=f"{site}/lightning/page/home", run_dir=run_dir,
         text={k: text_of(v) for k, v in results.items()}, errors={k for k, v in results.items() if v.is_error},
-        events=[json.loads(line) for line in (run_dir / "trajectory.jsonl").read_text(encoding="utf-8").splitlines()])
+        events=run_outputs(run_dir).events)
 
 
 @pytest.mark.browser
@@ -115,7 +110,7 @@ def test_salesforce_run_no_step_is_an_error(salesforce_run):
 def test_salesforce_run_opens_the_org_as_the_role(salesforce_run):
     assert f'opened {salesforce_run.home} as role staff · title "Home | Salesforce"' in salesforce_run.text["start"]
     assert salesforce_run.events[0]["url"] == salesforce_run.home
-    run = json.loads((salesforce_run.run_dir / "findings.json").read_text(encoding="utf-8"))["run"]
+    run = run_outputs(salesforce_run.run_dir).document["run"]
     assert (run["base_url"], run["effective_origin"]) == (salesforce_run.home, salesforce_run.site)
 
 
@@ -175,11 +170,7 @@ def test_salesforce_run_refuses_other_sites(salesforce_run):
 
 @pytest.mark.browser
 def test_salesforce_run_no_output_holds_the_frontdoor_url(salesforce_run):
-    files = [f for f in salesforce_run.run_dir.rglob("*") if f.is_file() and f.suffix != ".png"]
-    assert {f.name for f in files} >= {"findings.json", "report.md", "trajectory.jsonl"}
-    for file in files:
-        content = file.read_text(encoding="utf-8")
-        assert SECRET not in content and "frontdoor.jsp?otp" not in content, file.name
+    assert_no_secrets(salesforce_run.run_dir, (SECRET, "frontdoor.jsp?otp"))
 
 
 @pytest.mark.browser
@@ -221,18 +212,10 @@ DIALOGS = """<!doctype html><html lang=en><title>Home | Salesforce</title><body>
 <script>function say(text) { document.getElementById('answer').textContent = text; }</script></body></html>"""
 
 
-class DialogSite(Handler):
-    def do_GET(self):
-        path = self.path.split("?")[0]
-        if path == "/secur/frontdoor.jsp":
-            self.send_body("<!doctype html><script>location.replace('/lightning/page/home')</script>")
-        elif path == "/lightning/page/home":
-            self.send_body(DIALOGS)
-        elif path == "/lightning/page/other":
-            self.send_body("<!doctype html><html lang=en><title>Other</title><body><main><h1>Other</h1>"
-                           "<button>Today</button></main></body></html>")
-        else:
-            self.not_found()
+class DialogSite(LightningSite):
+    pages = {"/lightning/page/home": DIALOGS,
+             "/lightning/page/other": "<!doctype html><html lang=en><title>Other</title><body><main><h1>Other</h1>"
+                                      "<button>Today</button></main></body></html>"}
 
 
 @pytest.mark.browser
@@ -269,8 +252,8 @@ def test_a_native_dialog_is_accepted_recorded_and_shown_to_the_agent(salesforce_
             "application's: not a translation problem) (accepted: the page was left)") in leave, leave
     assert 'title "Other"' in leave
 
-    (run_dir,) = (tmp_path / "i18n-explorer-runs").iterdir()
-    events = [json.loads(line) for line in (run_dir / "trajectory.jsonl").read_text(encoding="utf-8").splitlines()]
+    run_dir = only_run(tmp_path)
+    events = run_outputs(run_dir).events
     recorded = [(e["tool"], e.get("native_dialogs")) for e in events if e.get("native_dialogs")]
     assert recorded == [("click", [{"type": "confirm", "message": "Supprimer cette feuille de temps ?"}]),
                         ("click", [{"type": "alert", "message": "Saved."}]),
@@ -286,15 +269,8 @@ TALL = """<!doctype html><html lang=en><title>Home | Salesforce</title><body><ma
     "__ROWS__", "".join(f"<p>Row {i} of a long timesheet with enough text to fill the page</p>" for i in range(400)))
 
 
-class TallSite(Handler):
-    def do_GET(self):
-        path = self.path.split("?")[0]
-        if path == "/secur/frontdoor.jsp":
-            self.send_body("<!doctype html><script>location.replace('/lightning/page/home')</script>")
-        elif path == "/lightning/page/home":
-            self.send_body(TALL)
-        else:
-            self.not_found()
+class TallSite(LightningSite):
+    pages = {"/lightning/page/home": TALL}
 
 
 @pytest.mark.browser
@@ -319,9 +295,8 @@ def test_select_page_info_a_truncated_read_and_a_clipped_full_page_screenshot(sa
     assert "[truncated at 16000 of " in read and "Row 399" not in read
     assert "html lang: en" in text_of(r["info"]) and "/lightning/page/home" in text_of(r["info"])
     assert "screenshot 1/20 saved" in text_of(r["shot"])
-    (run_dir,) = (tmp_path / "i18n-explorer-runs").iterdir()
-    shot = next(json.loads(line) for line in (run_dir / "trajectory.jsonl").read_text(encoding="utf-8").splitlines()
-                if '"tool": "screenshot"' in line)
+    run_dir = only_run(tmp_path)
+    shot = next(e for e in run_outputs(run_dir).events if e["tool"] == "screenshot")
     assert (shot["full_page"], shot["clipped"]) == (True, True)
     png = (run_dir / shot["screenshot"]).read_bytes()
     assert int.from_bytes(png[20:24], "big") == 7900  # the PNG's height: the model's limit, not the page's

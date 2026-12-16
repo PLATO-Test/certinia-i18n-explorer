@@ -228,7 +228,7 @@ class FakeResponse:
         return self.end
 
 
-def serve(monkeypatch, response):
+def fake_download(monkeypatch, response):
     monkeypatch.setattr(sf_cli.urllib.request, "urlopen", lambda url, timeout: response)
 
 
@@ -263,12 +263,12 @@ def case_download_fails(data, tmp_path, monkeypatch, stack):
 def case_download_cut_short_chunked(data, tmp_path, monkeypatch, stack):
     import http.client
 
-    serve(monkeypatch, FakeResponse([archive_bytes(tmp_path)[:100]], http.client.IncompleteRead(b"", 50)))
+    fake_download(monkeypatch, FakeResponse([archive_bytes(tmp_path)[:100]], http.client.IncompleteRead(b"", 50)))
     return sf_cli._download, ok_version, "download failed"
 
 
 def case_download_cut_short_with_length(data, tmp_path, monkeypatch, stack):
-    serve(monkeypatch, FakeResponse([archive_bytes(tmp_path)[:100]]))
+    fake_download(monkeypatch, FakeResponse([archive_bytes(tmp_path)[:100]]))
     return sf_cli._download, ok_version, "unexpected sha256"
 
 

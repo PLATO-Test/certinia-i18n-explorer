@@ -333,6 +333,10 @@ class Passes:
             self.switcher.switch(str(pair))
         except LangError as exc:
             raise PassError(str(exc)) from None
+        finally:
+            # a switch after a restore (a call after record_agent) makes the next restore write again
+            if self.restored is True and self.switcher.original is not None:
+                self.restored = None
 
     def restore(self) -> str | None:
         """Put the saved language/locale back, also after an error. Never raises; the outcome is in

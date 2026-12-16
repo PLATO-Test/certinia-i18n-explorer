@@ -108,13 +108,6 @@ def write_config(tmp_path: Path, text: str) -> Path:
     return p
 
 
-CONFIG = f"""
-instance_url: {URL}
-roles:
-  staff: {{alias: ts-staff, username: staff@example.com.test}}
-"""
-
-
 def fake_proc(code, stdout="", stderr=""):
     return subprocess.CompletedProcess([], code, stdout=stdout, stderr=stderr)
 
@@ -213,13 +206,13 @@ def test_an_sf_command_from_the_config_runs_as_written(monkeypatch):
 
 def test_alias_is_derived_or_kept(tmp_path):
     cfg = write_config(tmp_path, """
-instance_url: https://platotech--test.sandbox.my.salesforce.com
+instance_url: https://example--test.sandbox.my.salesforce.com
 roles:
   staff: {username: a@x.com}
   manager: {alias: certinia-manager, username: b@x.com}
 """)
     _, sf, roles = sf_auth.load_config(cfg)
-    assert sf is None and [r.alias for r in roles] == ["platotech--test-staff", "certinia-manager"]
+    assert sf is None and [r.alias for r in roles] == ["example--test-staff", "certinia-manager"]
 
 
 @pytest.mark.parametrize("url", ["https://acme.my.salesforce.com", "https://login.salesforce.com",
@@ -232,7 +225,7 @@ def test_load_config_refuses_a_url_that_is_not_a_sandbox(tmp_path, url):
         sf_auth.load_config(cfg)
 
 
-@pytest.mark.parametrize("url", ["https://acme--uat.sandbox.my.salesforce.com", "https://ACME.Sandbox.My.Salesforce.com/"])
+@pytest.mark.parametrize("url", ["https://example--test.sandbox.my.salesforce.com", "https://ACME.Sandbox.My.Salesforce.com/"])
 def test_load_config_takes_a_sandbox_url(tmp_path, url):
     cfg = write_config(tmp_path, f"instance_url: {url}\nroles: {{staff: {{username: a@x.com}}}}")
     assert sf_auth.load_config(cfg)[0] == url

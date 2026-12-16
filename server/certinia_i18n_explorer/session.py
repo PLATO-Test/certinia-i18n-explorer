@@ -116,6 +116,21 @@ class RunInfo:
     usecase: UseCase | None = None  # the run's use case (start_run --usecase)
 
 
+async def _in_thread(step):
+    """A blocking sf step (a language write, the cleanup) in a thread that a cancellation never leaves running:
+    a cancelled caller waits for the thread, then the cancellation goes on. Otherwise the restore that follows
+    every way out of a run could run first and the thread's write land after it."""
+    work = asyncio.ensure_future(asyncio.to_thread(step))
+    try:
+        return await asyncio.shield(work)
+    except asyncio.CancelledError:
+        with anyio.CancelScope(shield=True):
+            await asyncio.wait([work])
+        if not work.cancelled():
+            work.exception()  # retrieved: the cancellation is what goes on
+        raise
+
+
 @dataclass
 class Session:
     info: RunInfo
@@ -399,11 +414,11 @@ class Session:
         return redact(self.browser.redact(text), tuple(secrets))
 
     def _redacted(self, node: Any) -> Any:
-        """Every string in a JSON value, redacted."""
+        """Every string in a JSON value, redacted, keys too (a transcript's model names are keys)."""
         if isinstance(node, str):
             return self._redact(node)
         if isinstance(node, dict):
-            return {k: self._redacted(v) for k, v in node.items()}
+            return {self._redact(k): self._redacted(v) for k, v in node.items()}
         if isinstance(node, list):
             return [self._redacted(v) for v in node]
         return node
@@ -477,7 +492,7 @@ class Session:
     async def _pass_step(self, step):
         """A blocking sf step (language, cleanup) in a thread. A PassError is a SetupError at the start."""
         try:
-            return await asyncio.to_thread(step)
+            return await _in_thread(step)
         except PassError as exc:
             raise SetupError(str(exc)) from None
 
@@ -759,7 +774,7 @@ class Session:
         self._wire_adjust()
         began = time.monotonic()
         try:
-            record = await asyncio.to_thread(passes.next_pass)
+            record = await _in_thread(passes.next_pass)
         except PassError as exc:
             raise Refused(self.texts.msg("next_pass_refused", message=exc)) from None
         timing: dict[str, Any] = {"cleanup_s": round(time.monotonic() - began, 3)}

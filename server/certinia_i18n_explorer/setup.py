@@ -37,6 +37,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from . import sf_auth, sf_cli, usecases
+from .sf_lang import LangError, LanguageSwitcher
 from .sf_rest import NOT_SANDBOX_CODE, Connector, NetworkError, RestError, Transport, cli_token, urllib_transport
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[2]
@@ -359,12 +360,31 @@ def cmd_language(ctx: Context, role_name: str) -> int:
     run = make_runner_or_fail(ctx, sf_command)
     result = sf_auth.check_with_retry(role, url, run)
     if result.status == "language":  # only now is the alias known to be the configured user
-        result = sf_auth.restore_language(role, url, run, out=ctx.out)
+        if not restore_language(ctx, role, url, run):
+            return 1
+        result = sf_auth.check_role(role, url, run)
     if result.ok:
         ctx.out(f"{role.name} ({role.alias}): ok: {result.detail}")
         return 0
     ctx.out(row_text(result))
     return 1
+
+
+def restore_language(ctx: Context, role: sf_auth.Role, url: str, run: sf_auth.Runner) -> bool:
+    """The usual pair of the role's language note back on its own User, through the REST API of the configured
+    sandbox, as a run writes it (sf_lang.LanguageSwitcher.restore_pending: the user, the sandbox, read back, then
+    the note goes). Not through `sf data update record`: that resolves the alias again, in whatever org its login
+    is. False when it could not: the note stays, and the line says why."""
+    connector = Connector(url, cli_token(run, url), transport=ctx.transport)
+    try:
+        pair = LanguageSwitcher(role, connector(role)).restore_pending()
+    except LangError as exc:
+        ctx.out(f"{role.name} ({role.alias}): {sf_auth.mask_tokens(str(exc))}")
+        ctx.out("  the language note stays; once this is fixed, run /i18n-setup again")
+        return False
+    if pair is not None:
+        ctx.out(f"{role.name} ({role.alias}): language and locale set back to {pair}")
+    return True
 
 
 def cmd_logout(ctx: Context, role_name: str | None) -> int:

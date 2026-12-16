@@ -12,12 +12,6 @@ from certinia_i18n_explorer import sf_cli
 from certinia_i18n_explorer.sf_cli import SfCliError
 
 
-@pytest.fixture(autouse=True)
-def clean_env(monkeypatch, tmp_path):
-    monkeypatch.delenv("CLAUDE_PLUGIN_DATA", raising=False)
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
-
-
 def make_data(tmp_path, *ids):
     for i in ids:
         (tmp_path / "claude" / "plugins" / "data" / i).mkdir(parents=True)

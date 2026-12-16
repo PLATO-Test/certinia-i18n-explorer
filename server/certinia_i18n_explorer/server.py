@@ -139,12 +139,12 @@ class Explorer:
             try:
                 opts = options.parse(arguments)
             except options.OptionsError as exc:
-                return _result(self.texts.msg("run_not_started", message=exc, usage=options.USAGE), True)
+                return _result(self.texts.msg("run_not_started", message=sf_auth.mask_tokens(str(exc)), usage=options.USAGE), True)
             try:
                 sf = salesforce(opts)
                 passes = passes_for(opts, sf)
             except (options.OptionsError, sf_auth.ConfigError, ValueError) as exc:
-                return _result(self.texts.msg("run_not_started", message=exc, usage=options.USAGE), True)
+                return _result(self.texts.msg("run_not_started", message=sf_auth.mask_tokens(str(exc)), usage=options.USAGE), True)
             opts = dataclasses.replace(opts, base_url=sf.base_url)
             await self.close()
             if opts.lang is not None and self.unrestored:
@@ -186,11 +186,11 @@ class Explorer:
                 await session.record_observed(observed)
                 result = _result(self.texts.msg("agent_recorded", run_id=session.info.run_id))
         except Exception as exc:  # the hook reports it; the run's outputs stay as they were
-            result = _result(self.texts.msg("error", message=str(exc)[:300]), True)
+            result = _result(self.texts.msg("error", message=session._redact(sf_auth.mask_tokens(str(exc)))[:300]), True)
         try:
             await session.end_passes()
         except Exception as exc:  # the restore's own failure is in the run's outputs; never hide the result above
-            result = _result(self.texts.msg("error", message=str(exc)[:300]), True)
+            result = _result(self.texts.msg("error", message=session._redact(sf_auth.mask_tokens(str(exc)))[:300]), True)
         self._note_restore(session)
         return result
 

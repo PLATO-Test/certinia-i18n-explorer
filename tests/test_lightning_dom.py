@@ -36,7 +36,7 @@ class Picker extends HTMLElement {
     this.attachShadow({mode: "open"}).innerHTML = `
       <section role="dialog" aria-labelledby="h"><h2 id="h">Create from Global Projects</h2>
         <table><tr><th><span id="col">Choose a Row</span></th></tr>
-          <tr><td><c-cell></c-cell></td><td>PLATO - Global Project</td></tr></table>
+          <tr><td><c-cell></c-cell></td><td>Example - Global Project</td></tr></table>
         <slot></slot>
       </section>`;
   }
@@ -90,7 +90,7 @@ def test_read_page_shows_the_controls_inside_shadow_roots_and_slots():
     # Playwright's get_by_role there (checked live: "Select Item 1 Choose a Row")
     assert 'checkbox "Select Item 1 Choose a Row" type=checkbox unchecked' in text
     assert 'button "Create"' in text  # a light child, rendered through the picker's <slot>
-    assert 'text "PLATO - Global Project"' in text
+    assert 'text "Example - Global Project"' in text
     assert 'text "Assistive" (visually hidden)' in text
     assert "(visually hidden)" not in text.replace('text "Assistive" (visually hidden)', "")
 

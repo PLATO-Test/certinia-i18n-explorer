@@ -34,7 +34,7 @@ GRID = r"""<!doctype html><html lang=en><title>Home | Salesforce</title>
 const DAYS = [["Sun 6", "Sunday, December 6"], ["Mon 7", "Monday, December 7"], ["Tue 8", "Tuesday, December 8"],
   ["Wed 9", "Wednesday, December 9"], ["Thu 10", "Thursday, December 10"], ["Fri 11", "Friday, December 11"],
   ["Sat 12", "Saturday, December 12"]];
-const ROWS = [["Assignment", "AI Test Tool Pilot - Alex Hotvianskyi", false],
+const ROWS = [["Assignment", "AI Test Tool Pilot - Jane Doe", false],
   ["Project Task", "Analysis", true], ["Project Task", "Design and Execution", true]];
 class TimeEntry extends HTMLElement {
   constructor() {
@@ -321,19 +321,11 @@ def test_values_put_inside_target_are_taken_as_the_argument(site):
     assert not error and text.splitlines()[0] == 'filled row "Analysis": 5 of 5 cells', text
 
 
-@pytest.mark.parametrize("args, message", [
-    ({"target": {"row": "Analysis", "column": "Mon 7"}, "values": {"Mon 7": "8"}}, "values is a non-empty object"),
-    ({"target": {"role": "textbox", "name": "Hours"}, "values": {"Mon 7": "8"}}, "values is a non-empty object"),
-    ({"target": {"column": "Mon 7"}, "values": {"Mon 7": "8"}}, "values is a non-empty object"),
-    ({"target": {"row": "Analysis"}, "values": {}}, "values is a non-empty object"),
-    ({"target": {"row": "Analysis"}, "values": {"Mon 7": 8}}, "values is a non-empty object"),
-    ({"target": {"row": "Analysis"}, "values": ["8"]}, "values is a non-empty object"),
-    ({"target": {"row": "Analysis"}, "value": "8", "values": {"Mon 7": "8"}}, "exactly one of value"),
-    ({"target": {"row": "Analysis"}}, "exactly one of value"),
-])
-def test_a_row_fill_with_the_wrong_arguments_is_an_error_and_changes_nothing(site, args, message):
-    out = calls([("fill", args), ("inspect", cell("Analysis", "Mon 7"))])
-    assert out[0][1] and message in out[0][0], out[0]
+def test_a_row_fill_with_the_wrong_arguments_is_an_error_and_changes_nothing(site):
+    """One case on the page; every other wrong argument is refused before the browser (test_passes.py)."""
+    out = calls([("fill", {"target": {"row": "Analysis", "column": "Mon 7"}, "values": {"Mon 7": "8"}}),
+                 ("inspect", cell("Analysis", "Mon 7"))])
+    assert out[0][1] and "values is a non-empty object" in out[0][0], out[0]
     assert 'text "0.00"' in out[1][0]
 
 

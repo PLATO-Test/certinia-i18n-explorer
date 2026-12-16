@@ -78,6 +78,12 @@ def test_a_language_not_restored_says_so(restored, state):
     assert f"| User's language | `de:de_DE` · {state} |" in report(with_run(language_restored=restored))
 
 
+def test_a_start_that_failed_before_its_first_pass_still_says_the_language_is_not_restored():
+    """The start switched the language, failed (an Approved adjust), and the restore failed too: no pass."""
+    text = report(with_run(passes=[], language_restored=False, status="incomplete"))
+    assert "| Pass 1 | `" not in text and "| User's language | `de:de_DE` · NOT restored: set it back by hand |" in text
+
+
 def test_a_pass_without_a_browser_locale_or_cleanup():
     passes = [{"pass": 1, "pass_lang": "en_US:en_CA", "checkpoints": ["a"], "deleted_timecards": []}]
     text = report(with_run(passes=passes))
@@ -281,9 +287,10 @@ def test_the_calls_table_adds_up_to_the_budget_used():
     tools = [("start_run", 1), ("read_page", 1), ("checkpoint", 1), ("next_pass", 2), ("report_finding", 2),
              ("report_finding", 2), ("checkpoint", 2), ("finish", 2)]
     events = [{"seq": i, "tool": tool, "pass": n} for i, (tool, n) in enumerate(tools)]
-    text = report(events=events)
+    used = dict(DOCUMENT["run"]["budget_used"], tool_calls=7)
+    text = report(with_run(budget_used=used), events=events)
     rows = [line.split(" | ")[0].strip("| ").strip("`") for line in text.split("### Calls")[1].splitlines()
             if line.startswith("| `")]
     assert rows == ["read_page", "checkpoint", "next_pass", "report_finding", "finish"]
     assert "| `report_finding` |  | 2 |" in text and "| **Total** | **2** | **5** |" in text
-    assert sum(1 for tool, _ in tools if tool != "start_run") == 7
+    assert "| Budget used | 7/120 tool calls" in text  # the table's total, 2 + 5, is the run's count

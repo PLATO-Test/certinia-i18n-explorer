@@ -125,12 +125,13 @@ def _locale(p: dict[str, Any]) -> str:
 
 
 def _passes(run: dict[str, Any]) -> list[tuple[str, str]]:
-    """A run with two passes: the language of each, what was cleaned before it, and the restore."""
-    if not run.get("passes"):
+    """A run with two passes: the language of each, what was cleaned before it, and the restore. The restore row
+    also when no pass was completed: a start can switch the language and fail before its first pass."""
+    if not run.get("passes") and run.get("language_original") is None:
         return []
     rows = [(f"Pass {p['pass']}", f"{code(p['pass_lang'])}{_locale(p)} · {_count(len(p['checkpoints']), 'checkpoint')} · "
                                   f"{_cleanup(p)} before it")
-            for p in run["passes"]]
+            for p in run.get("passes") or []]
     restored = run.get("language_restored")
     state = {True: "restored", False: "NOT restored: set it back by hand", None: "not restored yet"}[restored]
     return [*rows, ("User's language", f"{code(run.get('language_original'))} · {state}")]

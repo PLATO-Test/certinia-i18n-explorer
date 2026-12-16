@@ -76,9 +76,10 @@ class FakeOrg:
 
     def __init__(self, language="en_US", locale="en_CA", username="staff@example.com.test",
                  fail_update=None, ignore_update=False, stale_reads=0, expire_after=None, refresh_fails=(), echo_token=False,
-                 frontdoor_uri=FRONTDOOR_URL, inactive=False, sandbox=True):
+                 frontdoor_uri=FRONTDOOR_URL, inactive=False, sandbox=True, production_aliases=()):
         self.pair = Pair(language, locale)
         self.sandbox = sandbox  # userinfo names a sandbox domain (else a production one)
+        self.production_aliases = set(production_aliases)  # roles whose userinfo names a production domain anyway
         self.username = username
         self.fail_update = fail_update  # a predicate on "LanguageLocaleKey=fr LocaleSidKey=fr_CA", or None
         self.ignore_update = ignore_update
@@ -173,7 +174,8 @@ class FakeOrg:
         if (method, path) == ("GET", "/services/oauth2/userinfo"):
             user_id, username = self._user(alias)  # a token answers for its own user
             return _json(200, {"user_id": user_id, "preferred_username": username, "organization_id": "00DFAKE",
-                               "active": not self.inactive, "urls": org_urls(self.sandbox)})
+                               "active": not self.inactive,
+                               "urls": org_urls(self.sandbox and alias not in self.production_aliases)})
         if (method, path) == ("GET", SINGLEACCESS):
             self._staff_only(alias, "singleaccess")
             self._check(body is not None, "singleaccess without redirect_uri")
@@ -224,9 +226,14 @@ class PsaOrg(FakeOrg):
 
     def __init__(self, timecards=(), contacts=1, fail_delete=None, manager=MANAGER.username, manager_alias_user=None,
                  workitem_status="Pending", workitem_actor=MANAGER_ID, workitems=None, reject_ok=True,
-                 manager_logged_in=True, reject_effect="rejected", scan_answer=None, **kw):
+                 manager_logged_in=True, reject_effect="rejected", scan_answer=None, manager_id=MANAGER_ID,
+                 reject_status="Rejected", **kw):
         super().__init__(**kw)
         self.timecards = list(timecards)
+        # each Submitted timecard its own workitem: WORKITEM for the first, then 04iFAKE00000002, ... (one added
+        # later has WORKITEM)
+        for n, t in enumerate((t for t in self.timecards if t["pse__Status__c"] == "Submitted"), 1):
+            t.setdefault("_workitem", f"{WORKITEM[:-8]}{n:08d}")
         self.contacts = contacts
         self.fail_delete = fail_delete
         self.manager = manager  # the Username of staff's User.Manager
@@ -236,6 +243,8 @@ class PsaOrg(FakeOrg):
         # what a Reject the API answers with success does to the header: "rejected" (Rejected, not Submitted),
         # "none" (still Submitted), "flag" (Rejected with Submitted still true), "gone" (no header any more)
         self.reject_effect = reject_effect
+        self.reject_status = reject_status  # the instanceStatus of a Reject the API accepts
+        self.manager_id = manager_id  # staff's User.ManagerId (MANAGER_ID: the manager role's own user)
         self.scan_answer = scan_answer  # a Response sent instead of the scan's real answer (a malformed one)
         self.manager_logged_in = manager_logged_in
         self.deleted, self.rejects, self.log = [], [], []
@@ -261,7 +270,7 @@ class PsaOrg(FakeOrg):
             return _json(200, {"totalSize": len(rows), "done": True, "records": rows})
         if "FROM User WHERE Id" in soql and "Manager.Username" in soql:
             manager = {"attributes": {"type": "User"}, "Username": self.manager} if self.manager else None
-            rows = [_record("User", {"ManagerId": MANAGER_ID if self.manager else None, "Manager": manager})]
+            rows = [_record("User", {"ManagerId": self.manager_id if self.manager else None, "Manager": manager})]
             return _json(200, {"totalSize": 1, "done": True, "records": rows})
         if "FROM ProcessInstanceWorkitem" in soql:
             self.log.append("workitems")
@@ -294,6 +303,8 @@ class PsaOrg(FakeOrg):
             target = next((t for t in self.timecards if t.get("_workitem", WORKITEM) == request["contextId"]), None)
             if target is None:
                 self._refuse(f"Reject of an unknown workitem {request['contextId']}")
+            if self.reject_status != "Rejected":
+                return _json(200, [{"success": True, "instanceStatus": self.reject_status}])
             if self.reject_effect == "gone":
                 self.timecards.remove(target)
             elif self.reject_effect != "none":
@@ -370,11 +381,13 @@ class FakeBrowser:
         return self.page.url, "Home"
 
     async def adjust_approved(self, ids):
-        """The page's Adjust: cancels the Approved timecards in the mocked org."""
+        """The page's Adjust: cancels the Approved timecards in the mocked org, then reloads through open_org
+        as the real one does (browser.py: the reload drops the page's Unsaved copy)."""
         self.adjusted_in = str(self.sf.pair)
         for t in self.sf.timecards:
             if t["Id"] in ids:
                 t["pse__Status__c"], t["pse__Submitted__c"] = "Canceled", False
+        await self.open_org()
         return list(ids)
 
     async def state(self):
@@ -455,6 +468,13 @@ class FakeSf:
         self.display_error = None  # an (exit code, payload) every `org display` answers
         self.query_error = None  # an (exit code, payload) every `data query` answers
         self.calls, self.factory_calls = [], []
+        self.rest_updates = []  # (alias, body) of every User PATCH through link_transport
+        self.unexpected = []  # refusals: conftest.py fails the test on any (setup.safely turns an exception into a row)
+        REGISTRY.append(self)
+
+    def _refuse(self, message):
+        self.unexpected.append(message)
+        raise AssertionError(message)
 
     @staticmethod
     def user(username, user_id, manager=None, language="en_US", locale="en_CA", active=True, editable=True):
@@ -484,11 +504,6 @@ class FakeSf:
             return 0, {"status": 0, "result": {"username": username, "accessToken": "[REDACTED] hidden"}}
         if head == ["data", "query"]:
             return self._query(flag("--target-org"), flag("--query"))
-        if args[:3] == ["data", "update", "record"]:
-            user = self.users[self._username(flag("--target-org"))]
-            values = dict(p.split("=", 1) for p in flag("--values").split())
-            user["LanguageLocaleKey"], user["LocaleSidKey"] = (values[k].strip("'") for k in ("LanguageLocaleKey", "LocaleSidKey"))
-            return 0, {"status": 0, "result": {"id": user["Id"]}}
         if head == ["alias", "set"]:
             alias, _, username = args[2].partition("=")
             self.aliases[alias] = username
@@ -497,7 +512,8 @@ class FakeSf:
             if self.login_error:
                 return self.login_error
             username = self.login_as
-            assert username is not None, "set login_as: who the browser logs in as"
+            if username is None:
+                self._refuse("set login_as: who the browser logs in as")
             self.aliases[flag("--alias")] = username
             self.logged_in.add(username)
             return 0, {"status": 0, "result": {"accessToken": LOGIN_ACCESS, "refreshToken": LOGIN_REFRESH,
@@ -514,7 +530,7 @@ class FakeSf:
             if alias not in self.aliases:
                 return sf_error("NamedOrgNotFoundError", "No authorization information found", 2)
             return 0, {"status": 0, "result": {"accessToken": f"00DFAKE!token-{alias}"}}
-        raise AssertionError(f"unexpected sf call {args}")
+        return self._refuse(f"unexpected sf call {args}")
 
     def _query(self, alias, soql):
         if self.query_error:
@@ -542,17 +558,23 @@ def org_urls(sandbox=True):
     return {"custom_domain": INSTANCE if sandbox else "https://example.my.salesforce.com"}
 
 
-def link_transport(sf, fail=None, sandbox=True):
-    """A REST transport for the login link: userinfo by token, singleaccess answers a frontdoor URL.
-    `fail`: an HTTP status that singleaccess answers instead, or "network" (no answer at all)."""
+def link_transport(sf, fail=None, sandbox=True, patch_fail=None):
+    """A REST transport for the setup commands: userinfo by token, singleaccess answers a frontdoor URL, and
+    the language restore of `setup language` (the token user's language read, describe, the PATCH of its own
+    User, recorded in `sf.rest_updates`). `fail`: an HTTP status that singleaccess answers instead, or "network"
+    (no answer at all). `patch_fail`: "network" (the PATCH gets no answer and is not applied) or "lost" (applied,
+    and the answer is lost)."""
     from certinia_i18n_explorer.sf_rest import NetworkError
 
     def transport(request):
-        path = request.url[len(INSTANCE):].partition("?")[0]
-        alias = request.headers["Authorization"].removeprefix("Bearer 00DFAKE!token-")
-        username = sf.aliases[alias]
+        path, _, query = request.url[len(INSTANCE):].partition("?")
+        alias = request.headers.get("Authorization", "").removeprefix("Bearer 00DFAKE!token-")
+        username = sf.aliases.get(alias)
+        if username is None:
+            return sf._refuse(f"{path}: a token of no alias")
+        user = sf.users[username]
         if path == "/services/oauth2/userinfo":
-            return _json(200, {"user_id": sf.users[username]["Id"], "preferred_username": username, "active": True,
+            return _json(200, {"user_id": user["Id"], "preferred_username": username, "active": True,
                                "urls": org_urls(sandbox)})
         if path == SINGLEACCESS:
             if fail == "network":
@@ -560,6 +582,24 @@ def link_transport(sf, fail=None, sandbox=True):
             if fail:
                 return _error(fail, "INSUFFICIENT_ACCESS", "no\nstack")
             return _json(200, {"frontdoor_uri": FRONTDOOR_URL})
-        raise AssertionError(f"unexpected request {path}")
+        soql = parse_qs(query).get("q", [""])[0]
+        if (request.method, path) == ("GET", f"{DATA}/query") and \
+                soql == f"SELECT LanguageLocaleKey, LocaleSidKey FROM User WHERE Id = '{user['Id']}'":
+            records = [_record("User", {k: user[k] for k in ("LanguageLocaleKey", "LocaleSidKey")})]
+            return _json(200, {"totalSize": 1, "done": True, "records": records})
+        if (request.method, path) == ("GET", f"{DATA}/sobjects/User/describe"):
+            return _json(200, describe_result())
+        if (request.method, path) == ("PATCH", f"{DATA}/sobjects/User/{user['Id']}"):
+            body = json.loads(request.body)
+            if set(body) != {"LanguageLocaleKey", "LocaleSidKey"}:
+                return sf._refuse(f"User update with {sorted(body)}")
+            sf.rest_updates.append((alias, body))
+            if patch_fail == "network":
+                raise NetworkError("The read operation timed out")
+            user.update(body)
+            if patch_fail == "lost":
+                raise NetworkError("The read operation timed out")
+            return _json(204, None)
+        return sf._refuse(f"unexpected request {request.method} {path} {soql}")
 
     return transport

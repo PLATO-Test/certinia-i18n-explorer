@@ -3,7 +3,7 @@
 import pytest
 
 from certinia_i18n_explorer.budget import Limits
-from certinia_i18n_explorer.options import DEFAULT_OUTPUT_DIR, DEFAULT_VIEWPORT, OptionsError, parse
+from certinia_i18n_explorer.options import PRESETS, DEFAULT_OUTPUT_DIR, DEFAULT_VIEWPORT, OptionsError, parse
 
 
 def test_a_role_only_uses_defaults():
@@ -20,7 +20,7 @@ def test_the_lang_option():
     assert parse("--role staff --lang fr").lang == "fr:fr_CA"  # the default locale of languages.yaml
 
 
-@pytest.mark.parametrize("preset", ["quick", "opus-low", "opus-medium"])
+@pytest.mark.parametrize("preset", sorted(set(PRESETS) - {"default"}))
 def test_each_preset_skill_selects_its_preset(preset):
     assert parse(f"--preset {preset} --role staff --max-tool-calls 5").preset == preset
     assert parse(f"--role staff --preset={preset}").preset == preset

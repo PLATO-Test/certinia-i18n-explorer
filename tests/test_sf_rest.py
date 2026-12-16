@@ -573,6 +573,16 @@ def test_a_token_that_expires_between_the_two_calls_is_renewed_once():
     assert [bearer(r) for r in t.requests] == ["00DTOKEN!tok-1"] * 2 + ["00DTOKEN!tok-2"] * 2
 
 
+def test_a_renewed_token_whose_org_is_not_a_sandbox_gets_no_second_login_link():
+    tokens = Tokens()
+    forbidden = Response(403, b'[{"message":"Session expired","errorCode":"INVALID_SESSION_ID"}]')
+    production = {**USER, "urls": {"custom_domain": "https://example.my.salesforce.com"}}
+    c, t = client(ok(USER), forbidden, ok(production), tokens=tokens)
+    with pytest.raises(RestError, match="not a sandbox"):
+        c.frontdoor("/x")
+    assert [r.url.split("?")[0].rsplit("/", 1)[1] for r in t.requests] == ["userinfo", "singleaccess", "userinfo"]
+
+
 def test_a_persistent_403_is_a_rest_error_without_a_third_attempt():
     tokens = Tokens()
     forbidden = Response(403, b'[{"message":"nope","errorCode":"FORBIDDEN"}]')

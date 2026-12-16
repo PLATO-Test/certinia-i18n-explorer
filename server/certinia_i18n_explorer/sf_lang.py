@@ -180,6 +180,22 @@ class LanguageSwitcher:
             self.original = current
         return self.original
 
+    def restore_pending(self) -> Pair | None:
+        """`setup language`: put back the usual pair that a run's language note names, after a run that could
+        not. The same checks as a run's own write: the token's user is the configured one, in an org that
+        userinfo names a sandbox (`own_user_id`), the pair is active in the org, the write goes by the user's
+        record Id to the configured instance and is read back. The note is cleared only then. Returns the pair
+        set back, or None when there is no note with a usual pair (the caller says what to do)."""
+        note = read_pending(self.role.username)
+        if note is None or not note["original"]:
+            return None
+        pair = parse_pair(note["original"], self.languages)
+        if self.current() != pair:  # resolves the user first: who, and in which org
+            self.validate(pair)
+            self._write(pair)
+        clear_pending(self.role.username)
+        return pair
+
     def switch(self, spec: str) -> Pair:
         """Set `<language>[:<locale>]`, read it back; raises LangError before any write if invalid."""
         pair = parse_pair(spec, self.languages)

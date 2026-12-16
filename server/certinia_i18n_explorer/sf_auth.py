@@ -23,7 +23,8 @@ with the inherited environment (its login is its own business). An alias per rol
 The language note: before a run first changes a role's language it writes
 <data folder>/language-pending/<username>.json with the pair it found (the usual one); once the restore is read
 back, the note goes. A note that stays means a run did not put the language back: `check_role` reports `language`,
-`setup language` writes the usual pair back, and a new run refuses to start until then (it would take the target
+`setup language` writes the usual pair back (through the REST API of the configured sandbox, as a run writes
+it: sf_lang.LanguageSwitcher.restore_pending), and a new run refuses to start until then (it would take the target
 language for the usual one). Without a data folder (CLAUDE_PLUGIN_DATA unknown) there are no notes.
 
 Access tokens and frontdoor URLs are never printed. The same logins serve the REST calls of a run (sf_rest.py):
@@ -52,7 +53,6 @@ RETRY_WAIT_S = 5
 LOGIN_STATUSES = ("not-logged-in", "re-login", "wrong-user")
 PENDING_DIR = "language-pending"
 PAIR_RE = re.compile(r"[A-Za-z_]+:[A-Za-z_]+")
-RECORD_ID_RE = re.compile(r"[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?")
 FIX = "run /i18n-setup in Claude Code (it logs in the roles that need it)"
 FIX_WRONG_USER = "run /i18n-setup in Claude Code (log out of Salesforce in the browser first)"
 FIX_LANGUAGE = "run /i18n-setup in Claude Code (it puts the usual language back)"
@@ -76,7 +76,7 @@ def fix_cmd() -> str:
 
 
 def org_name(instance_url: str) -> str:
-    """The My Domain name of an instance URL (`platotech--test` for https://platotech--test.sandbox.my.salesforce.com)."""
+    """The My Domain name of an instance URL (`example--test` for https://example--test.sandbox.my.salesforce.com)."""
     m = re.match(r"^https?://([^./]+)\.(?:[a-z0-9-]+\.)?my\.salesforce\.com(?:[/:?#]|$)", instance_url.strip(), re.I)
     if not m:
         raise ConfigError(f"cannot derive an alias from instance_url {instance_url!r} (not a My Domain URL): "
@@ -336,30 +336,6 @@ def check_role(role: Role, instance_url: str, run: Runner, clear_note: bool = Tr
     if not pair.lower().startswith("en"):
         detail += " (not English: if this is not your usual language, set it back in Salesforce)"
     return Result(role.name, role.alias, "ok", detail, user=user)
-
-
-def restore_language(role: Role, instance_url: str, run: Runner, out: Callable[[str], None] = print) -> Result:
-    """`setup language`: write the usual pair of the note back to the role's own User, then check again
-    (which reads it back and removes the note)."""
-    note = read_pending(role.username)
-    if note is None or not note["original"]:
-        return check_role(role, instance_url, run)
-    language, locale = note["original"].split(":")
-    soql = f"SELECT Id FROM User WHERE Username = '{soql_quote(role.username)}'"
-    code, data = run(["data", "query", "--query", soql, "--target-org", role.alias, "--json"])
-    if code != 0:
-        return _failure(role, data)
-    records = (data.get("result") or {}).get("records") or []
-    user_id = str(records[0].get("Id") or "") if len(records) == 1 else ""
-    if not RECORD_ID_RE.fullmatch(user_id):
-        return Result(role.name, role.alias, "error", f"user {role.username} not found through the API")
-    code, data = run(["data", "update", "record", "--sobject", "User", "--record-id", user_id,
-                      "--values", f"LanguageLocaleKey='{language}' LocaleSidKey='{locale}'",
-                      "--target-org", role.alias, "--json"])
-    if code != 0:
-        return _failure(role, data)
-    out(f"{role.name} ({role.alias}): language and locale set back to {note['original']}")
-    return check_role(role, instance_url, run)
 
 
 Sleep = Callable[[float], None]

@@ -14,13 +14,11 @@ from sfdoubles import (FRONTDOOR_SECRET, INSTANCE, LOGIN_ACCESS, LOGIN_REFRESH, 
 
 ROOT = Path(__file__).resolve().parents[1]
 URL = "https://example.sandbox.my.salesforce.com"
-FAKE_VERSION = "9.9.9"
 
 
 @pytest.fixture(autouse=True)
-def isolated(tmp_path, monkeypatch):
-    """A Claude config folder of its own (settings, the auth cache) and no OneDrive."""
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+def no_onedrive(monkeypatch):
+    """No OneDrive (conftest.py gives every test a Claude config folder of its own: tmp_path / "claude")."""
     for name in ("OneDrive", "OneDriveCommercial", "OneDriveConsumer"):
         monkeypatch.delenv(name, raising=False)
 
@@ -43,9 +41,7 @@ def data(tmp_path, monkeypatch):
 
 def run_setup(work, data, *args, sf=None, transport=None, capsys=None):
     argv = ["--project-dir", str(work), "--data-dir", str(data), *args]
-    kwargs = {"runner_factory": sf.factory} if sf else {}
-    if transport:
-        kwargs["transport"] = transport
+    kwargs = {"runner_factory": sf.factory, "transport": transport or link_transport(sf)} if sf else {}
     code = setup.main(argv, **kwargs)
     return code, capsys.readouterr().out if capsys else ""
 
@@ -61,7 +57,7 @@ def config(work, *, url=URL, staff=STAFF_USER, manager=MANAGER_USER, aliases=Tru
 
 
 # -- config ---------------------------------------------------------------------------------------
-ARGS = ("config", "--instance-url", "https://platotech--test.sandbox.my.salesforce.com",
+ARGS = ("config", "--instance-url", "https://example--test.sandbox.my.salesforce.com",
         "--staff", "staff@x.com.test", "--manager", "boss@x.com.test")
 
 
@@ -72,21 +68,21 @@ def test_config_writes_run_yaml_without_aliases_and_the_first_use_case(work, dat
     assert text.startswith("# Written by /i18n-setup; run it again") and "alias" not in text
     assert "examples/" not in text  # a marketplace install has no examples folder at hand
     url, sf_command, roles = sf_auth.load_config(work / "config" / "run.yaml")
-    assert (url, sf_command) == ("https://platotech--test.sandbox.my.salesforce.com", None)
+    assert (url, sf_command) == ("https://example--test.sandbox.my.salesforce.com", None)
     assert [(r.name, r.alias, r.username) for r in roles] == [
-        ("staff", "platotech--test-staff", "staff@x.com.test"), ("manager", "platotech--test-manager", "boss@x.com.test")]
+        ("staff", "example--test-staff", "staff@x.com.test"), ("manager", "example--test-manager", "boss@x.com.test")]
     assert usecases.load("UC-01", work).role == "staff"
     assert "usecases/UC-01.md: written from the example. Edit it" in out
 
 
 def test_config_turns_a_lightning_url_into_the_my_domain_url_and_says_so(work, data, capsys):
-    code, out = run_setup(work, data, "config", "--instance-url", "https://platotech--test.sandbox.lightning.force.com/lightning/page/home",
+    code, out = run_setup(work, data, "config", "--instance-url", "https://example--test.sandbox.lightning.force.com/lightning/page/home",
                           "--staff", "a@x.com", "--manager", "b@x.com", capsys=capsys)
-    assert code == 0 and "using the My Domain URL https://platotech--test.sandbox.my.salesforce.com" in out
-    assert sf_auth.load_config(work / "config" / "run.yaml")[0] == "https://platotech--test.sandbox.my.salesforce.com"
+    assert code == 0 and "using the My Domain URL https://example--test.sandbox.my.salesforce.com" in out
+    assert sf_auth.load_config(work / "config" / "run.yaml")[0] == "https://example--test.sandbox.my.salesforce.com"
 
 
-@pytest.mark.parametrize("url", ["https://example.com", "http://x.my.salesforce.com", "platotech", "https://login.salesforce.com"])
+@pytest.mark.parametrize("url", ["https://example.com", "http://x.my.salesforce.com", "example", "https://login.salesforce.com"])
 def test_config_refuses_a_bad_url_with_an_example(work, data, capsys, url):
     code, out = run_setup(work, data, "config", "--instance-url", url, "--staff", "a@x.com", "--manager", "b@x.com", capsys=capsys)
     assert code == 2 and "Example: https://<name>.sandbox.my.salesforce.com" in out
@@ -109,7 +105,7 @@ def test_config_refuses_bad_or_equal_usernames(work, data, capsys, staff, manage
 
 
 def test_config_with_the_same_values_is_unchanged_and_keeps_the_file(work, data, capsys):
-    path = config(work, url="https://platotech--test.sandbox.my.salesforce.com", staff="staff@x.com.test",
+    path = config(work, url="https://example--test.sandbox.my.salesforce.com", staff="staff@x.com.test",
                   manager="boss@x.com.test")
     before = path.read_text(encoding="utf-8")
     code, out = run_setup(work, data, *ARGS, capsys=capsys)
@@ -263,8 +259,6 @@ def test_row_environment_compares_the_stamp_with_the_lock_file(work, data):
 
 
 def test_the_stamp_name_is_the_hooks(work):
-    from helpers import load_sync_venv  # noqa: F401  (the hook script is loaded below without running it)
-
     assert setup.STAMP == re.search(r'STAMP = "([^"]+)"', (ROOT / "hooks" / "sync_venv.py").read_text(encoding="utf-8"))[1]
 
 
@@ -389,6 +383,16 @@ def test_a_check_that_raises_becomes_its_own_row():
 
     row = setup.safely("x", boom)
     assert row.status == "fail" and "RuntimeError: bad [redacted]" in row.detail and "second line" not in row.detail
+
+
+def test_a_call_the_fake_cli_refuses_fails_the_test_even_when_doctor_makes_it_a_row():
+    """safely() turns the fake's refusal into an ordinary fail row; the refusal is recorded all the same, so the
+    autouse check in conftest.py fails a doctor test that would otherwise pass on its exit code."""
+    import sfdoubles
+
+    row = setup.safely("role staff", lambda: FakeSf().run(["org", "list"]))
+    assert row.status == "fail" and "unexpected sf call" in sfdoubles.refused_requests()[0]
+    sfdoubles.REGISTRY.clear()  # the point is made; the autouse check would fail this test otherwise
 
 
 def quiet_machine(monkeypatch, tmp_path):
@@ -548,7 +552,7 @@ def test_doctor_with_an_sf_command_override_runs_the_roles(work, data, tmp_path,
 
 
 # -- login --------------------------------------------------------------------------------------------------
-def login(work, data, sf, capsys, role="manager", *extra, transport=None):
+def login(work, data, sf, capsys, role="manager", *extra):
     return run_setup(work, data, "login", "--role", role, *extra, sf=sf, capsys=capsys)
 
 
@@ -579,9 +583,10 @@ def test_login_opens_the_browser_with_the_oauth_timeout_and_the_waiting_runner(w
 
 def test_login_output_never_holds_a_token_or_a_login_link(work, data, tmp_path, monkeypatch, capsys):
     sf = world(work, data, tmp_path, monkeypatch, sf=FakeSf(logged_in=(), aliases={}, login_as=MANAGER_USER))
-    code, out = login(work, data, sf, capsys)
-    seen = capsys.readouterr()
-    joined = out + seen.out + seen.err
+    code = setup.main(["--project-dir", str(work), "--data-dir", str(data), "login", "--role", "manager"],
+                      runner_factory=sf.factory, transport=link_transport(sf))
+    seen = capsys.readouterr()  # stdout and stderr both
+    out, joined = seen.out, seen.out + seen.err
     assert code == 0 and "Log in as" in out and "ok: " in out  # the capture is not empty
     assert all(secret not in joined for secret in (LOGIN_ACCESS, LOGIN_REFRESH, FRONTDOOR_SECRET, "frontdoor", "5Aep", "00DFAKE"))
 
@@ -830,3 +835,52 @@ def test_a_dead_network_costs_one_transport_call_per_role(work, data, tmp_path, 
     code, out = doctor(work, data, sf, capsys, transport=counting)
     singleaccess = [u for u in calls if u.endswith("singleaccess") or "singleaccess" in u]
     assert code == 1 and len(singleaccess) == 2  # one per role, not three
+
+
+# -- language: the write goes through the REST API of the configured sandbox (review 38, rec 9) --------------
+def language_world(work, data, tmp_path, monkeypatch, **cfg):
+    sf = world(work, data, tmp_path, monkeypatch, **cfg)
+    sf_auth.write_pending(STAFF_USER, "en_US:en_CA", "fr:fr_CA")
+    sf.users[STAFF_USER].update(LanguageLocaleKey="fr", LocaleSidKey="fr_CA")
+    return sf
+
+
+def staff_pair(sf):
+    return sf.users[STAFF_USER]["LanguageLocaleKey"], sf.users[STAFF_USER]["LocaleSidKey"]
+
+
+def test_language_writes_once_through_rest_by_the_users_own_id_and_never_through_the_cli(work, data, tmp_path,
+                                                                                         monkeypatch, capsys):
+    sf = language_world(work, data, tmp_path, monkeypatch)
+    code, out = run_setup(work, data, "language", "--role", "staff", sf=sf, capsys=capsys)
+    assert code == 0 and sf.rest_updates == [("ts-staff", {"LanguageLocaleKey": "en_US", "LocaleSidKey": "en_CA"})]
+    assert not any(c[:2] == ["data", "update"] for c in sf.calls)  # FakeSf refuses it as well
+
+
+@pytest.mark.parametrize("override", [False, True])
+def test_language_in_an_org_that_is_not_a_sandbox_writes_nothing_and_keeps_the_note(work, data, tmp_path, monkeypatch,
+                                                                                    capsys, override):
+    """The username matches, but the alias's login is in a production org (or the sf_command's is)."""
+    sf = language_world(work, data, tmp_path, monkeypatch, with_cli=not override)
+    if override:
+        path = work / "config" / "run.yaml"
+        path.write_text(path.read_text(encoding="utf-8") + "sf_command: [sf]\n", encoding="utf-8")
+    code, out = run_setup(work, data, "language", "--role", "staff", sf=sf, capsys=capsys,
+                          transport=link_transport(sf, sandbox=False))
+    assert code == 1 and "not a sandbox" in out and "the language note stays" in out
+    assert sf.rest_updates == [] and staff_pair(sf) == ("fr", "fr_CA") and sf_auth.pending_file(STAFF_USER).exists()
+    assert "00DFAKE" not in out
+
+
+@pytest.mark.parametrize("patch_fail, pair", [("network", ("fr", "fr_CA")), ("lost", ("en_US", "en_CA"))])
+def test_language_whose_write_gets_no_answer_tries_once_and_keeps_the_note(work, data, tmp_path, monkeypatch, capsys,
+                                                                           patch_fail, pair):
+    sf = language_world(work, data, tmp_path, monkeypatch)
+    code, out = run_setup(work, data, "language", "--role", "staff", sf=sf, capsys=capsys,
+                          transport=link_transport(sf, patch_fail=patch_fail))
+    assert code == 1 and "may or may not have been applied" in out and "the language note stays" in out
+    assert len(sf.rest_updates) == 1 and staff_pair(sf) == pair and sf_auth.pending_file(STAFF_USER).exists()
+    # run again: the write is made only when the user still has the target; the note goes after the read-back
+    code, out = run_setup(work, data, "language", "--role", "staff", sf=sf, capsys=capsys)
+    assert code == 0 and staff_pair(sf) == ("en_US", "en_CA") and not sf_auth.pending_file(STAFF_USER).exists()
+    assert len(sf.rest_updates) == (2 if patch_fail == "network" else 1)

@@ -4,7 +4,7 @@ import pytest
 
 from certinia_i18n_explorer import server as server_module
 import sfdoubles
-from helpers import local_org, serve
+from helpers import isolated_environment, local_org, serve
 
 
 @pytest.fixture
@@ -32,10 +32,12 @@ def salesforce_site(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def no_plugin_data(monkeypatch):
-    """No data folder unless a test sets one: main() of sf_auth / sf_cli sets CLAUDE_PLUGIN_DATA, and the
-    language notes live there. monkeypatch restores the variable after the test."""
-    monkeypatch.delenv("CLAUDE_PLUGIN_DATA", raising=False)
+def no_plugin_data(tmp_path):
+    """No data folder and no working folder unless a test sets one, and a Claude config folder in tmp_path
+    (tmp_path / "claude"): the language notes live in the data folder, and the data folder lookup reads the
+    config folder. A module-scoped fixture runs before this one: it uses helpers.isolated_environment itself."""
+    with isolated_environment(tmp_path):
+        yield
 
 
 @pytest.fixture(autouse=True)

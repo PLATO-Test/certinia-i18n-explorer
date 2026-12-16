@@ -1,6 +1,7 @@
 """Helpers shared by the tests: a local HTTP server for the imitation pages, result texts, the hook script."""
 
 import importlib.util
+import os
 import sys
 import threading
 from collections.abc import Iterator
@@ -31,6 +32,28 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(404)
         self.send_header("Content-Length", "0")
         self.end_headers()
+
+
+ENVIRONMENT = ("CLAUDE_PLUGIN_DATA", "CLAUDE_CONFIG_DIR", "I18N_EXPLORER_PROJECT_DIR")
+
+
+@contextmanager
+def isolated_environment(folder: Path) -> Iterator[None]:
+    """No plugin data folder and no working folder, and a Claude config folder of its own under `folder`, as
+    long as the block runs; then the variables as they were. Restored by hand, not by monkeypatch: setup.main and
+    sf_cli.main set CLAUDE_PLUGIN_DATA in os.environ themselves, and monkeypatch undoes only its own changes."""
+    saved = {name: os.environ.get(name) for name in ENVIRONMENT}
+    os.environ.pop("CLAUDE_PLUGIN_DATA", None)
+    os.environ.pop("I18N_EXPLORER_PROJECT_DIR", None)
+    os.environ["CLAUDE_CONFIG_DIR"] = str(folder / "claude")
+    try:
+        yield
+    finally:
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
 
 
 @contextmanager

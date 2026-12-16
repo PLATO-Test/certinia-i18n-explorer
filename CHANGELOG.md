@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.18.6] - 2026-12-16
+
+### Fixed
+
+- `setup language` writes the usual language back through the REST API of the configured sandbox, as a run does
+  (its user, a sandbox, read back, then the note goes), no longer with `sf data update record`, which resolved the
+  alias again in whatever org its login was. A write that gets no answer is not repeated; the note stays.
+- The close restores the language that a `next_pass` switched after `record_agent` or after a restore.
+- Cancelling `start_run` or `next_pass` during a language switch waits for the write, so the restore comes after it.
+- The errors of `start_run` (the run config) and of `record_agent` no longer show a token; keys of a JSON output are
+  redacted too.
+- `report.md` says the language was not restored also when the run failed before its first pass.
+
 ## [0.18.5] - 2026-12-15
 
 ### Fixed
@@ -321,7 +334,8 @@ Close every Claude Code session, run `sf_cli install`, then copy `<working folde
 - `languages.yaml`: the 18 languages active in the sandbox.
 - `examples/run.yaml`: roles `resource` (staff) and `approver` (manager).
 
-[Unreleased]: https://github.com/PLATO-Test/certinia-i18n-explorer/compare/v0.18.5...HEAD
+[Unreleased]: https://github.com/PLATO-Test/certinia-i18n-explorer/compare/v0.18.6...HEAD
+[0.18.6]: https://github.com/PLATO-Test/certinia-i18n-explorer/compare/v0.18.5...v0.18.6
 [0.18.5]: https://github.com/PLATO-Test/certinia-i18n-explorer/compare/v0.18.4...v0.18.5
 [0.18.4]: https://github.com/PLATO-Test/certinia-i18n-explorer/compare/v0.18.3...v0.18.4
 [0.18.3]: https://github.com/PLATO-Test/certinia-i18n-explorer/compare/v0.18.2...v0.18.3

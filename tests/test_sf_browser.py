@@ -17,17 +17,17 @@ from certinia_i18n_explorer import server as server_module
 from certinia_i18n_explorer.browser import BrowserSession, Org, Refused, off_limits, origin_of, redact
 from certinia_i18n_explorer.server import Explorer
 from certinia_i18n_explorer.texts import load_texts
-from helpers import Handler, local_org, serve, text_of
+from helpers import Handler, isolated_environment, local_org, serve, text_of
 
-SANDBOX = "https://platotech--test.sandbox.my.salesforce.com"
+SANDBOX = "https://example--test.sandbox.my.salesforce.com"
 ORG = Org.from_instance_url(SANDBOX)
 
 
 def test_the_org_hosts_come_from_the_instance_url():
-    assert ORG.name == "platotech--test"
-    assert ORG.hosts == {"platotech--test.sandbox.my.salesforce.com", "platotech--test.sandbox.lightning.force.com",
-                         "platotech--test.sandbox.file.force.com"}
-    assert ORG.origin == "https://platotech--test.sandbox.lightning.force.com"
+    assert ORG.name == "example--test"
+    assert ORG.hosts == {"example--test.sandbox.my.salesforce.com", "example--test.sandbox.lightning.force.com",
+                         "example--test.sandbox.file.force.com"}
+    assert ORG.origin == "https://example--test.sandbox.lightning.force.com"
     prod = Org.from_instance_url("https://acme.my.salesforce.com/")
     assert prod.hosts == {"acme.my.salesforce.com", "acme.lightning.force.com", "acme.file.force.com"}
 
@@ -40,25 +40,25 @@ def test_an_instance_url_that_is_not_my_domain_is_rejected(url):
 
 
 @pytest.mark.parametrize("url, allowed", [
-    ("https://platotech--test.sandbox.lightning.force.com/lightning/page/home", True),
-    ("https://platotech--test.sandbox.my.salesforce.com/lightning/page/home", True),
-    ("https://platotech--test.sandbox.file.force.com/secur/contentDoor", True),
-    ("https://PLATOTECH--TEST.sandbox.lightning.force.com:443/lightning/n/x", True),
-    ("http://platotech--test.sandbox.lightning.force.com/", False),  # other scheme
-    ("https://platotech--test.sandbox.lightning.force.com:8443/", False),  # other port
+    ("https://example--test.sandbox.lightning.force.com/lightning/page/home", True),
+    ("https://example--test.sandbox.my.salesforce.com/lightning/page/home", True),
+    ("https://example--test.sandbox.file.force.com/secur/contentDoor", True),
+    ("https://EXAMPLE--TEST.sandbox.lightning.force.com:443/lightning/n/x", True),
+    ("http://example--test.sandbox.lightning.force.com/", False),  # other scheme
+    ("https://example--test.sandbox.lightning.force.com:8443/", False),  # other port
     ("https://evil--test.sandbox.lightning.force.com/", False),  # another org
-    ("https://platotech--test.sandbox.lightning.force.com.evil.example/", False),
-    ("https://platotech--test.lightning.force.com/", False),  # production of the same name
+    ("https://example--test.sandbox.lightning.force.com.evil.example/", False),
+    ("https://example--test.lightning.force.com/", False),  # production of the same name
     ("https://test.salesforce.com/", False),
-    ("https://pqatesting.sharepoint.com/:v:/r/sites/PLATO/x", False),
-    ("https://platotech--test.sandbox.lightning.force.com/lightning/setup/SetupOneHome/home", False),
-    ("https://platotech--test.sandbox.my.salesforce-setup.com/lightning/setup/SetupOneHome/home", False),
-    ("https://someone@platotech--test.sandbox.lightning.force.com/", True),  # userinfo is not part of the host
-    ("https://platotech--test.sandbox.lightning.force.com@evil.example/", False),
-    ("https://platotech--test.sandbox.lightning.force.com:notaport/", False),
-    ("https://www.platotech--test.sandbox.lightning.force.com/", False),  # no www twin, no other subdomain
+    ("https://example-tenant.sharepoint.com/:v:/r/sites/TEAM/x", False),
+    ("https://example--test.sandbox.lightning.force.com/lightning/setup/SetupOneHome/home", False),
+    ("https://example--test.sandbox.my.salesforce-setup.com/lightning/setup/SetupOneHome/home", False),
+    ("https://someone@example--test.sandbox.lightning.force.com/", True),  # userinfo is not part of the host
+    ("https://example--test.sandbox.lightning.force.com@evil.example/", False),
+    ("https://example--test.sandbox.lightning.force.com:notaport/", False),
+    ("https://www.example--test.sandbox.lightning.force.com/", False),  # no www twin, no other subdomain
     ("javascript:alert(1)", False),
-    ("mailto:someone@platotech--test.sandbox.lightning.force.com", False),
+    ("mailto:someone@example--test.sandbox.lightning.force.com", False),
 ])
 def test_the_org_lock(url, allowed):
     assert ORG.allows(url) is allowed
@@ -102,7 +102,7 @@ def test_a_setup_url_gets_its_own_refusal():
     with pytest.raises(Refused, match="is Setup or log out, which are off limits"):
         browser.check_navigation("/lightning/setup/SetupOneHome/home")
     with pytest.raises(Refused, match="is not in the Salesforce org"):
-        browser.check_navigation("https://pqatesting.sharepoint.com/x")
+        browser.check_navigation("https://example-tenant.sharepoint.com/x")
     assert browser.check_navigation("/lightning/n/pse__Timesheet_Entry") == \
         SANDBOX + "/lightning/n/pse__Timesheet_Entry"
     with pytest.raises(Refused, match="is the old Time Entry page, which this org does not use .* the Time Entry "
@@ -177,7 +177,7 @@ def salesforce_run(tmp_path_factory):
     """One run on the imitation of Salesforce, shared by the tests below: read, a click that raises a toast, a
     fill, the ways out of the org and to Setup and the old Time Entry page, and a page that never settles."""
     project = tmp_path_factory.mktemp("salesforce-run")
-    with serve(Site) as site, pytest.MonkeyPatch.context() as monkeypatch:
+    with isolated_environment(project), serve(Site) as site, pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setenv("I18N_EXPLORER_PROJECT_DIR", str(project))
         frontdoor = f"{site}/secur/frontdoor.jsp?otp={SECRET}&startURL=%2Flightning%2Fpage%2Fhome"
         monkeypatch.setattr(server_module, "salesforce",

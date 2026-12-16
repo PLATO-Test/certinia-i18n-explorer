@@ -6,6 +6,8 @@ API and the sf CLI's token fetch); the browser is a stub.
 
 import asyncio
 import json
+import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -17,8 +19,9 @@ from certinia_i18n_explorer.report_md import render
 from certinia_i18n_explorer.passes import PassError, PassRecord, browser_locale, lang_matches
 from certinia_i18n_explorer.server import Explorer
 from certinia_i18n_explorer.sf_lang import Pair
-from certinia_i18n_explorer.sf_rest import Response
-from sfdoubles import (DATA, SINGLEACCESS, FAKE_TOKEN, FRONTDOOR_SECRET, FRONTDOOR_URL, MANAGER, MANAGER_ID, MANAGER_TOKEN, OTHER_ID, ROLE,
+from certinia_i18n_explorer.sf_rest import Response, RestError
+from helpers import isolated_environment
+from sfdoubles import (DATA, SINGLEACCESS, FAKE_TOKEN, LOGIN_ACCESS, FRONTDOOR_SECRET, FRONTDOOR_URL, MANAGER, MANAGER_ID, MANAGER_TOKEN, OTHER_ID, ROLE,
                        WORKITEM, Adjuster,
                        FakeBrowser, FakePage, PsaOrg, call_ok, connector, make_session, passes, result_text, run, timecard)
 
@@ -81,6 +84,10 @@ def test_a_submitted_timecard_is_rejected_by_the_manager_then_deleted_by_staff()
     ({"manager": None}, "has no Manager"),
     ({"manager": "someone@else.test"}, "not a role of the run config"),
     ({"manager_alias_user": "other@example.com.test"}, "is other@example.com.test, expected"),
+    ({"manager_id": OTHER_ID}, "role manager .* is not the Manager of staff"),
+    ({"production_aliases": {MANAGER.alias}}, "not a sandbox"),  # staff's org is a sandbox, the manager's is not
+    ({"workitems": [{"Id": "04i' OR Id != '", "ActorId": MANAGER_ID,
+                     "ProcessInstance": {"Status": "Pending", "TargetObjectId": A2}}]}, "is not a record Id"),
 ])
 def test_a_submitted_timecard_that_cannot_be_rejected_stops_before_any_write(org_args, message):
     org = PsaOrg([timecard(A1), timecard(A2, "Submitted")], **org_args)
@@ -121,6 +128,27 @@ def test_a_reject_that_is_accepted_but_does_not_take_effect_deletes_nothing_more
     with pytest.raises(PassError, match=f"timecard {A2} is not Rejected after the approver's Reject; it is not deleted"):
         passes(org).begin()
     assert org.rejects == [WORKITEM] and org.deleted == [A1]
+
+
+def test_two_submitted_timecards_are_each_rejected_by_their_own_workitem_then_deleted():
+    org = PsaOrg([timecard(A1, "Submitted"), timecard(A2, "Submitted")])
+    record = passes(org).begin()
+    assert org.rejects == [WORKITEM, "04iFAKE00000002"] and sorted(org.deleted) == sorted([A1, A2])
+    assert sorted(record.rejected) == sorted([A1, A2]) and org.timecards == []
+
+
+def test_a_reject_the_api_answers_without_rejecting_deletes_nothing_more():
+    org = PsaOrg([timecard(A1), timecard(A2, "Submitted")], reject_status="Pending")
+    with pytest.raises(PassError, match=rf"Reject of workitem {WORKITEM} was not accepted \(instanceStatus Pending\)"):
+        passes(org).begin()
+    assert org.deleted == [A1] and [t["Id"] for t in org.timecards] == [A2]
+
+
+def test_a_scan_row_that_is_not_a_record_id_means_no_write_at_all():
+    org = PsaOrg([timecard(A1), timecard("a0X0' OR Id != '")], language="de", locale="de_DE")
+    with pytest.raises(PassError, match="which is not a record Id; nothing was written"):
+        passes(org).begin()
+    assert org.writes == [] and org.pair == Pair("de", "de_DE")
 
 
 def test_unknown_status_stops_before_any_write():
@@ -322,8 +350,9 @@ def two_pass_run(tmp_path_factory):
     """One whole run with two passes, shared by the tests below: start (the week holds a Saved and a Submitted
     timecard), a checkpoint, next_pass, the same checkpoint and a new one, a second next_pass, a finding, a
     refused finding, finish. The page shows a login link and the finding quotes it (outputs must hide it)."""
+    folder = tmp_path_factory.mktemp("two-passes")
     org = PsaOrg([timecard(A1), timecard(A2, "Submitted")], language="de", locale="de_DE")
-    session = make_session(tmp_path_factory.mktemp("two-passes"), org)
+    session = make_session(folder, org)
     finding = {"category": "missing_translation", "severity": "low", "locale": "target",
                "element": None, "target_text": "Save", "en_text": None,
                "suggested_fix": None, "description": f"d {FRONTDOOR_URL} {FRONTDOOR_SECRET}",
@@ -338,10 +367,11 @@ def two_pass_run(tmp_path_factory):
         r["next_again"] = await session.call("next_pass", {})
         r["finding"] = await session.call("report_finding", finding)
         r["bad_finding"] = await session.call("report_finding", dict(finding, checkpoint="nope"))
-        r["finish"] = await session.call("finish", {"summary": "done"})
+        r["finish"] = await session.call("finish", {"summary": f"done {MANAGER_TOKEN}"})  # the Reject's token
         return r
 
-    results = run(scenario())
+    with isolated_environment(folder):  # a module fixture runs before conftest.py's autouse one
+        results = run(scenario())
     assert org.unexpected == []  # (the autouse check in conftest.py does not cover a module fixture)
     run_dir = session.run_dir
     return SimpleNamespace(
@@ -361,8 +391,7 @@ def test_two_passes_the_results_name_the_pass_and_the_references(two_pass_run):
     assert "pass 1 of 2 · language en_US:en_CA" in r["start"] and "2 timecards deleted (of them 1 rejected first)" in r["start"]
     assert "pass 1 of 2 (en_US:en_CA)" in r["first"] and "reference" not in r["first"]
     assert "pass 2 of 2" in r["next"] and "fr:fr_CA" in r["next"] and "checkpoints of pass 1: timecard-empty" in r["next"]
-    assert "reference from pass 1" in r["reference"] and "page text in en_US" in r["reference"]
-    assert "no reference: pass 1 has no checkpoint named only-in-two" in r["no_reference"]
+    assert "no reference: pass 1 has no checkpoint named only-in-two" in r["no_reference"]  # the texts: below
     assert "already called" in r["next_again"]
 
 
@@ -457,7 +486,7 @@ def test_a_malformed_scan_answer_means_no_write_at_all(answer):
 
 
 def test_an_empty_answer_cannot_pass_the_final_scan():
-    org = PsaOrg([timecard(A1)])
+    org = PsaOrg([timecard(A1)], language="de", locale="de_DE")
     p = passes(org)
     real = org._query
 
@@ -469,7 +498,7 @@ def test_an_empty_answer_cannot_pass_the_final_scan():
     org._query = query
     with pytest.raises(PassError, match="not a query result page"):
         p.begin()
-    assert org.pair == Pair("en_US", "en_CA")  # the language was not switched on an unconfirmed week
+    assert org.updates == [] and org.pair == Pair("de", "de_DE")  # not switched on an unconfirmed week
 
 
 # --- the API tokens --------------------------------------------------------------------------------
@@ -740,7 +769,7 @@ def test_the_start_refuses_an_org_that_is_not_a_sandbox_before_any_change(tmp_pa
     session = make_session(tmp_path, org, target="fr:fr_CA" if lang else None)
     # with --lang the whoami before the language switch refuses (a SetupError); without it, the login link's
     # identity check (FakeBrowser passes the opener's error on; the real browser turns it into a SetupError)
-    with pytest.raises(Exception, match="Salesforce says this org is https://example.my.salesforce.com, not a "
+    with pytest.raises((SetupError, RestError), match="Salesforce says this org is https://example.my.salesforce.com, not a "
                                          "sandbox: this tool works only with a Salesforce sandbox"):
         run(session.start(f"--role staff {lang}".strip()))
     assert org.writes == [] and org.pair == Pair("de", "de_DE")  # refused before the first change
@@ -833,7 +862,8 @@ def test_the_adjust_of_approved_timecards_opens_the_org_through_the_shared_conne
     session = make_session(tmp_path, org)
     run(session.start("--role staff --lang fr:fr_CA"))
     assert session.browser.adjusted_in == "en_US:en_CA"
-    assert [c[0] for c in singleaccess(org)] == ["ts-staff", "ts-staff"]  # the adjust's opening, then the run's
+    # the adjust's opening, its reload (drops the page's Unsaved copy), then the run's
+    assert [c[0] for c in singleaccess(org)] == ["ts-staff"] * 3
     assert org.token_fetches == {"ts-staff": 1, "ts-manager": 1}
     call_ok(session, "finish", {"summary": "s"})
 
@@ -846,6 +876,7 @@ def test_a_failed_browser_start_joins_the_token_prefetch_and_restores(tmp_path, 
 
     def slow_prefetch(roles):
         real_prefetch(roles)
+        time.sleep(0.2)  # still running when the browser start fails
         started.append("tokens")
 
     connect.prefetch = slow_prefetch
@@ -864,20 +895,24 @@ def test_a_failed_browser_start_joins_the_token_prefetch_and_restores(tmp_path, 
             raise SetupError("Chromium is not installed")
 
     monkeypatch.setattr(server_module, "BrowserSession", Stub)
-    result = run(Explorer().start_run("--role staff --lang fr:fr_CA"))
+    async def scenario():  # checked inside the loop: asyncio.run's executor shutdown would join the thread anyway
+        result = await Explorer().start_run("--role staff --lang fr:fr_CA")
+        return result, list(started)
+
+    result, seen = run(scenario())
     assert result.is_error and "Chromium is not installed" in result.content[0].text
-    assert started == ["tokens"]  # the thread was joined before the error came out
+    assert seen == ["tokens"]  # the thread was joined before the error came out
     assert org.token_fetches == {"ts-staff": 1, "ts-manager": 1} and org.pair == Pair("de", "de_DE")
 
 
 def test_start_run_and_next_pass_events_carry_the_timing_parts(tmp_path):
     org = PsaOrg([timecard(A3, "Approved")], language="de", locale="de_DE")
     session = make_session(tmp_path, org)
-    run(session.start("--role staff --lang fr:fr_CA"))  # the Approved adjust opens the org once more
+    run(session.start("--role staff --lang fr:fr_CA"))  # the Approved adjust opens the org and reloads it
     call_ok(session, "next_pass", {})
     events = {e["tool"]: e for e in session.events}
     assert set(events["start_run"]["timing"]) == {"browser_start_s", "tokens_s", "cleanup_s", "opens", "language_check_s"}
-    assert len(events["start_run"]["timing"]["opens"]) == 2
+    assert len(events["start_run"]["timing"]["opens"]) == 3
     assert all(set(o) == {"frontdoor_s", "load_s"} for o in events["start_run"]["timing"]["opens"])
     assert set(events["next_pass"]["timing"]) == {"cleanup_s", "context_s", "opens", "language_check_s"}
     assert len(events["next_pass"]["timing"]["opens"]) == 1
@@ -938,3 +973,230 @@ def test_a_missing_sf_cli_is_run_not_started_with_the_install_command(tmp_path, 
     result = run(explorer.start_run("--role staff"))
     assert result.is_error and "/i18n-setup" in result.content[0].text
     assert str(tmp_path / "data") in result.content[0].text and explorer.session is None
+
+
+# --- the language after a stop, a later call and a cancellation (review 38) ------------------------------
+
+def test_a_switch_after_a_restore_is_restored_again():
+    org = PsaOrg(language="de", locale="de_DE")
+    p = passes(org)
+    p.begin()
+    assert p.restore() == "language restored to de:de_DE"
+    p.next_pass()  # a call after the restore: the user is switched again
+    assert org.pair == Pair("fr", "fr_CA") and p.restored is None
+    assert p.restore() == "language restored to de:de_DE" and org.pair == Pair("de", "de_DE")
+
+
+def test_a_next_pass_after_record_agent_is_restored_when_the_run_closes(tmp_path):
+    """record_agent restores at once but leaves the session open (a resumed agent may call again): a later
+    next_pass switches the user to the target, and the close must put the language back once more."""
+    org = PsaOrg(language="de", locale="de_DE")
+    session = make_session(tmp_path, org)
+    run(session.start("--role staff --lang fr:fr_CA"))
+    explorer = Explorer()
+    explorer.session = session
+    run(explorer.record_agent({}))
+    assert org.pair == Pair("de", "de_DE")
+    call_ok(session, "next_pass", {})
+    assert org.pair == Pair("fr", "fr_CA")
+    run(explorer.close())
+    assert org.pair == Pair("de", "de_DE") and explorer.unrestored is None
+    assert json.loads((tmp_path / "run" / "findings.json").read_text("utf-8"))["run"]["language_restored"] is True
+
+
+def gated(org, writes_before=0):
+    """Hold the fake org's User update number `writes_before + 1` until released: (entered, release)."""
+    entered, release = threading.Event(), threading.Event()
+
+    def gate(values):
+        if len(org.updates) == writes_before:
+            entered.set()
+            release.wait(10)
+        return False
+
+    org.fail_update = gate
+    return entered, release
+
+
+async def cancel_when(entered, release, task):
+    """Cancel `task` once the gate is entered, release the gate 0.3 s later, and wait for the cancellation."""
+    await asyncio.to_thread(entered.wait, 10)
+    asyncio.get_running_loop().call_later(0.3, release.set)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    return release.is_set()  # the cancellation came out only after the sf thread had finished
+
+
+def test_cancelling_the_start_during_the_language_switch_waits_for_it_and_the_close_restores(tmp_path):
+    org = PsaOrg(language="de", locale="de_DE")
+    session = make_session(tmp_path, org)
+    entered, release = gated(org)
+
+    async def scenario():
+        waited = await cancel_when(entered, release, asyncio.create_task(session.start("--role staff --lang fr:fr_CA")))
+        await session.close()  # what Explorer.start_run does on every way out of a start
+        return waited
+
+    assert run(scenario()) is True
+    assert org.pair == Pair("de", "de_DE") and session.passes.restored is True
+
+
+def test_cancelling_next_pass_during_the_language_switch_waits_for_it_and_the_close_restores(tmp_path):
+    org = PsaOrg(language="de", locale="de_DE")
+    session = make_session(tmp_path, org)
+
+    async def scenario():
+        await session.start("--role staff --lang fr:fr_CA")
+        entered, release = gated(org, writes_before=len(org.updates))
+        waited = await cancel_when(entered, release, asyncio.create_task(session.call("next_pass", {})))
+        await session.close()
+        return waited
+
+    assert run(scenario()) is True
+    assert org.pair == Pair("de", "de_DE") and session.passes.restored is True
+
+
+def write_run_config(folder, instance_url):
+    (folder / "config").mkdir()
+    (folder / "config" / "run.yaml").write_text(
+        f"instance_url: '{instance_url}'\nroles: {{staff: {{username: staff@example.com.test}}}}\n", encoding="utf-8")
+
+
+def test_a_run_config_error_never_shows_a_token(tmp_path, monkeypatch):
+    """The config's own words come back to the agent: an instance_url pasted with a login link and a token."""
+    write_run_config(tmp_path, f"https://x.sandbox.my.salesforce.com/secur/frontdoor.jsp?otp=OTPSECRET {LOGIN_ACCESS}")
+    monkeypatch.setenv("I18N_EXPLORER_PROJECT_DIR", str(tmp_path))
+    result = run(Explorer().start_run("--role staff"))
+    text = result.content[0].text
+    assert result.is_error and "not a sandbox URL" in text and "[redacted]" in text
+    assert LOGIN_ACCESS not in text and "OTPSECRET" not in text
+
+
+def test_a_record_agent_error_never_shows_a_token(tmp_path, monkeypatch):
+    org = PsaOrg(language="de", locale="de_DE")
+    session = make_session(tmp_path, org)
+    run(session.start("--role staff --lang fr:fr_CA"))
+    explorer = Explorer()
+    explorer.session = session
+
+    def broken(*args):
+        raise RuntimeError(f"cannot read the transcript: {FAKE_TOKEN} {LOGIN_ACCESS}")
+
+    monkeypatch.setattr(server_module.observe, "observe", broken)
+    result = run(explorer.record_agent({}))
+    text = result.content[0].text
+    assert result.is_error and "cannot read the transcript" in text
+    assert FAKE_TOKEN not in text and LOGIN_ACCESS not in text and org.pair == Pair("de", "de_DE")
+
+
+def test_a_failed_start_whose_restore_fails_too_says_so_in_both_outputs(tmp_path):
+    """The start switched to the baseline for the Approved adjust, the adjust failed, then the restore failed:
+    no pass was completed, and the report must still say the language is not back."""
+    org = PsaOrg([timecard(A1, "Approved")], language="de", locale="de_DE", fail_update=lambda v: "de_DE" in v)
+    session = make_session(tmp_path, org)
+
+    async def broken(ids):
+        raise ToolError("error: the page shows 0 Approved rows")
+
+    session.browser.adjust_approved = broken
+    with pytest.raises(SetupError):
+        run(session.start("--role staff --lang fr:fr_CA"))
+    run(session.close())
+    assert org.pair == Pair("en_US", "en_CA") and session.passes.restored is False
+    document = json.loads((tmp_path / "run" / "findings.json").read_text("utf-8"))
+    assert (document["run"]["passes"], document["run"]["language_restored"]) == ([], False)
+    assert "| User's language | `de:de_DE` · NOT restored: set it back by hand |" in \
+        (tmp_path / "run" / "report.md").read_text("utf-8")
+
+
+def test_a_token_in_a_key_of_an_output_is_redacted_too(tmp_path):
+    """observe() keys the transcript's counts by model and effort names: text the run does not control."""
+    session = make_session(tmp_path, PsaOrg())
+    run(session.start("--role staff --lang fr:fr_CA"))
+    assert FAKE_TOKEN not in json.dumps(session._redacted({FAKE_TOKEN: {"model": FAKE_TOKEN}}))
+    call_ok(session, "finish", {"summary": "s"})
+
+
+def stub_explorer(monkeypatch, tmp_path, org, browser=FakeBrowser):
+    """An Explorer whose start_run builds its run from the fake org: the run config, the passes (a run with
+    --lang) and the browser (`browser`, a FakeBrowser class) are stubs; the runs go to tmp_path."""
+    monkeypatch.setenv("I18N_EXPLORER_PROJECT_DIR", str(tmp_path))
+    monkeypatch.setattr(server_module, "salesforce", lambda opts: server_module.SalesforceRun(
+        "https://example.my.salesforce.com/lightning/page/home",
+        Org.from_instance_url("https://example.my.salesforce.com"), lambda: ""))
+    monkeypatch.setattr(server_module, "passes_for", lambda opts, sf: passes(org, opts.lang) if opts.lang else None)
+    monkeypatch.setattr(server_module, "BrowserSession", lambda *a, **kw: browser(org))
+    return Explorer()
+
+
+def test_a_second_start_run_restores_the_language_of_the_run_it_replaces(tmp_path, monkeypatch):
+    org = PsaOrg(language="de", locale="de_DE")
+    explorer = stub_explorer(monkeypatch, tmp_path, org)
+
+    async def scenario():
+        first = await explorer.start_run("--role staff --lang fr:fr_CA")
+        assert not first.is_error, first.content[0].text
+        await explorer.call("next_pass", {})
+        assert org.pair == Pair("fr", "fr_CA")
+        second = await explorer.start_run("--role staff")
+        await explorer.close()
+        return second
+
+    assert not run(scenario()).is_error and org.pair == Pair("de", "de_DE")
+
+
+def test_a_browser_that_fails_to_close_still_gets_the_language_back_and_the_outputs_written(tmp_path):
+    org = PsaOrg(language="de", locale="de_DE")
+    session = make_session(tmp_path, org)
+    run(session.start("--role staff --lang fr:fr_CA"))
+    call_ok(session, "next_pass", {})
+
+    async def broken():
+        raise RuntimeError("the browser is gone")
+
+    session.browser.close = broken
+    with pytest.raises(RuntimeError, match="the browser is gone"):
+        run(session.close())
+    assert org.pair == Pair("de", "de_DE")
+    assert json.loads((tmp_path / "run" / "findings.json").read_text("utf-8"))["run"]["language_restored"] is True
+
+
+def test_a_start_that_fails_with_an_unexpected_error_restores_and_lets_it_through(tmp_path, monkeypatch):
+    org = PsaOrg(language="de", locale="de_DE")
+
+    class Crashing(FakeBrowser):
+        async def state(self):  # after the switch to the baseline: the language check
+            raise RuntimeError("the page crashed")
+
+    explorer = stub_explorer(monkeypatch, tmp_path, org, Crashing)
+    with pytest.raises(RuntimeError, match="the page crashed"):
+        run(explorer.start_run("--role staff --lang fr:fr_CA"))
+    assert org.updates and org.pair == Pair("de", "de_DE") and explorer.session is None
+
+
+def test_bad_arguments_and_an_unknown_tool_are_error_results():
+    bad = run(Explorer().start_run("--role staff --bogus"))
+    assert bad.is_error and "unknown option --bogus" in bad.content[0].text
+    unknown = run(Explorer().call("nope", {}))
+    assert unknown.is_error and "unknown tool nope" in unknown.content[0].text
+
+
+# --- the fill arguments, refused before the browser (from test_grid_cell.py: no Chromium needed) ----------
+
+@pytest.mark.parametrize("args, message", [
+    ({"target": {"row": "Analysis", "column": "Mon 7"}, "values": {"Mon 7": "8"}}, "values is a non-empty object"),
+    ({"target": {"role": "textbox", "name": "Hours"}, "values": {"Mon 7": "8"}}, "values is a non-empty object"),
+    ({"target": {"column": "Mon 7"}, "values": {"Mon 7": "8"}}, "values is a non-empty object"),
+    ({"target": {"row": "Analysis"}, "values": {}}, "values is a non-empty object"),
+    ({"target": {"row": "Analysis"}, "values": {"Mon 7": 8}}, "values is a non-empty object"),
+    ({"target": {"row": "Analysis"}, "values": ["8"]}, "values is a non-empty object"),
+    ({"target": {"row": "Analysis"}, "value": "8", "values": {"Mon 7": "8"}}, "exactly one of value"),
+    ({"target": {"row": "Analysis"}}, "exactly one of value"),
+])
+def test_a_row_fill_with_the_wrong_arguments_is_an_error_and_changes_nothing(tmp_path, args, message):
+    session = make_session(tmp_path, PsaOrg(), target=None)
+    run(session.start("--role staff"))
+    result = run(session.call("fill", args))  # FakeBrowser has no fill: a call to the browser is another error
+    assert result.get("is_error") and message in result_text(result), result_text(result)
+    call_ok(session, "finish", {"summary": "s"})

@@ -98,7 +98,8 @@ def test_no_fix_text_or_doc_names_the_old_clone_path():
     """`--project certinia-i18n-explorer` was the path of a clone beside the working folder; there is none now."""
     old = "--project " + "certinia-i18n-explorer"
     files = [*SERVER.rglob("*.py"), *SERVER.rglob("*.yaml"), *ROOT.glob("*.md"), *(ROOT / "docs").rglob("*.md"),
-             *(ROOT / "skills").rglob("*.md"), *(ROOT / "agents").glob("*.md"), *(ROOT / "examples").glob("*")]
+             *(ROOT / "skills").rglob("*.md"), *(ROOT / "agents").glob("*.md"),
+             *(f for f in (ROOT / "examples").rglob("*") if f.is_file())]
     assert len(files) > 20
     assert [str(f) for f in files if old in f.read_text(encoding="utf-8") and f.name != "CHANGELOG.md"] == []
 

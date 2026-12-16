@@ -1,0 +1,230 @@
+https://example--test.sandbox.lightning.force.com/lightning/page/home
+
+URL: https://example--test.sandbox.lightning.force.com/lightning/page/home · title "Accueil | Salesforce" · 10565 chars
+- lightning-message-context-consumer (aria-hidden)
+- lightning-message-context-consumer (aria-hidden)
+- lightning-message-context-consumer (aria-hidden)
+- div (aria-hidden)
+  - header
+    - link "Aller à la navigation" -> javascript:void(0); (visually hidden)
+    - link "Aller au contenu principal" -> javascript:void(0); (visually hidden)
+    - text "Sandbox: Test |"
+    - link "Se déconnecter" -> /secur/logout.jsp
+    - button "Rechercher"
+      - svg (aria-hidden)
+    - navigation "En-tête global"
+      - group
+        - button "Cet élément ne prend pas en charge les favoris"
+          - svg (aria-hidden)
+          - tooltip "Cet élément ne prend pas en charge les favoris" (visually hidden)
+        - button "Liste de favoris"
+          - svg (aria-hidden)
+          - tooltip "Liste de favoris" (visually hidden)
+      - button "Actions globales"
+        - svg (aria-hidden)
+      - button "Aide de Salesforce"
+        - svg (aria-hidden)
+        - tooltip "Aide de Salesforce" (visually hidden)
+      - button "Notifications"
+        - svg (aria-hidden)
+        - tooltip "Notifications" (visually hidden)
+      - button "Afficher le profil"
+        - tooltip "Afficher le profil" (visually hidden)
+  - presentation
+  - presentation
+  - navigation "Application"
+    - button "Lanceur d'application" title="Lanceur d'application" expanded=false
+  - heading "ACME - PSA" [level=1]
+  - navigation "Global"
+    - list
+      - listitem
+        - link "Accueil" -> /lightning/page/home title="Accueil"
+      - listitem
+        - link "Rapports" -> /lightning/o/Report/home title="Rapports"
+        - svg (aria-hidden)
+        - text "Liste Rapports" (visually hidden)
+  - presentation
+  - presentation
+  - main
+    - text "Welcome to the ACME Resource page."
+    - heading "Tabs" [level=2] (visually hidden)
+    - tablist
+      - tab "Time Entry" -> javascript:void(0); title="Time Entry" selected
+      - tab "Skills & Certifications" -> javascript:void(0); title="Skills & Certifications"
+      - tab "Time Off" -> javascript:void(0); title="Time Off"
+    - tabpanel
+      - link "New Time Entry Demo" -> https://example.sharepoint.com/sites/example/demo.mp4
+      - text "Jane Doe Ressource 40,00 Heures du calendrier de travail 40,00 Heures économisées 0,00 Heures soumises 40,00 Heures restantes pour soumettre"
+      - toolbar "Entrée de feuille de temps : 13 décembre - 19 décembre"
+        - heading "Entrée de feuille de temps : 13 décembre - 19 décembre"
+        - button "Copie des semaines précédentes"
+        - button "Rappel"
+        - button "Sauvegarder"
+        - button "Soumettre"
+        - status
+          - status "2 articles"
+        - button "Recharger" title="Recharger"
+          - svg (aria-hidden)
+          - text "Recharger" (visually hidden)
+        - button "Aujourd’hui"
+        - group
+          - button "La semaine précédente" title="La semaine précédente"
+            - svg (aria-hidden)
+            - text "La semaine précédente" (visually hidden)
+          - button "La semaine prochaine" title="La semaine prochaine"
+            - svg (aria-hidden)
+            - text "La semaine prochaine" (visually hidden)
+        - button "Sélectionnez une date" title="Sélectionnez une date"
+          - svg (aria-hidden)
+          - text "Sélectionnez une date" (visually hidden)
+        - group
+          - button "Réduire tout" title="Réduire tout"
+            - svg (aria-hidden)
+            - text "Réduire tout" (visually hidden)
+          - button "Développer tout" title="Développer tout"
+            - svg (aria-hidden)
+            - text "Développer tout" (visually hidden)
+        - group
+          - button "Créer de nouveaux enregistrements" title="Créer de nouveaux enregistrements" expanded=false
+            - svg (aria-hidden)
+            - svg (aria-hidden)
+            - text "Créer de nouveaux enregistrements" (visually hidden)
+          - button "Effacer" disabled title="Effacer"
+            - svg (aria-hidden)
+            - text "Effacer" (visually hidden)
+        - button "Panneau Détails de l’enregistrement" title="Panneau Détails de l’enregistrement"
+          - lightning-primitive-icon (aria-hidden)
+            - svg (aria-hidden)
+          - text "Panneau Détails de l’enregistrement" (visually hidden)
+        - button "Panneau de filtres" title="Panneau de filtres" expanded=false
+          - lightning-primitive-icon (aria-hidden)
+            - svg (aria-hidden)
+          - text "Panneau de filtres" (visually hidden)
+        - button "Affichage plein écran" title="Affichage plein écran" expanded=false
+          - svg (aria-hidden)
+          - text "Affichage plein écran" (visually hidden)
+        - button "Information" title="Information"
+          - svg (aria-hidden)
+          - text "Information" (visually hidden)
+      - region
+        - treegrid
+          - row
+            - columnheader "Colonne Alertes. ESPACE pour le menu contextuel, ENTRÉE pour trier"
+            - columnheader "Basculer la sélection de l’ensemble de données entier"
+              - label (aria-hidden)
+            - columnheader "Colonne Travail. ESPACE pour le menu contextuel, ENTRÉE pour trier"
+              - presentation "Travail"
+            - columnheader "Colonne dimanche 13 décembre. ESPACE pour le menu contextuel, ENTRÉE pour trier. C’est un jour non ouvrable."
+              - presentation "dim. 13"
+            - columnheader "Colonne lundi 14 décembre. ESPACE pour le menu contextuel, ENTRÉE pour trier."
+              - presentation "lun. 14"
+            - columnheader "Colonne mardi 15 décembre. ESPACE pour le menu contextuel, ENTRÉE pour trier."
+              - presentation "mar. 15"
+            - columnheader "Colonne mercredi 16 décembre. ESPACE pour le menu contextuel, ENTRÉE pour trier."
+              - presentation "mer. 16"
+            - columnheader "Colonne jeudi 17 décembre. ESPACE pour le menu contextuel, ENTRÉE pour trier."
+              - presentation "jeu. 17"
+            - columnheader "Colonne vendredi 18 décembre. ESPACE pour le menu contextuel, ENTRÉE pour trier."
+              - presentation "ven. 18"
+            - columnheader "Colonne samedi 19 décembre. ESPACE pour le menu contextuel, ENTRÉE pour trier. C’est un jour non ouvrable."
+              - presentation "sam. 19"
+            - columnheader "Colonne Heures totales. ESPACE pour le menu contextuel, ENTRÉE pour trier"
+              - presentation "Heures totales"
+            - columnheader "Widgets de ligne"
+              - presentation "Remarques"
+            - columnheader "Colonne Statut. ESPACE pour le menu contextuel, ENTRÉE pour trier"
+              - presentation "Statut"
+            - columnheader "Colonne Assignment Start Date. ESPACE pour le menu contextuel, ENTRÉE pour trier"
+              - presentation "Assignment Start Date"
+            - columnheader "Colonne Assignment End Date. ESPACE pour le menu contextuel, ENTRÉE pour trier"
+              - presentation "Assignment End Date"
+            - columnheader "Widgets de ligne"
+          - rowgroup
+            - row expanded=true
+              - gridcell
+              - gridcell
+                - label (aria-hidden)
+              - gridcell expanded=true
+                - i "Affectation" title="Affectation" (aria-hidden)
+                - text "Affectation" (visually hidden)
+                - link "AI Test Tool Pilot - Jane Doe" -> /lightning/r/aEpXX00000000010AA/view title="AI Test Tool Pilot - Jane Doe"
+              - gridcell "0,00"
+              - gridcell "8,00"
+              - gridcell "8,00"
+              - gridcell "8,00"
+              - gridcell "8,00"
+              - gridcell "8,00"
+              - gridcell "0,00"
+              - gridcell "40,00"
+              - gridcell
+                - button "Ajouter des notes"
+              - gridcell "Saved"
+              - gridcell "2026-10-01"
+              - gridcell "2027-06-30"
+            - row expanded=true
+              - gridcell
+              - gridcell
+                - label (aria-hidden)
+              - gridcell
+                - i (aria-hidden)
+                - i "Tâche de projet" title="Tâche de projet" (aria-hidden)
+                - text "Tâche de projet" (visually hidden)
+                - link "Analysis" -> /lightning/r/aGSXX00000000024AA/view title="Analysis"
+              - gridcell "0,00"
+              - gridcell "lun. 14" text="8,00"
+                - text "8,00"
+              - gridcell "mar. 15" text="8,00"
+                - text "8,00"
+              - gridcell "mer. 16" text="8,00"
+                - text "8,00"
+              - gridcell "jeu. 17" text="8,00"
+                - text "8,00"
+              - gridcell "ven. 18" text="8,00"
+                - text "8,00"
+              - gridcell "0,00"
+              - gridcell "40,00"
+              - gridcell
+                - button "Ajouter des notes"
+              - gridcell
+              - gridcell
+              - gridcell
+          - rowgroup "right subgrid"
+            - row expanded=true (continues row "AI Test Tool Pilot - Jane Doe")
+              - gridcell
+                - button "Afficher les actions supplémentaires"
+            - row expanded=true (continues row "Analysis")
+              - gridcell
+          - row
+            - gridcell
+            - gridcell
+            - gridcell
+            - gridcell "0,00"
+            - gridcell "8,00"
+            - gridcell "8,00"
+            - gridcell "8,00"
+            - gridcell "8,00"
+            - gridcell "8,00"
+            - gridcell "0,00"
+            - gridcell "40,00"
+            - gridcell
+            - gridcell
+            - gridcell
+            - gridcell
+            - gridcell
+        - presentation (visually hidden)
+  - div
+- div (aria-hidden)
+  - status "Réussi notification.Cartes de pointage enregistrées avec succès. Appuyez sur Ctrl + F6 pour accéder à la notification toast ou région focalisable suivante."
+- lightning-message-context-consumer (aria-hidden)
+- div (aria-hidden)
+- tooltip (aria-hidden)
+- dialog (open)
+  - span (aria-hidden) (visually hidden)
+  - alert (visually hidden)
+  - button "Annuler et fermer" title="Annuler et fermer"
+    - svg (aria-hidden)
+    - text "Annuler et fermer" (visually hidden)
+  - heading "Soumettre les fiches de présence" [level=1]
+  - text "1 fiches de pointage seront soumises pour approbation. Vous ne pouvez pas apporter de modifications une fois qu’elles sont soumises."
+  - button "Annuler"
+  - button "Soumettre"

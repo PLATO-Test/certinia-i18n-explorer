@@ -1,0 +1,410 @@
+{
+  "run": {
+    "schema_version": "4.0.0",
+    "run_id": "20261216-110014-example--test.sandbox.my.salesforce.com",
+    "plugin_version": "0.18.6",
+    "preset": "default",
+    "model_configured": "claude-sonnet-5-5",
+    "effort_configured": "high",
+    "base_url": "https://example--test.sandbox.my.salesforce.com/lightning/page/home",
+    "typed_origin": "https://example--test.sandbox.my.salesforce.com",
+    "effective_origin": "https://example--test.sandbox.lightning.force.com",
+    "started_at": "2026-12-16T11:00:14.657099-05:00",
+    "finished_at": "2026-12-16T11:06:10.396836-05:00",
+    "duration_s": 355.7,
+    "status": "completed",
+    "limits": {
+      "max_tool_calls": 120,
+      "max_screenshots": 20,
+      "max_minutes": 25.0
+    },
+    "budget_used": {
+      "tool_calls": 58,
+      "screenshots": 0,
+      "minutes": 6.05,
+      "exhausted": null
+    },
+    "finish_summary": "UC-01 run completed in both passes (en_US:en_CA, fr:fr_CA): empty week, Create from Assignments dialog, created timecard, fill 8h Mon-Fri on Analysis, delete empty row (delete dialog), Save, Submit dialog and confirm. Seven checkpoints compared. 16 findings reported in fr: untranslated home tabs/welcome/demo link, untranslated column headers (Assignment Start/End Date) and statuses (Saved/Submitted), mistranslations (Heures économisées, Rappel, search placeholder \"Tâches\", \"Mes missions\", \"Réussi notification\"), terminology inconsistencies (timecard as fiche de temps / fiche de présence / cartes de pointage / fiches de pointage; Effacer vs Supprimer; Sauvegarder vs enregistrer; articles vs éléments) and plural (\"1 fiches ... seront soumises\"). html lang is fr; numbers use comma decimals and day names are French. Not covered: other tabs (Skills & Certifications, Time Off), Filters/Record Details panels, Notes, validation messages, Copy from Previous Weeks, Create from Global Projects.",
+    "observed": {
+      "source": "subagent_stop_hook",
+      "recorded_at": "2026-12-16T11:06:17.656306-05:00",
+      "agent_type": "certinia-i18n-explorer:explorer",
+      "models": {
+        "claude-sonnet-5-5": 40
+      },
+      "effort_levels": {
+        "high": 40
+      },
+      "effort_at_stop": "high"
+    },
+    "browser": {
+      "name": "chromium",
+      "version": "141.0.7390.37",
+      "playwright_version": "1.56.0",
+      "mode": "headless",
+      "viewport": {
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    "usecase": {
+      "id": "UC-01",
+      "title": "Create a timecard for the current week from an assignment"
+    },
+    "target": {
+      "language": "fr",
+      "locale": "fr_CA",
+      "name": "French"
+    },
+    "language_original": "en_US:en_CA",
+    "language_restored": true,
+    "passes": [
+      {
+        "pass": 1,
+        "pass_lang": "en_US:en_CA",
+        "deleted_timecards": [],
+        "rejected_timecards": [],
+        "adjusted_timecards": [],
+        "canceled_timecards": [],
+        "checkpoints": [
+          "timecard-empty",
+          "assignments-dialog",
+          "timecard-created",
+          "delete-dialog",
+          "timecard-saved",
+          "submit-dialog",
+          "timecard-submitted"
+        ],
+        "browser_locale": "en-US"
+      },
+      {
+        "pass": 2,
+        "pass_lang": "fr:fr_CA",
+        "deleted_timecards": [
+          "aHWXX00000000044AA"
+        ],
+        "rejected_timecards": [
+          "aHWXX00000000044AA"
+        ],
+        "adjusted_timecards": [],
+        "canceled_timecards": [],
+        "checkpoints": [
+          "timecard-empty",
+          "assignments-dialog",
+          "timecard-created",
+          "delete-dialog",
+          "timecard-saved",
+          "submit-dialog",
+          "timecard-submitted"
+        ],
+        "browser_locale": "fr-CA"
+      }
+    ]
+  },
+  "findings": [
+    {
+      "id": "F001",
+      "category": "mistranslation",
+      "severity": "medium",
+      "locale": "target",
+      "element": "text \"Heures économisées\" in resource summary",
+      "target_text": "Heures économisées",
+      "en_text": "Saved Hours",
+      "suggested_fix": "Heures enregistrées",
+      "description": "\"Saved\" here means hours stored in saved timecards, not hours economized; \"économisées\" means money/time saved and misleads the user.",
+      "pass": 2,
+      "pass_lang": "fr:fr_CA",
+      "checkpoint": "timecard-empty",
+      "checkpoint_pass": 2,
+      "evidence": [
+        "screenshots/checkpoint-p2-timecard-empty.png",
+        "trajectory.jsonl#seq=24"
+      ]
+    },
+    {
+      "id": "F002",
+      "category": "missing_translation",
+      "severity": "medium",
+      "locale": "target",
+      "element": "tablist: tab \"Time Entry\", tab \"Skills & Certifications\", tab \"Time Off\"; link \"New Time Entry Demo\"; \"Welcome to the ACME Resource page.\"",
+      "target_text": "Time Entry / Skills & Certifications / Time Off / New Time Entry Demo / Welcome to the ACME Resource page.",
+      "en_text": "Time Entry / Skills & Certifications / Time Off / New Time Entry Demo / Welcome to the ACME Resource page.",
+      "suggested_fix": "Saisie du temps / Compétences et certifications / Congés / Nouvelle démo de saisie du temps / Bienvenue sur la page Ressource ACME.",
+      "description": "The tab labels, demo link and welcome text on the home page stay in English while the rest of the page (and html lang=fr) is French.",
+      "pass": 2,
+      "pass_lang": "fr:fr_CA",
+      "checkpoint": "timecard-empty",
+      "checkpoint_pass": 2,
+      "evidence": [
+        "screenshots/checkpoint-p2-timecard-empty.png",
+        "trajectory.jsonl#seq=24"
+      ]
+    },
+    {
+      "id": "F003",
+      "category": "terminology",
+      "severity": "low",
+      "locale": "target",
+      "element": "button \"Proposer des fiches de présence\"",
+      "target_text": "Proposer des fiches de présence",
+      "en_text": "Suggest Timecards",
+      "suggested_fix": "Proposer des fiches de temps",
+      "description": "\"Timecard\" is \"fiche de temps\" elsewhere (\"Aucune fiche de temps...\"); here it becomes \"fiche de présence\" (attendance sheet), an inconsistent term.",
+      "pass": 2,
+      "pass_lang": "fr:fr_CA",
+      "checkpoint": "timecard-empty",
+      "checkpoint_pass": 2,
+      "evidence": [
+        "screenshots/checkpoint-p2-timecard-empty.png",
+        "trajectory.jsonl#seq=24"
+      ]
+    },
+    {
+      "id": "F004",
+      "category": "mistranslation",
+      "severity": "medium",
+      "locale": "target",
+      "element": "searchbox \"Recherche Tâches ...\"",
+      "target_text": "Recherche Tâches ...",
+      "en_text": "Search Assignments...",
+      "suggested_fix": "Rechercher des affectations...",
+      "description": "Placeholder says \"Tasks\" (Tâches) instead of \"Assignments\" (affectations) and is not a natural French phrase.",
+      "pass": 2,
+      "pass_lang": "fr:fr_CA",
+      "checkpoint": "assignments-dialog",
+      "checkpoint_pass": 2,
+      "evidence": [
+        "screenshots/checkpoint-p2-assignments-dialog.png",
+        "trajectory.jsonl#seq=30"
+      ]
+    },
+    {
+      "id": "F005",
+      "category": "terminology",
+      "severity": "low",
+      "locale": "target",
+      "element": "heading \"Mes missions : 13 décembre - 19 décembre\"",
+      "target_text": "Mes missions : 13 décembre - 19 décembre",
+      "en_text": "My Assignments: December 13 - December 19",
+      "suggested_fix": "Mes affectations : 13 décembre - 19 décembre",
+      "description": "\"Assignment\" is \"affectation\" everywhere else (dialog title, column \"Nom de l'affectation\"), but the toolbar heading uses \"missions\".",
+      "pass": 2,
+      "pass_lang": "fr:fr_CA",
+      "checkpoint": "assignments-dialog",
+      "checkpoint_pass": 2,
+      "evidence": [
+        "screenshots/checkpoint-p2-assignments-dialog.png",
+        "trajectory.jsonl#seq=30"
+      ]
+    },
+    {
+      "id": "F006",
+      "category": "missing_translation",
+      "severity": "medium",
+      "locale": "target",
+      "element": "columnheader \"Colonne Assignment Start Date. ...\" / \"Colonne Assignment End Date. ...\"",
+      "target_text": "Assignment Start Date / Assignment End Date",
+      "en_text": "Assignment Start Date / Assignment End Date",
+      "suggested_fix": "Date de début de l'affectation / Date de fin de l'affectation",
+      "description": "Two timesheet grid column headers are left in English while the other headers (Statut, Heures totales) are translated.",
+      "pass": 2,
+      "pass_lang": "fr:fr_CA",
+      "checkpoint": "timecard-created",
+      "checkpoint_pass": 2,
+      "evidence": [
+        "screenshots/checkpoint-p2-timecard-created.png",
+        "trajectory.jsonl#seq=35"
+      ]
+    },
+    {
+      "id": "F007",
+      "category": "mistranslation",
+      "severity": "medium",
+      "locale": "target",
+      "element": "button \"Rappel\"",
+      "target_text": "Rappel",
+      "en_text": "Recall",
+      "suggested_fix": "Rappeler",
+      "description": "\"Recall\" (withdraw a submitted timecard) is an action; \"Rappel\" is a noun meaning \"reminder\", so the button reads as a reminder, not an action.",
+      "pass": 2,
+      "pass_lang": "fr:fr_CA",
+      "checkpoint": "timecard-created",
+      "checkpoint_pass": 2,
+      "evidence": [
+        "screenshots/checkpoint-p2-timecard-created.png",
+        "trajectory.jsonl#seq=35"
+      ]
+    },
+    {
+      "id": "F008",
+      "category": "terminology",
+      "severity": "medium",
+      "locale": "target",
+      "element": "toast \"Les cartes de pointage ont été ajoutées avec succès.\"",
+      "target_text": "Les cartes de pointage ont été ajoutées avec succès.",
+      "en_text": "Timecards added successfully.",
+      "suggested_fix": "Les fiches de temps ont été ajoutées avec succès.",
+      "description": "\"Timecard\" is rendered as \"cartes de pointage\" in the toast, \"fiche de temps\" in the empty state and \"fiches de présence\" on the Suggest button: three terms for one concept.",
+      "pass": 2,
+      "pass_lang": "fr:fr_CA",
+      "checkpoint": "timecard-created",
+      "checkpoint_pass": 2,
+      "evidence": [
+        "screenshots/checkpoint-p2-timecard-created.png",
+        "trajectory.jsonl#seq=35"
+      ]
+    },
+    {
+      "id": "F009",
+      "category": "terminology",
+      "severity": "low",
+      "locale": "target",
+      "element": "status \"3 articles\"",
+      "target_text": "3 articles",
+      "en_text": "3 items",
+      "suggested_fix": "3 éléments",
+      "description": "Item count uses \"articles\" here but \"élément(s)\" in the other list counters (\"0 élément\", \"1 élément\").",
+      "pass": 2,
+      "pass_lang": "fr:fr_CA",
+      "checkpoint": "timecard-created",
+      "checkpoint_pass": 2,
+      "evidence": [
+        "screenshots/checkpoint-p2-timecard-created.png",
+        "trajectory.jsonl#seq=35"
+      ]
+    },
+    {
+      "id": "F010",
+      "category": "mistranslation",
+      "severity": "low",
+      "locale": "target",
+      "element": "toast status \"Réussi notification.\"",
+      "target_text": "Réussi notification.",
+      "en_text": "Success notification.",
+      "suggested_fix": "Notification de réussite.",
+      "description": "The screen-reader toast label has English word order and an adjective; also the text uses the anglicism \"notification toast\" (\"Appuyez sur Ctrl + F6 pour accéder à la notification toast...\").",
+      "pass": 2,
+      "pass_lang": "fr:fr_CA",
+      "checkpoint": "timecard-created",
+      "checkpoint_pass": 2,
+      "evidence": [
+        "screenshots/checkpoint-p2-timecard-created.png",
+        "trajectory.jsonl#seq=35"
+      ]
+    },
+    {
+      "id": "F011",
+      "category": "terminology",
+      "severity": "low",
+      "locale": "target",
+      "element": "button \"Effacer\"",
+      "target_text": "Effacer",
+      "en_text": "Delete",
+      "suggested_fix": "Supprimer",
+      "description": "Delete button (toolbar and dialog) is \"Effacer\" (erase/clear) while the dialog heading says \"Supprimer les enregistrements\"; use \"Supprimer\" consistently.",
+      "pass": 2,
+      "pass_lang": "fr:fr_CA",
+      "checkpoint": "delete-dialog",
+      "checkpoint_pass": 2,
+      "evidence": [
+        "screenshots/checkpoint-p2-delete-dialog.png",
+        "trajectory.jsonl#seq=44"
+      ]
+    },
+    {
+      "id": "F012",
+      "category": "missing_translation",
+      "severity": "medium",
+      "locale": "target",
+      "element": "gridcell \"Saved\" (Status column, assignment row)",
+      "target_text": "Saved",
+      "en_text": "Unsaved",
+      "suggested_fix": "Enregistré",
+      "description": "After saving, the Status cell shows the English word \"Saved\" in the French pass, whereas the unsaved state was translated (\"Non sauvegardé\"). The English reference at this checkpoint still showed \"Unsaved\" during loading, but the saved state in French stays English.",
+      "pass": 2,
+      "pass_lang": "fr:fr_CA",
+      "checkpoint": "timecard-saved",
+      "checkpoint_pass": 2,
+      "evidence": [
+        "screenshots/checkpoint-p2-timecard-saved.png",
+        "trajectory.jsonl#seq=48"
+      ]
+    },
+    {
+      "id": "F013",
+      "category": "terminology",
+      "severity": "low",
+      "locale": "target",
+      "element": "button \"Sauvegarder\"",
+      "target_text": "Sauvegarder",
+      "en_text": "Save",
+      "suggested_fix": "Enregistrer",
+      "description": "The Save button and \"Non sauvegardé\" status use \"sauvegarder\", while the status text (\"Modifications non enregistrées\") and toast (\"enregistrées avec succès\") use \"enregistrer\"; Canadian French favours \"enregistrer\" and one term should be used.",
+      "pass": 2,
+      "pass_lang": "fr:fr_CA",
+      "checkpoint": "timecard-saved",
+      "checkpoint_pass": 2,
+      "evidence": [
+        "screenshots/checkpoint-p2-timecard-saved.png",
+        "trajectory.jsonl#seq=48"
+      ]
+    },
+    {
+      "id": "F014",
+      "category": "plural",
+      "severity": "medium",
+      "locale": "target",
+      "element": "dialog \"Soumettre les fiches de présence\" text",
+      "target_text": "1 fiches de pointage seront soumises pour approbation.",
+      "en_text": "1 timecards will be submitted for approval.",
+      "suggested_fix": "1 fiche de temps sera soumise pour approbation. (use a plural-aware message)",
+      "description": "The count 1 is followed by plural \"fiches ... seront soumises\"; French needs singular for 1. The English also shows \"1 timecards\", so the message lacks plural handling.",
+      "pass": 2,
+      "pass_lang": "fr:fr_CA",
+      "checkpoint": "submit-dialog",
+      "checkpoint_pass": 2,
+      "evidence": [
+        "screenshots/checkpoint-p2-submit-dialog.png",
+        "trajectory.jsonl#seq=52"
+      ]
+    },
+    {
+      "id": "F015",
+      "category": "terminology",
+      "severity": "medium",
+      "locale": "target",
+      "element": "heading \"Soumettre les fiches de présence\" and dialog text",
+      "target_text": "Soumettre les fiches de présence / 1 fiches de pointage seront soumises",
+      "en_text": "Submit Timecards / 1 timecards will be submitted for approval.",
+      "suggested_fix": "Soumettre les fiches de temps / fiche de temps",
+      "description": "The same dialog uses \"fiches de présence\" in the heading and \"fiches de pointage\" in the body; across the app \"timecard\" also appears as \"cartes de pointage\" and \"fiches de temps\". One term is needed.",
+      "pass": 2,
+      "pass_lang": "fr:fr_CA",
+      "checkpoint": "submit-dialog",
+      "checkpoint_pass": 2,
+      "evidence": [
+        "screenshots/checkpoint-p2-submit-dialog.png",
+        "trajectory.jsonl#seq=52"
+      ]
+    },
+    {
+      "id": "F016",
+      "category": "missing_translation",
+      "severity": "medium",
+      "locale": "target",
+      "element": "gridcell \"Submitted\" (Statut column)",
+      "target_text": "Submitted",
+      "en_text": "Submitted",
+      "suggested_fix": "Soumis",
+      "description": "The timecard status value stays English after submission, while the \"Unsaved\" status was translated (\"Non sauvegardé\"); same problem as \"Saved\".",
+      "pass": 2,
+      "pass_lang": "fr:fr_CA",
+      "checkpoint": "timecard-submitted",
+      "checkpoint_pass": 2,
+      "evidence": [
+        "screenshots/checkpoint-p2-timecard-submitted.png",
+        "trajectory.jsonl#seq=56"
+      ]
+    }
+  ]
+}

@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `examples/sample-run/`: the text output of a real UC-01 `fr:fr_CA` run on 0.18.6, sanitised, without screenshots;
+  linked from `docs/getting-started.md`.
+
 ## [0.18.6] - 2026-12-16
 
 ### Fixed

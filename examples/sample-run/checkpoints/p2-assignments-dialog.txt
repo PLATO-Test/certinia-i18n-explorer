@@ -1,0 +1,202 @@
+https://example--test.sandbox.lightning.force.com/lightning/page/home
+
+URL: https://example--test.sandbox.lightning.force.com/lightning/page/home · title "Accueil | Salesforce" · 9927 chars
+- lightning-message-context-consumer (aria-hidden)
+- lightning-message-context-consumer (aria-hidden)
+- lightning-message-context-consumer (aria-hidden)
+- div (aria-hidden)
+  - header
+    - link "Aller à la navigation" -> javascript:void(0); (visually hidden)
+    - link "Aller au contenu principal" -> javascript:void(0); (visually hidden)
+    - text "Sandbox: Test |"
+    - link "Se déconnecter" -> /secur/logout.jsp
+    - button "Rechercher"
+      - svg (aria-hidden)
+    - navigation "En-tête global"
+      - group
+        - button "Cet élément ne prend pas en charge les favoris"
+          - svg (aria-hidden)
+          - tooltip "Cet élément ne prend pas en charge les favoris" (visually hidden)
+        - button "Liste de favoris"
+          - svg (aria-hidden)
+          - tooltip "Liste de favoris" (visually hidden)
+      - button "Actions globales"
+        - svg (aria-hidden)
+      - button "Aide de Salesforce"
+        - svg (aria-hidden)
+        - tooltip "Aide de Salesforce" (visually hidden)
+      - button "Notifications"
+        - svg (aria-hidden)
+        - tooltip "Notifications" (visually hidden)
+      - button "Afficher le profil"
+        - tooltip "Afficher le profil" (visually hidden)
+  - presentation
+  - presentation
+  - navigation "Application"
+    - button "Lanceur d'application" title="Lanceur d'application" expanded=false
+  - heading "ACME - PSA" [level=1]
+  - navigation "Global"
+    - list
+      - listitem
+        - link "Accueil" -> /lightning/page/home title="Accueil"
+      - listitem
+        - link "Rapports" -> /lightning/o/Report/home title="Rapports"
+        - svg (aria-hidden)
+        - text "Liste Rapports" (visually hidden)
+  - presentation
+  - presentation
+  - main
+    - text "Welcome to the ACME Resource page."
+    - heading "Tabs" [level=2] (visually hidden)
+    - tablist
+      - tab "Time Entry" -> javascript:void(0); title="Time Entry" selected
+      - tab "Skills & Certifications" -> javascript:void(0); title="Skills & Certifications"
+      - tab "Time Off" -> javascript:void(0); title="Time Off"
+    - tabpanel
+      - link "New Time Entry Demo" -> https://example.sharepoint.com/sites/example/demo.mp4
+      - text "Jane Doe Ressource 40,00 Heures du calendrier de travail 0,00 Heures économisées 0,00 Heures soumises 40,00 Heures restantes pour soumettre"
+      - toolbar "Entrée de feuille de temps : 13 décembre - 19 décembre"
+        - heading "Entrée de feuille de temps : 13 décembre - 19 décembre"
+        - button "Copie des semaines précédentes"
+        - status
+          - status "0 élément"
+        - button "Recharger" title="Recharger"
+          - svg (aria-hidden)
+          - text "Recharger" (visually hidden)
+        - button "Aujourd’hui"
+        - group
+          - button "La semaine précédente" title="La semaine précédente"
+            - svg (aria-hidden)
+            - text "La semaine précédente" (visually hidden)
+          - button "La semaine prochaine" title="La semaine prochaine"
+            - svg (aria-hidden)
+            - text "La semaine prochaine" (visually hidden)
+        - button "Sélectionnez une date" title="Sélectionnez une date"
+          - svg (aria-hidden)
+          - text "Sélectionnez une date" (visually hidden)
+        - group
+          - button "Réduire tout" disabled title="Réduire tout"
+            - svg (aria-hidden)
+            - text "Réduire tout" (visually hidden)
+          - button "Développer tout" disabled title="Développer tout"
+            - svg (aria-hidden)
+            - text "Développer tout" (visually hidden)
+        - group
+          - button "Créer de nouveaux enregistrements" title="Créer de nouveaux enregistrements" expanded=false
+            - svg (aria-hidden)
+            - svg (aria-hidden)
+            - text "Créer de nouveaux enregistrements" (visually hidden)
+          - button "Effacer" disabled title="Effacer"
+            - svg (aria-hidden)
+            - text "Effacer" (visually hidden)
+        - button "Panneau Détails de l’enregistrement" title="Panneau Détails de l’enregistrement"
+          - lightning-primitive-icon (aria-hidden)
+            - svg (aria-hidden)
+          - text "Panneau Détails de l’enregistrement" (visually hidden)
+        - button "Panneau de filtres" title="Panneau de filtres" expanded=false
+          - lightning-primitive-icon (aria-hidden)
+            - svg (aria-hidden)
+          - text "Panneau de filtres" (visually hidden)
+        - button "Affichage plein écran" title="Affichage plein écran" expanded=false
+          - svg (aria-hidden)
+          - text "Affichage plein écran" (visually hidden)
+        - button "Information" title="Information"
+          - svg (aria-hidden)
+          - text "Information" (visually hidden)
+      - status
+        - svg (aria-hidden)
+        - heading "Rien à voir ici encore" [level=3]
+        - text "Aucune fiche de temps n’a été saisie pour cette semaine."
+        - text "Commençons par en ajouter :"
+        - button "Créer à partir de projets globaux"
+        - text "ou"
+        - button "Créer à partir d’affectations"
+        - button "Proposer des fiches de présence"
+  - div
+- div (aria-hidden)
+  - status (visually hidden)
+- lightning-message-context-consumer (aria-hidden)
+- div (aria-hidden)
+- tooltip (aria-hidden)
+- dialog (open)
+  - span (aria-hidden) (visually hidden)
+  - alert (visually hidden)
+  - button "Annuler et fermer" title="Annuler et fermer"
+    - svg (aria-hidden)
+    - text "Annuler et fermer" (visually hidden)
+  - heading "Créer à partir d’affectations" [level=1]
+  - toolbar "Mes missions : 13 décembre - 19 décembre"
+    - heading "Mes missions : 13 décembre - 19 décembre"
+    - button "Auto-affectation"
+    - status "1 élément"
+    - text "Recherche Tâches ..." (visually hidden)
+    - searchbox "Recherche Tâches ..." type=search value="" placeholder="Recherche Tâches ..."
+    - svg (aria-hidden)
+  - table
+    - text "Mode de navigation"
+    - grid "Créer à partir d’affectations"
+      - row
+        - gridcell
+          - text "Choisir une ligne" (visually hidden)
+          - checkbox "Sélectionner 1 élément" type=checkbox name="lgt-datatable-1-options" unchecked (visually hidden)
+          - text "Sélectionner 1 élément"
+        - columnheader "Nom de l'affectation"
+          - button "Trier par : Nom de l'affectation" -> javascript:void(0);
+            - text "Trier par :" (visually hidden)
+            - text "Nom de l'affectation"
+          - text "Trié : aucun" (visually hidden)
+          - button "Afficher les actions de la colonne Nom de l'affectation" title="Afficher les actions de la colonne Nom de l'affectation" expanded=false
+            - svg (aria-hidden)
+            - text "Afficher les actions de la colonne Nom de l'affectation" (visually hidden)
+          - slider "Nom de l'affectation largeur de colonne" type=range value="277" (visually hidden)
+        - columnheader "Horaires hebdomadaires prévus"
+          - button "Trier par : Horaires hebdomadaires prévus" -> javascript:void(0);
+            - text "Trier par :" (visually hidden)
+            - text "Horaires hebdomadaires prévus"
+          - text "Trié : aucun" (visually hidden)
+          - button "Afficher les actions de la colonne Horaires hebdomadaires prévus" title="Afficher les actions de la colonne Horaires hebdomadaires prévus" expanded=false
+            - svg (aria-hidden)
+            - text "Afficher les actions de la colonne Horaires hebdomadaires prévus" (visually hidden)
+          - slider "Horaires hebdomadaires prévus largeur de colonne" type=range value="277" (visually hidden)
+        - columnheader "Projet"
+          - button "Trier par : Projet" -> javascript:void(0);
+            - text "Trier par :" (visually hidden)
+            - text "Projet"
+          - text "Trié : aucun" (visually hidden)
+          - button "Afficher les actions de la colonne Projet" title="Afficher les actions de la colonne Projet" expanded=false
+            - svg (aria-hidden)
+            - text "Afficher les actions de la colonne Projet" (visually hidden)
+          - slider "Projet largeur de colonne" type=range value="277" (visually hidden)
+        - columnheader "Ressource"
+          - button "Trier par : Ressource" -> javascript:void(0);
+            - text "Trier par :" (visually hidden)
+            - text "Ressource"
+          - text "Trié : aucun" (visually hidden)
+          - button "Afficher les actions de la colonne Ressource" title="Afficher les actions de la colonne Ressource" expanded=false
+            - svg (aria-hidden)
+            - text "Afficher les actions de la colonne Ressource" (visually hidden)
+          - slider "Ressource largeur de colonne" type=range value="277" (visually hidden)
+        - columnheader "Date de début"
+          - button "Trier par : Date de début" -> javascript:void(0);
+            - text "Trier par :" (visually hidden)
+            - text "Date de début"
+          - text "Trié : aucun" (visually hidden)
+          - slider "Date de début largeur de colonne" type=range value="277" (visually hidden)
+        - columnheader "Date de fin"
+          - button "Trier par : Date de fin" -> javascript:void(0);
+            - text "Trier par :" (visually hidden)
+            - text "Date de fin"
+          - text "Trié : aucun" (visually hidden)
+          - slider "Date de fin largeur de colonne" type=range value="277" (visually hidden)
+      - row
+        - gridcell
+          - checkbox "Sélectionner l'élément 1" type=checkbox name="lgt-datatable-1-options" unchecked (visually hidden)
+          - text "Sélectionner l'élément 1"
+        - rowheader "AI Test Tool Pilot - Jane Doe"
+        - gridcell "0,00"
+        - gridcell "AI Test Tool Pilot"
+        - gridcell "Jane Doe"
+        - gridcell "2026-10-01"
+        - gridcell "2027-06-30"
+  - button "Annuler"
+  - button "Créer"

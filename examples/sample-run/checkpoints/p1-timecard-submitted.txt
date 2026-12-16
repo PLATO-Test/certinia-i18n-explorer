@@ -1,0 +1,220 @@
+https://example--test.sandbox.lightning.force.com/lightning/page/home
+
+URL: https://example--test.sandbox.lightning.force.com/lightning/page/home · title "Home | Salesforce" · 9009 chars
+- header
+  - link "Skip to Navigation" -> javascript:void(0); (visually hidden)
+  - link "Skip to Main Content" -> javascript:void(0); (visually hidden)
+  - text "Sandbox: Test |"
+  - link "Log out" -> /secur/logout.jsp
+  - button "Search"
+    - svg (aria-hidden)
+  - navigation "Global Header"
+    - group
+      - button "This item doesn't support favorites"
+        - svg (aria-hidden)
+        - tooltip "This item doesn't support favorites" (visually hidden)
+      - button "Favorites list"
+        - svg (aria-hidden)
+        - tooltip "Favorites list" (visually hidden)
+    - button "Global Actions"
+      - svg (aria-hidden)
+    - button "Salesforce Help"
+      - svg (aria-hidden)
+      - tooltip "Salesforce Help" (visually hidden)
+    - button "Notifications"
+      - svg (aria-hidden)
+      - tooltip "Notifications" (visually hidden)
+    - button "View profile"
+      - tooltip "View profile" (visually hidden)
+- presentation
+- presentation
+- navigation "App"
+  - button "App Launcher" title="App Launcher" expanded=false
+- heading "ACME - PSA" [level=1]
+- navigation "Global"
+  - list
+    - listitem
+      - link "Home" -> /lightning/page/home title="Home"
+    - listitem
+      - link "Reports" -> /lightning/o/Report/home title="Reports"
+      - svg (aria-hidden)
+      - text "Reports List" (visually hidden)
+- presentation
+- presentation
+- main
+  - text "Welcome to the ACME Resource page."
+  - heading "Tabs" [level=2] (visually hidden)
+  - tablist
+    - tab "Time Entry" -> javascript:void(0); title="Time Entry" selected
+    - tab "Skills & Certifications" -> javascript:void(0); title="Skills & Certifications"
+    - tab "Time Off" -> javascript:void(0); title="Time Off"
+  - tabpanel
+    - link "New Time Entry Demo" -> https://example.sharepoint.com/sites/example/demo.mp4
+    - text "Jane Doe Resource 40.00 Work Calendar Hours 0.00 Saved Hours 40.00 Submitted Hours 0.00 Remaining Hours to Submit"
+    - toolbar "Timesheet Entry: December 13 - December 19"
+      - heading "Timesheet Entry: December 13 - December 19"
+      - button "Copy from Previous Weeks"
+      - button "Recall"
+      - button "Save"
+      - button "Submit"
+      - status
+        - status "2 items"
+      - button "Reload" title="Reload"
+        - svg (aria-hidden)
+        - text "Reload" (visually hidden)
+      - button "Today"
+      - group
+        - button "Previous week" title="Previous week"
+          - svg (aria-hidden)
+          - text "Previous week" (visually hidden)
+        - button "Next week" title="Next week"
+          - svg (aria-hidden)
+          - text "Next week" (visually hidden)
+      - button "Select a date" title="Select a date"
+        - svg (aria-hidden)
+        - text "Select a date" (visually hidden)
+      - group
+        - button "Collapse All" title="Collapse All"
+          - svg (aria-hidden)
+          - text "Collapse All" (visually hidden)
+        - button "Expand All" title="Expand All"
+          - svg (aria-hidden)
+          - text "Expand All" (visually hidden)
+      - group
+        - button "Create new records" title="Create new records" expanded=false
+          - svg (aria-hidden)
+          - svg (aria-hidden)
+          - text "Create new records" (visually hidden)
+        - button "Delete" disabled title="Delete"
+          - svg (aria-hidden)
+          - text "Delete" (visually hidden)
+      - button "Record Details panel" title="Record Details panel"
+        - lightning-primitive-icon (aria-hidden)
+          - svg (aria-hidden)
+        - text "Record Details panel" (visually hidden)
+      - button "Filters panel" title="Filters panel" expanded=false
+        - lightning-primitive-icon (aria-hidden)
+          - svg (aria-hidden)
+        - text "Filters panel" (visually hidden)
+      - button "Full Screen View" title="Full Screen View" expanded=false
+        - svg (aria-hidden)
+        - text "Full Screen View" (visually hidden)
+      - button "Information" title="Information"
+        - svg (aria-hidden)
+        - text "Information" (visually hidden)
+    - region
+      - treegrid
+        - row
+          - columnheader "Alerts column. SPACE for context menu, ENTER to sort"
+          - columnheader "Toggle selection of entire dataset"
+            - label (aria-hidden)
+          - columnheader "Work column. SPACE for context menu, ENTER to sort"
+            - presentation "Work"
+          - columnheader "Sunday, December 13 column. SPACE for context menu, ENTER to sort. This is a non-working day."
+            - presentation "Sun 13"
+          - columnheader "Monday, December 14 column. SPACE for context menu, ENTER to sort."
+            - presentation "Mon 14"
+          - columnheader "Tuesday, December 15 column. SPACE for context menu, ENTER to sort."
+            - presentation "Tue 15"
+          - columnheader "Wednesday, December 16 column. SPACE for context menu, ENTER to sort."
+            - presentation "Wed 16"
+          - columnheader "Thursday, December 17 column. SPACE for context menu, ENTER to sort."
+            - presentation "Thu 17"
+          - columnheader "Friday, December 18 column. SPACE for context menu, ENTER to sort."
+            - presentation "Fri 18"
+          - columnheader "Saturday, December 19 column. SPACE for context menu, ENTER to sort. This is a non-working day."
+            - presentation "Sat 19"
+          - columnheader "Total Hours column. SPACE for context menu, ENTER to sort"
+            - presentation "Total Hours"
+          - columnheader "Row widgets"
+            - presentation "Notes"
+          - columnheader "Status column. SPACE for context menu, ENTER to sort"
+            - presentation "Status"
+          - columnheader "Assignment Start Date column. SPACE for context menu, ENTER to sort"
+            - presentation "Assignment Start Date"
+          - columnheader "Assignment End Date column. SPACE for context menu, ENTER to sort"
+            - presentation "Assignment End Date"
+          - columnheader "Row widgets"
+        - rowgroup
+          - row expanded=true
+            - gridcell
+            - gridcell
+              - label (aria-hidden)
+            - gridcell expanded=true
+              - i "Assignment" title="Assignment" (aria-hidden)
+              - text "Assignment" (visually hidden)
+              - link "AI Test Tool Pilot - Jane Doe" -> /lightning/r/aEpXX00000000010AA/view title="AI Test Tool Pilot - Jane Doe"
+            - gridcell "0.00"
+            - gridcell "8.00"
+            - gridcell "8.00"
+            - gridcell "8.00"
+            - gridcell "8.00"
+            - gridcell "8.00"
+            - gridcell "0.00"
+            - gridcell "40.00"
+            - gridcell
+              - button "View Notes"
+            - gridcell "Submitted"
+            - gridcell "2026-10-01"
+            - gridcell "2027-06-30"
+          - row expanded=true
+            - gridcell
+            - gridcell
+              - label (aria-hidden)
+            - gridcell
+              - i (aria-hidden)
+              - i "Project Task" title="Project Task" (aria-hidden)
+              - text "Project Task" (visually hidden)
+              - link "Analysis" -> /lightning/r/aGSXX00000000024AA/view title="Analysis"
+            - gridcell "0.00"
+            - gridcell "Mon 14" text="8.00"
+              - text "8.00"
+            - gridcell "Tue 15" text="8.00"
+              - text "8.00"
+            - gridcell "Wed 16" text="8.00"
+              - text "8.00"
+            - gridcell "Thu 17" text="8.00"
+              - text "8.00"
+            - gridcell "Fri 18" text="8.00"
+              - text "8.00"
+            - gridcell "0.00"
+            - gridcell "40.00"
+            - gridcell
+              - button "View Notes"
+            - gridcell
+            - gridcell
+            - gridcell
+        - rowgroup "right subgrid"
+          - row expanded=true (continues row "AI Test Tool Pilot - Jane Doe")
+            - gridcell
+          - row expanded=true (continues row "Analysis")
+            - gridcell
+        - row
+          - gridcell
+          - gridcell
+          - gridcell
+          - gridcell "0.00"
+          - gridcell "8.00"
+          - gridcell "8.00"
+          - gridcell "8.00"
+          - gridcell "8.00"
+          - gridcell "8.00"
+          - gridcell "0.00"
+          - gridcell "40.00"
+          - gridcell
+          - gridcell
+          - gridcell
+          - gridcell
+          - gridcell
+      - presentation (visually hidden)
+- div
+- span (aria-hidden)
+- svg (aria-hidden)
+- text "Success notification." (visually hidden)
+- text "Timecards submitted successfully. Press Control + F6 to navigate to the next toast notification or focusable region."
+- button "Close"
+  - svg (aria-hidden)
+  - text "Close" (visually hidden)
+- span (aria-hidden)
+- status "Success notification..Timecards submitted successfully. Press Control + F6 to navigate to the next toast notification or focusable region."
+- tooltip (aria-hidden)

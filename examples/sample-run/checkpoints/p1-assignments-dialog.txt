@@ -1,0 +1,202 @@
+https://example--test.sandbox.lightning.force.com/lightning/page/home
+
+URL: https://example--test.sandbox.lightning.force.com/lightning/page/home · title "Home | Salesforce" · 9064 chars
+- lightning-message-context-consumer (aria-hidden)
+- lightning-message-context-consumer (aria-hidden)
+- lightning-message-context-consumer (aria-hidden)
+- div (aria-hidden)
+  - header
+    - link "Skip to Navigation" -> javascript:void(0); (visually hidden)
+    - link "Skip to Main Content" -> javascript:void(0); (visually hidden)
+    - text "Sandbox: Test |"
+    - link "Log out" -> /secur/logout.jsp
+    - button "Search"
+      - svg (aria-hidden)
+    - navigation "Global Header"
+      - group
+        - button "This item doesn't support favorites"
+          - svg (aria-hidden)
+          - tooltip "This item doesn't support favorites" (visually hidden)
+        - button "Favorites list"
+          - svg (aria-hidden)
+          - tooltip "Favorites list" (visually hidden)
+      - button "Global Actions"
+        - svg (aria-hidden)
+      - button "Salesforce Help"
+        - svg (aria-hidden)
+        - tooltip "Salesforce Help" (visually hidden)
+      - button "Notifications"
+        - svg (aria-hidden)
+        - tooltip "Notifications" (visually hidden)
+      - button "View profile"
+        - tooltip "View profile" (visually hidden)
+  - presentation
+  - presentation
+  - navigation "App"
+    - button "App Launcher" title="App Launcher" expanded=false
+  - heading "ACME - PSA" [level=1]
+  - navigation "Global"
+    - list
+      - listitem
+        - link "Home" -> /lightning/page/home title="Home"
+      - listitem
+        - link "Reports" -> /lightning/o/Report/home title="Reports"
+        - svg (aria-hidden)
+        - text "Reports List" (visually hidden)
+  - presentation
+  - presentation
+  - main
+    - text "Welcome to the ACME Resource page."
+    - heading "Tabs" [level=2] (visually hidden)
+    - tablist
+      - tab "Time Entry" -> javascript:void(0); title="Time Entry" selected
+      - tab "Skills & Certifications" -> javascript:void(0); title="Skills & Certifications"
+      - tab "Time Off" -> javascript:void(0); title="Time Off"
+    - tabpanel
+      - link "New Time Entry Demo" -> https://example.sharepoint.com/sites/example/demo.mp4
+      - text "Jane Doe Resource 40.00 Work Calendar Hours 0.00 Saved Hours 0.00 Submitted Hours 40.00 Remaining Hours to Submit"
+      - toolbar "Timesheet Entry: December 13 - December 19"
+        - heading "Timesheet Entry: December 13 - December 19"
+        - button "Copy from Previous Weeks"
+        - status
+          - status "0 items"
+        - button "Reload" title="Reload"
+          - svg (aria-hidden)
+          - text "Reload" (visually hidden)
+        - button "Today"
+        - group
+          - button "Previous week" title="Previous week"
+            - svg (aria-hidden)
+            - text "Previous week" (visually hidden)
+          - button "Next week" title="Next week"
+            - svg (aria-hidden)
+            - text "Next week" (visually hidden)
+        - button "Select a date" title="Select a date"
+          - svg (aria-hidden)
+          - text "Select a date" (visually hidden)
+        - group
+          - button "Collapse All" disabled title="Collapse All"
+            - svg (aria-hidden)
+            - text "Collapse All" (visually hidden)
+          - button "Expand All" disabled title="Expand All"
+            - svg (aria-hidden)
+            - text "Expand All" (visually hidden)
+        - group
+          - button "Create new records" title="Create new records" expanded=false
+            - svg (aria-hidden)
+            - svg (aria-hidden)
+            - text "Create new records" (visually hidden)
+          - button "Delete" disabled title="Delete"
+            - svg (aria-hidden)
+            - text "Delete" (visually hidden)
+        - button "Record Details panel" title="Record Details panel"
+          - lightning-primitive-icon (aria-hidden)
+            - svg (aria-hidden)
+          - text "Record Details panel" (visually hidden)
+        - button "Filters panel" title="Filters panel" expanded=false
+          - lightning-primitive-icon (aria-hidden)
+            - svg (aria-hidden)
+          - text "Filters panel" (visually hidden)
+        - button "Full Screen View" title="Full Screen View" expanded=false
+          - svg (aria-hidden)
+          - text "Full Screen View" (visually hidden)
+        - button "Information" title="Information"
+          - svg (aria-hidden)
+          - text "Information" (visually hidden)
+      - status
+        - svg (aria-hidden)
+        - heading "Nothing to see here yet" [level=3]
+        - text "No timecards entered for this week."
+        - text "Let's start by adding some:"
+        - button "Create from Global Projects"
+        - text "or"
+        - button "Create from Assignments"
+        - button "Suggest Timecards"
+  - div
+- div (aria-hidden)
+  - status (visually hidden)
+- lightning-message-context-consumer (aria-hidden)
+- div (aria-hidden)
+- tooltip (aria-hidden)
+- dialog (open)
+  - span (aria-hidden) (visually hidden)
+  - alert (visually hidden)
+  - button "Cancel and close" title="Cancel and close"
+    - svg (aria-hidden)
+    - text "Cancel and close" (visually hidden)
+  - heading "Create from Assignments" [level=1]
+  - toolbar "My Assignments: December 13 - December 19"
+    - heading "My Assignments: December 13 - December 19"
+    - button "Self-Assignment"
+    - status "1 item"
+    - text "Search Assignments..." (visually hidden)
+    - searchbox "Search Assignments..." type=search value="" placeholder="Search Assignments..."
+    - svg (aria-hidden)
+  - table
+    - text "Navigation Mode"
+    - grid "Create from Assignments"
+      - row
+        - gridcell
+          - text "Choose a Row" (visually hidden)
+          - checkbox "Select 1 item" type=checkbox name="lgt-datatable-1-options" unchecked (visually hidden)
+          - text "Select 1 item"
+        - columnheader "Assignment Name"
+          - button "Sort by: Assignment Name" -> javascript:void(0);
+            - text "Sort by:" (visually hidden)
+            - text "Assignment Name"
+          - text "Sorted: None" (visually hidden)
+          - button "Show Assignment Name column actions" title="Show Assignment Name column actions" expanded=false
+            - svg (aria-hidden)
+            - text "Show Assignment Name column actions" (visually hidden)
+          - slider "Assignment Name column width" type=range value="277" (visually hidden)
+        - columnheader "Weekly Scheduled Hours"
+          - button "Sort by: Weekly Scheduled Hours" -> javascript:void(0);
+            - text "Sort by:" (visually hidden)
+            - text "Weekly Scheduled Hours"
+          - text "Sorted: None" (visually hidden)
+          - button "Show Weekly Scheduled Hours column actions" title="Show Weekly Scheduled Hours column actions" expanded=false
+            - svg (aria-hidden)
+            - text "Show Weekly Scheduled Hours column actions" (visually hidden)
+          - slider "Weekly Scheduled Hours column width" type=range value="277" (visually hidden)
+        - columnheader "Project"
+          - button "Sort by: Project" -> javascript:void(0);
+            - text "Sort by:" (visually hidden)
+            - text "Project"
+          - text "Sorted: None" (visually hidden)
+          - button "Show Project column actions" title="Show Project column actions" expanded=false
+            - svg (aria-hidden)
+            - text "Show Project column actions" (visually hidden)
+          - slider "Project column width" type=range value="277" (visually hidden)
+        - columnheader "Resource"
+          - button "Sort by: Resource" -> javascript:void(0);
+            - text "Sort by:" (visually hidden)
+            - text "Resource"
+          - text "Sorted: None" (visually hidden)
+          - button "Show Resource column actions" title="Show Resource column actions" expanded=false
+            - svg (aria-hidden)
+            - text "Show Resource column actions" (visually hidden)
+          - slider "Resource column width" type=range value="277" (visually hidden)
+        - columnheader "Start Date"
+          - button "Sort by: Start Date" -> javascript:void(0);
+            - text "Sort by:" (visually hidden)
+            - text "Start Date"
+          - text "Sorted: None" (visually hidden)
+          - slider "Start Date column width" type=range value="277" (visually hidden)
+        - columnheader "End Date"
+          - button "Sort by: End Date" -> javascript:void(0);
+            - text "Sort by:" (visually hidden)
+            - text "End Date"
+          - text "Sorted: None" (visually hidden)
+          - slider "End Date column width" type=range value="277" (visually hidden)
+      - row
+        - gridcell
+          - checkbox "Select Item 1" type=checkbox name="lgt-datatable-1-options" unchecked (visually hidden)
+          - text "Select Item 1"
+        - rowheader "AI Test Tool Pilot - Jane Doe"
+        - gridcell "0.00"
+        - gridcell "AI Test Tool Pilot"
+        - gridcell "Jane Doe"
+        - gridcell "2026-10-01"
+        - gridcell "2027-06-30"
+  - button "Cancel"
+  - button "Create"

@@ -252,6 +252,8 @@ VS Code's preview (`Ctrl+Shift+V`) shows it with tables and screenshot links
 Also in the run folder: `findings.json` (the same findings as data, [schema](findings-schema.md)),
 `trajectory.jsonl` (every step), `checkpoints/` (page text per compared state), `screenshots/`.
 
+A sample run (UC-01, French), without its screenshots: [`examples/sample-run/report.md`](../examples/sample-run/report.md).
+
 Expect many `missing_translation` findings in an untranslated sandbox: Salesforce translates its own texts, but
 Certinia's stay English until the org adds translations.
 

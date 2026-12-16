@@ -5,13 +5,10 @@ import importlib.util
 import json
 import re
 import string
-import subprocess
 import tomllib
 from importlib.metadata import version
 from pathlib import Path
 
-from helpers import load_sync_venv
-from certinia_i18n_explorer import launcher
 from certinia_i18n_explorer.findings import load_schema
 from certinia_i18n_explorer.options import FLAGS, PRESETS, Preset
 from certinia_i18n_explorer.server import RECORD_AGENT, RECORD_SCHEMA, Explorer
@@ -25,7 +22,6 @@ SKILLS = {"default": ROOT / "skills" / "i18n-explore" / "SKILL.md",
           "opus-medium": ROOT / "skills" / "i18n-explore-opus-medium" / "SKILL.md"}
 # the only frontmatter keys in which the agents of the presets may differ
 PER_PRESET = ("name", "description", "model", "effort")
-PYTHON = "3.14"  # what the hook and the launcher ask uv for: requires-python
 
 
 def frontmatter(path: Path) -> dict[str, str]:
@@ -138,107 +134,6 @@ def test_subagent_stop_hook_records_the_agent():
     assert set(hook["input"]) == set(RECORD_SCHEMA["properties"])
 
 
-def test_session_start_hook_syncs_the_servers_environment(monkeypatch):
-    hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
-    (entry,) = hooks["SessionStart"]
-    assert set(entry["matcher"].split("|")) == {"startup", "resume"}
-    (hook,) = entry["hooks"]
-    # one Python for the hook and the launcher: a clean machine downloads it once
-    python = ["--python", PYTHON]
-    assert [hook["command"], *hook["args"]] == ["uv", "run", "--quiet", "--no-project", *python,
-                                                "${CLAUDE_PLUGIN_ROOT}/hooks/sync_venv.py"]
-    assert hook["timeout"] > 600  # seconds; a first start downloads Python, packages and Chromium
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    assert project["requires-python"] == f">={PYTHON},<3.{int(PYTHON.split('.')[1]) + 1}"
-
-    sync_venv = load_sync_venv(monkeypatch)
-    server = json.loads((ROOT / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["explorer"]
-    # the launcher: standard library only, run as a file with -I (nothing from the working folder)
-    launcher_file = "server/certinia_i18n_explorer/launcher.py"
-    assert [server["command"], *server["args"]] == ["uv", "run", "--quiet", "--no-project", *python, "python", "-I",
-                                                    f"${{CLAUDE_PLUGIN_ROOT}}/{launcher_file}"]
-    assert (ROOT / launcher_file).resolve() == Path(launcher.__file__).resolve()
-    assert launcher.ROOT == ROOT
-    # its child, the real server: `python -m`, not a console-script launcher: Windows cannot replace a
-    # running .exe, so an update would fail while another session runs the server. -P: the user's
-    # project folder (the working directory) must not shadow the server's imports.
-    child = launcher.child_command(Path("${CLAUDE_PLUGIN_ROOT}"))
-    start = ["python", "-P", "-m", "certinia_i18n_explorer"]
-    assert child[:2] == ["uv", "run"] and child[-len(start):] == start
-    assert importlib.util.find_spec("certinia_i18n_explorer.__main__") is not None
-    assert "scripts" not in project
-    # same project options as the server's `uv run`, and the same environment
-    assert sync_venv.command("${CLAUDE_PLUGIN_ROOT}") == ["uv", "sync", *child[2:-len(start)]]
-    assert sync_venv.warm_up("${CLAUDE_PLUGIN_ROOT}")[-3:] == [
-        "-P", "-c", "import certinia_i18n_explorer.server, playwright.async_api, jsonschema"]
-    assert sync_venv.environment("${CLAUDE_PLUGIN_DATA}") == str(Path(server["env"]["UV_PROJECT_ENVIRONMENT"]))
-    assert server["env"]["PYTHONDONTWRITEBYTECODE"] == "1"
-
-
-def test_session_start_hook_warms_the_server_once_per_lock_file(monkeypatch, tmp_path):
-    sync_venv = load_sync_venv(monkeypatch)
-    (tmp_path / "uv.lock").write_text("lock 1", encoding="utf-8")
-    (tmp_path / "data" / "venv").mkdir(parents=True)
-    monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", str(tmp_path))
-    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "data"))
-    calls = []
-
-    def run(args, env, **kwargs):
-        calls.append((args, env.get("PYTHONDONTWRITEBYTECODE")))
-        return subprocess.CompletedProcess(args, 0)
-
-    monkeypatch.setattr(sync_venv.subprocess, "run", run)
-    sync = sync_venv.command(str(tmp_path))
-    first = [([*sync, "--compile-bytecode"], None), (sync_venv.install_browser(str(tmp_path)), "1"),
-             (sync_venv.warm_up(str(tmp_path)), "1")]
-
-    assert sync_venv.main() == 0  # new environment: compile, install the browser, import
-    assert calls == first
-    calls.clear()
-    assert sync_venv.main() == 0  # same uv.lock: only the no-op sync
-    assert calls == [(sync, None)]
-    calls.clear()
-    (tmp_path / "uv.lock").write_text("lock 2", encoding="utf-8")
-    assert sync_venv.main() == 0  # an update: all again
-    assert calls == first
-
-
-def test_session_start_hook_raises_uvs_read_timeout_unless_set(monkeypatch, tmp_path):
-    sync_venv = load_sync_venv(monkeypatch)
-    (tmp_path / "uv.lock").write_text("lock", encoding="utf-8")
-    monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", str(tmp_path))
-    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "data"))
-    seen = []
-    monkeypatch.setattr(sync_venv.subprocess, "run",
-                        lambda args, env, **kw: seen.append(env["UV_HTTP_TIMEOUT"]) or subprocess.CompletedProcess(args, 1))
-    monkeypatch.delenv("UV_HTTP_TIMEOUT", raising=False)
-    sync_venv.main()
-    monkeypatch.setenv("UV_HTTP_TIMEOUT", "45")
-    sync_venv.main()
-    assert seen == [sync_venv.UV_HTTP_TIMEOUT, "45"]
-
-
-def test_session_start_hook_retries_after_a_failed_step(monkeypatch, tmp_path):
-    sync_venv = load_sync_venv(monkeypatch)
-    (tmp_path / "uv.lock").write_text("lock", encoding="utf-8")
-    (tmp_path / "data" / "venv").mkdir(parents=True)
-    monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", str(tmp_path))
-    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "data"))
-    calls = []
-
-    def run(args, env, **kwargs):  # the browser download fails, everything else works
-        calls.append(args)
-        return subprocess.CompletedProcess(args, 1 if args == sync_venv.install_browser(str(tmp_path)) else 0)
-
-    monkeypatch.setattr(sync_venv.subprocess, "run", run)
-    assert sync_venv.main() == 1
-    assert sync_venv.warm_up(str(tmp_path)) not in calls
-    assert not (tmp_path / "data" / "venv" / sync_venv.STAMP).exists()
-    # the browser's install command is the Playwright CLI of the locked version
-    assert sync_venv.install_browser("root")[-4:] == ["playwright", "install", "--no-shell", "chromium"]
-
-
-# -- the texts the agent reads: every msg() key exists and formats with the arguments it is given ----------
 SERVER = ROOT / "server" / "certinia_i18n_explorer"
 
 

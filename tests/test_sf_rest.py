@@ -4,7 +4,7 @@ import dataclasses
 import json
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import quote
 
 import pytest
@@ -13,6 +13,7 @@ from certinia_i18n_explorer import sf_rest
 from certinia_i18n_explorer.sf_auth import AuthError, Role
 from certinia_i18n_explorer.sf_rest import (DATA, READ_ATTEMPTS, Connector, NetworkError, Request, Response,
                                             RestError, SfRest, cli_token, urllib_transport)
+from helpers import serve
 
 INSTANCE = "https://example.my.salesforce.com"
 ROLE = Role("staff", "ts-staff", "staff@example.com.test")
@@ -85,6 +86,27 @@ def test_a_next_records_url_outside_the_query_api_is_refused(next_url):
     with pytest.raises(RestError, match="outside the query API"):
         c.query("SELECT Id FROM User")
     assert len(t.requests) == 1
+
+
+@pytest.mark.parametrize("page", [
+    None, b"", {}, [], "x", {"records": []}, {"done": True}, {"records": None, "done": True},
+    {"records": "x", "done": True}, {"records": [1], "done": True}, {"records": [], "done": "yes"},
+    {"records": [], "done": False}, {"records": [], "done": False, "nextRecordsUrl": None},
+    {"records": [], "done": False, "nextRecordsUrl": 5},
+])
+def test_a_query_page_that_is_not_a_whole_result_is_an_error(page):
+    answer = Response(200, b"") if page in (None, b"") else ok(page)
+    c, t = client(answer)
+    with pytest.raises(RestError, match="GET query"):
+        c.query("SELECT Id FROM User")
+    assert len(t.requests) == 1
+
+
+def test_a_later_page_is_validated_too():
+    c, _ = client(ok({"records": [{"Id": "1"}], "done": False, "nextRecordsUrl": f"{DATA}/query/01g-2000"}),
+                  ok({"records": [{"Id": "2"}]}))
+    with pytest.raises(RestError, match="not a query result page"):
+        c.query("SELECT Id FROM User")
 
 
 # 2. writes --------------------------------------------------------------------------------------
@@ -246,6 +268,42 @@ def test_no_token_in_any_message_or_repr():
         assert info.value.__cause__ is None and (info.value.__context__ is None or info.value.__suppress_context__)
 
 
+def test_an_error_that_echoes_a_token_never_shows_it():
+    tokens = Tokens()
+    answers = [ok({"records": [], "done": True}), ok({"records": [], "done": True}), EXPIRED]
+    transport = Script(*answers)
+    connect = Connector(INSTANCE, tokens, transport=transport, sleep=lambda s: None)
+    staff, manager = connect(ROLE), connect(OTHER)
+    staff.query("SELECT Id FROM User")    # tok-1
+    manager.query("SELECT Id FROM User")  # tok-2
+    everything = "".join(f"[{t}]" for t in ("00DTOKEN!tok-1", "00DTOKEN!tok-2", "00DTOKEN!tok-3"))
+    body = json.dumps([{"errorCode": f"E{everything}", "message": f"echo {everything}\nmore"}]).encode()
+    # the 401 refreshes staff's token (tok-3), then the retry answers an error that echoes all of them
+    transport.answers = [EXPIRED, Response(400, body)]
+    with pytest.raises(RestError) as info:
+        staff.query("SELECT Id FROM User")
+    assert "tok-" not in str(info.value) + info.value.code and "[redacted]" in str(info.value)
+    transport.answers = [NetworkError(f"reset {everything}")]
+    with pytest.raises(RestError) as info:
+        staff.update("User", "005X", {})
+    assert "tok-" not in str(info.value)
+
+
+def test_a_failed_refresh_never_shows_a_token_either():
+    calls = []
+
+    def run(args):
+        calls.append(args)
+        if len(calls) == 1:
+            return 0, {"result": {"accessToken": "00D!first"}}
+        return 1, {"name": "SfError", "message": "failed for 00D!first"}
+
+    connect = Connector(INSTANCE, cli_token(run, INSTANCE), transport=Script(EXPIRED), sleep=lambda s: None)
+    with pytest.raises(AuthError) as info:
+        connect(ROLE).query("SELECT Id FROM User")
+    assert "00D!first" not in str(info.value) and "[redacted]" in str(info.value)
+
+
 # 8. cli_token -----------------------------------------------------------------------------------
 
 def test_cli_token_reads_the_token_of_the_alias():
@@ -289,6 +347,46 @@ def test_the_connector_keeps_one_client_and_one_token_per_role():
     assert connect.secrets() == ("00DTOKEN!tok-1", "00DTOKEN!tok-2", "00DTOKEN!tok-3")
 
 
+def test_prefetch_fetches_one_token_per_alias_concurrently():
+    both = threading.Barrier(2, timeout=5)
+    fetched = []
+
+    def source(role):
+        both.wait()  # returns only when both fetches are running at the same time
+        fetched.append(role.alias)
+        return f"tok-{role.alias}-long-enough"
+
+    connector = Connector(INSTANCE, source, Script())
+    connector.prefetch([ROLE, OTHER, ROLE])
+    assert sorted(fetched) == sorted([ROLE.alias, OTHER.alias])
+    assert set(connector.secrets()) == {f"tok-{ROLE.alias}-long-enough", f"tok-{OTHER.alias}-long-enough"}
+    connector.prefetch([ROLE])  # already fetched: nothing more
+    assert len(fetched) == 2
+
+
+def test_a_prefetch_that_fails_with_an_auth_error_is_swallowed_and_the_first_use_raises_it():
+    calls = []
+
+    def source(role):
+        calls.append(role.alias)
+        raise AuthError(sf_rest._failure(role, {"name": "NamedOrgNotFoundError"}))
+
+    connector = Connector(INSTANCE, source, Script())
+    connector.prefetch([ROLE])
+    assert calls == [ROLE.alias] and connector.secrets() == ()
+    with pytest.raises(AuthError):
+        connector(ROLE).query("SELECT Id FROM User")
+    assert len(calls) == 2
+
+
+def test_a_prefetch_that_fails_otherwise_propagates():
+    def source(role):
+        raise KeyError("a bug")
+
+    with pytest.raises(KeyError):
+        Connector(INSTANCE, source, Script()).prefetch([ROLE])
+
+
 # 10. https only ---------------------------------------------------------------------------------
 
 def test_a_non_https_instance_is_refused():
@@ -321,12 +419,8 @@ class Handler(BaseHTTPRequestHandler):
 @pytest.fixture
 def local_server():
     Handler.seen = []
-    server = HTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    yield f"http://127.0.0.1:{server.server_port}"
-    server.shutdown()
-    server.server_close()
+    with serve(Handler) as site:
+        yield site
 
 
 def test_the_urllib_transport_returns_every_status_as_an_answer(local_server):
@@ -353,7 +447,7 @@ def test_the_request_repr_hides_the_headers():
     assert sf_rest.API_VERSION in sf_rest.DATA
 
 
-# --- review fixes ----------------------------------------------------------------------------------
+# 12. redirects and bodies that cannot be read, against a local server ---------------------------
 
 class Target(BaseHTTPRequestHandler):
     """The place a redirect points to: records what it receives."""
@@ -373,23 +467,15 @@ class Target(BaseHTTPRequestHandler):
         pass
 
 
-def _serve(handler, server_class=HTTPServer):
-    server = server_class(("127.0.0.1", 0), handler)
-    server.daemon_threads = True
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    return server
-
-
 @pytest.mark.parametrize("status", [301, 302, 307])
 def test_a_redirect_is_not_followed_and_the_target_gets_no_request(status):
     Target.seen = []
-    target = _serve(Target)
 
     class Redirect(BaseHTTPRequestHandler):
         def _answer(self):
             self.rfile.read(int(self.headers.get("Content-Length") or 0))
             self.send_response(status)
-            self.send_header("Location", f"http://127.0.0.1:{target.server_port}/stolen")
+            self.send_header("Location", f"{target}/stolen")
             self.send_header("Content-Length", "0")
             self.end_headers()
 
@@ -398,78 +484,18 @@ def test_a_redirect_is_not_followed_and_the_target_gets_no_request(status):
         def log_message(self, *args):
             pass
 
-    origin = _serve(Redirect)
-    try:
+    with serve(Target) as target, serve(Redirect) as origin:
         for method in ("GET", "POST"):
-            answer = urllib_transport(Request(method, f"http://127.0.0.1:{origin.server_port}/x",
-                                              {"Authorization": "Bearer SECRET"}, b"{}" if method == "POST" else None))
+            answer = urllib_transport(Request(method, f"{origin}/x", {"Authorization": "Bearer SECRET"},
+                                              b"{}" if method == "POST" else None))
             assert answer.status == status
-        assert Target.seen == []
-    finally:
-        origin.shutdown(); target.shutdown()
+    assert Target.seen == []
 
 
 def test_a_redirect_is_a_rest_error_through_the_client():
     c, _ = client(Response(302, b""))
     with pytest.raises(RestError, match="HTTP 302"):
         c.query("SELECT Id FROM User")
-
-
-@pytest.mark.parametrize("page", [
-    None, b"", {}, [], "x", {"records": []}, {"done": True}, {"records": None, "done": True},
-    {"records": "x", "done": True}, {"records": [1], "done": True}, {"records": [], "done": "yes"},
-    {"records": [], "done": False}, {"records": [], "done": False, "nextRecordsUrl": None},
-    {"records": [], "done": False, "nextRecordsUrl": 5},
-])
-def test_a_query_page_that_is_not_a_whole_result_is_an_error(page):
-    answer = Response(200, b"") if page in (None, b"") else ok(page)
-    c, t = client(answer)
-    with pytest.raises(RestError, match="GET query"):
-        c.query("SELECT Id FROM User")
-    assert len(t.requests) == 1
-
-
-def test_a_later_page_is_validated_too():
-    c, _ = client(ok({"records": [{"Id": "1"}], "done": False, "nextRecordsUrl": f"{DATA}/query/01g-2000"}),
-                  ok({"records": [{"Id": "2"}]}))
-    with pytest.raises(RestError, match="not a query result page"):
-        c.query("SELECT Id FROM User")
-
-
-def test_an_error_that_echoes_a_token_never_shows_it():
-    tokens = Tokens()
-    answers = [ok({"records": [], "done": True}), ok({"records": [], "done": True}), EXPIRED]
-    transport = Script(*answers)
-    connect = Connector(INSTANCE, tokens, transport=transport, sleep=lambda s: None)
-    staff, manager = connect(ROLE), connect(OTHER)
-    staff.query("SELECT Id FROM User")    # tok-1
-    manager.query("SELECT Id FROM User")  # tok-2
-    everything = "".join(f"[{t}]" for t in ("00DTOKEN!tok-1", "00DTOKEN!tok-2", "00DTOKEN!tok-3"))
-    body = json.dumps([{"errorCode": f"E{everything}", "message": f"echo {everything}\nmore"}]).encode()
-    # the 401 refreshes staff's token (tok-3), then the retry answers an error that echoes all of them
-    transport.answers = [EXPIRED, Response(400, body)]
-    with pytest.raises(RestError) as info:
-        staff.query("SELECT Id FROM User")
-    assert "tok-" not in str(info.value) + info.value.code and "[redacted]" in str(info.value)
-    transport.answers = [NetworkError(f"reset {everything}")]
-    with pytest.raises(RestError) as info:
-        staff.update("User", "005X", {})
-    assert "tok-" not in str(info.value)
-
-
-def test_a_failed_refresh_never_shows_a_token_either():
-    calls = []
-
-    def run(args):
-        calls.append(args)
-        if len(calls) == 1:
-            return 0, {"result": {"accessToken": "00D!first"}}
-        return 1, {"name": "SfError", "message": "failed for 00D!first"}
-
-    connect = Connector(INSTANCE, cli_token(run, INSTANCE), transport=Script(EXPIRED), sleep=lambda s: None)
-    with pytest.raises(AuthError) as info:
-        connect(ROLE).query("SELECT Id FROM User")
-    assert "00D!first" not in str(info.value) and "[redacted]" in str(info.value)
 
 
 class Truncated(BaseHTTPRequestHandler):
@@ -493,25 +519,18 @@ class Truncated(BaseHTTPRequestHandler):
 @pytest.fixture(params=[200, 400])
 def stalled(request):
     handler = type("H", (Truncated,), {"status": request.param})
-    server = _serve(handler, ThreadingHTTPServer)
     seen = []
+    with serve(handler) as site:
+        def transport(req):
+            seen.append(req.method)
+            return urllib_transport(dataclasses.replace(req, url=site + req.url[len(INSTANCE):], timeout=0.3))
 
-    def transport(req):
-        seen.append(req.method)
-        path = req.url[len(INSTANCE):]
-        return urllib_transport(dataclasses.replace(req, url=f"http://127.0.0.1:{server.server_port}{path}", timeout=0.3))
-
-    yield transport, seen
-    server.shutdown()
+        yield transport, seen
 
 
 def test_a_body_that_cannot_be_read_is_a_network_error():
-    server = _serve(Truncated, ThreadingHTTPServer)
-    try:
-        with pytest.raises(NetworkError):
-            urllib_transport(Request("GET", f"http://127.0.0.1:{server.server_port}/x", {}, None, 0.3))
-    finally:
-        server.shutdown()
+    with serve(Truncated) as site, pytest.raises(NetworkError):
+        urllib_transport(Request("GET", f"{site}/x", {}, None, 0.3))
 
 
 def test_a_stalled_body_retries_a_get_and_tries_a_write_once(stalled):
@@ -526,7 +545,7 @@ def test_a_stalled_body_retries_a_get_and_tries_a_write_once(stalled):
     assert seen == ["PATCH"]
 
 
-# 9. the frontdoor URL and the token prefetch ---------------------------------------------------
+# 13. the frontdoor URL and the sandbox check -------------------------------------------------------
 
 OTP = "OTPSECRET1234567890"
 FRONTDOOR = f"https://example.my.salesforce.com/secur/frontdoor.jsp?otp={OTP}&startURL=%2Flightning%2Fpage%2Fhome"
@@ -640,46 +659,6 @@ def test_a_network_error_on_the_frontdoor_calls_is_retried_like_any_get():
     c, t = client(NetworkError("reset"), ok(USER), NetworkError("reset"), door())
     assert c.frontdoor("/x") == FRONTDOOR
     assert len(t.requests) == 4
-
-
-def test_prefetch_fetches_one_token_per_alias_concurrently():
-    both = threading.Barrier(2, timeout=5)
-    fetched = []
-
-    def source(role):
-        both.wait()  # returns only when both fetches are running at the same time
-        fetched.append(role.alias)
-        return f"tok-{role.alias}-long-enough"
-
-    connector = Connector(INSTANCE, source, Script())
-    connector.prefetch([ROLE, OTHER, ROLE])
-    assert sorted(fetched) == sorted([ROLE.alias, OTHER.alias])
-    assert set(connector.secrets()) == {f"tok-{ROLE.alias}-long-enough", f"tok-{OTHER.alias}-long-enough"}
-    connector.prefetch([ROLE])  # already fetched: nothing more
-    assert len(fetched) == 2
-
-
-def test_a_prefetch_that_fails_with_an_auth_error_is_swallowed_and_the_first_use_raises_it():
-    calls = []
-
-    def source(role):
-        calls.append(role.alias)
-        raise AuthError(sf_rest._failure(role, {"name": "NamedOrgNotFoundError"}))
-
-    connector = Connector(INSTANCE, source, Script())
-    connector.prefetch([ROLE])
-    assert calls == [ROLE.alias] and connector.secrets() == ()
-    with pytest.raises(AuthError):
-        connector(ROLE).query("SELECT Id FROM User")
-    assert len(calls) == 2
-
-
-def test_a_prefetch_that_fails_otherwise_propagates():
-    def source(role):
-        raise KeyError("a bug")
-
-    with pytest.raises(KeyError):
-        Connector(INSTANCE, source, Script()).prefetch([ROLE])
 
 
 @pytest.mark.parametrize("urls", [{"custom_domain": "https://acme.my.salesforce.com"}, {}, None,

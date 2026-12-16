@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from certinia_i18n_explorer import sf_auth, sf_cli, setup, usecases
-from sfdoubles import (FRONTDOOR_SECRET, INSTANCE, LOGIN_ACCESS, LOGIN_REFRESH, MANAGER_USER, STAFF_USER, FakeSf,
-                       link_transport, sf_error)
+from sfcli import LOGIN_ACCESS, LOGIN_REFRESH, MANAGER_USER, STAFF_USER, FakeSf, link_transport, sf_error
+from sfdoubles import FRONTDOOR_SECRET
 
 ROOT = Path(__file__).resolve().parents[1]
 URL = "https://example.sandbox.my.salesforce.com"
@@ -158,6 +158,13 @@ def test_the_plugin_repo_is_refused_as_a_working_folder(data, capsys):
 def test_output_is_ascii(work, data, capsys):
     setup.say("café — ok")
     assert capsys.readouterr().out.encode("ascii") == b"caf? ? ok\n"
+
+
+@pytest.mark.parametrize("username", ["'a@x.com", "%a@x.com", "a+b'c@x-y.com", "a%40@x.com"])
+def test_config_values_round_trip_through_yaml(work, data, capsys, username):
+    code, out = run_setup(work, data, "config", "--instance-url", URL, "--staff", username, "--manager", "m@x.com", capsys=capsys)
+    assert code == 0, out
+    assert [r.username for r in sf_auth.load_config(work / "config" / "run.yaml")[2]] == [username, "m@x.com"]
 
 
 # -- settings and the auth cache -----------------------------------------------------------------------
@@ -551,6 +558,39 @@ def test_doctor_with_an_sf_command_override_runs_the_roles(work, data, tmp_path,
     assert code == 0 and "override: sf" in out and sf.factory_calls[0]["sf_command"] == ["sf"]
 
 
+LEAK = f"{LOGIN_ACCESS} https://x.my.salesforce.com/secur/frontdoor.jsp?otp=SECRETOTP"
+
+
+def test_doctor_and_config_output_is_masked(work, data, tmp_path, monkeypatch, capsys):
+    quiet_machine(monkeypatch, tmp_path)
+    path = work / "config" / "run.yaml"
+    path.parent.mkdir()
+    path.write_text(f"instance_url: {LEAK}\nroles: [unclosed {LEAK}", encoding="utf-8")
+    code, out = run_setup(work, data, "doctor", capsys=capsys)
+    assert re.search(r"config\s+fail.*not valid YAML", out)
+    path.write_text(f"instance_url: '{LEAK}'\nroles: {{staff: {{username: a@x.com}}, manager: {{username: b@x.com}}}}",
+                    encoding="utf-8")  # parses; the error names the URL, which holds the secrets
+    code, out3 = run_setup(work, data, "doctor", capsys=capsys)
+    assert re.search(r"config\s+fail.*\[redacted\]", out3)
+    code, out2 = run_setup(work, data, *ARGS, capsys=capsys)  # refuses: names the unreadable file
+    for text in (out, out2, out3):
+        assert LOGIN_ACCESS not in text and "SECRETOTP" not in text and "frontdoor" not in text
+
+
+def test_a_dead_network_costs_one_transport_call_per_role(work, data, tmp_path, monkeypatch, capsys):
+    sf = world(work, data, tmp_path, monkeypatch)
+    calls = []
+    inner = link_transport(sf, fail="network")
+
+    def counting(request):
+        calls.append(request.url)
+        return inner(request)
+
+    code, out = doctor(work, data, sf, capsys, transport=counting)
+    singleaccess = [u for u in calls if u.endswith("singleaccess") or "singleaccess" in u]
+    assert code == 1 and len(singleaccess) == 2  # one per role, not three
+
+
 # -- login --------------------------------------------------------------------------------------------------
 def login(work, data, sf, capsys, role="manager", *extra):
     return run_setup(work, data, "login", "--role", role, *extra, sf=sf, capsys=capsys)
@@ -640,7 +680,15 @@ def test_login_without_the_cli_says_to_install_it(work, data, tmp_path, monkeypa
     assert code == 1 and "/i18n-setup" in capsys.readouterr().out
 
 
-# -- language -------------------------------------------------------------------------------------------------
+def test_a_reused_login_that_a_login_cannot_fix_stops_before_the_browser(work, data, tmp_path, monkeypatch, capsys):
+    sf = world(work, data, tmp_path, monkeypatch, sf=FakeSf(logged_in=(STAFF_USER, MANAGER_USER),
+                                                            aliases={"ts-staff": STAFF_USER}))
+    sf.users[MANAGER_USER].update(IsActive=False)
+    code, out = login(work, data, sf, capsys)
+    assert code == 1 and "inactive" in out and not any(c[:3] == ["org", "login", "web"] for c in sf.calls)
+
+
+# -- language (it writes through the REST API of the configured sandbox, as a run does) -----------------------
 def test_language_puts_the_usual_pair_back_only_after_the_check_says_language(work, data, tmp_path, monkeypatch, capsys):
     sf = world(work, data, tmp_path, monkeypatch)
     sf_auth.write_pending(STAFF_USER, "en_US:en_CA", "fr:fr_CA")
@@ -667,6 +715,54 @@ def test_language_with_nothing_to_fix_is_ok_and_with_an_unknown_pair_writes_noth
     sf.users[STAFF_USER].update(LanguageLocaleKey="fr", LocaleSidKey="fr_CA")
     code, out = run_setup(work, data, "language", "--role", "staff", sf=sf, capsys=capsys)
     assert code == 1 and "Settings > Language" in out and not any(c[:3] == ["data", "update", "record"] for c in sf.calls)
+
+
+def language_world(work, data, tmp_path, monkeypatch, **cfg):
+    sf = world(work, data, tmp_path, monkeypatch, **cfg)
+    sf_auth.write_pending(STAFF_USER, "en_US:en_CA", "fr:fr_CA")
+    sf.users[STAFF_USER].update(LanguageLocaleKey="fr", LocaleSidKey="fr_CA")
+    return sf
+
+
+def staff_pair(sf):
+    return sf.users[STAFF_USER]["LanguageLocaleKey"], sf.users[STAFF_USER]["LocaleSidKey"]
+
+
+def test_language_writes_once_through_rest_by_the_users_own_id_and_never_through_the_cli(work, data, tmp_path,
+                                                                                         monkeypatch, capsys):
+    sf = language_world(work, data, tmp_path, monkeypatch)
+    code, out = run_setup(work, data, "language", "--role", "staff", sf=sf, capsys=capsys)
+    assert code == 0 and sf.rest_updates == [("ts-staff", {"LanguageLocaleKey": "en_US", "LocaleSidKey": "en_CA"})]
+    assert not any(c[:2] == ["data", "update"] for c in sf.calls)  # FakeSf refuses it as well
+
+
+@pytest.mark.parametrize("override", [False, True])
+def test_language_in_an_org_that_is_not_a_sandbox_writes_nothing_and_keeps_the_note(work, data, tmp_path, monkeypatch,
+                                                                                    capsys, override):
+    """The username matches, but the alias's login is in a production org (or the sf_command's is)."""
+    sf = language_world(work, data, tmp_path, monkeypatch, with_cli=not override)
+    if override:
+        path = work / "config" / "run.yaml"
+        path.write_text(path.read_text(encoding="utf-8") + "sf_command: [sf]\n", encoding="utf-8")
+    code, out = run_setup(work, data, "language", "--role", "staff", sf=sf, capsys=capsys,
+                          transport=link_transport(sf, sandbox=False))
+    assert code == 1 and "not a sandbox" in out and "the language note stays" in out
+    assert sf.rest_updates == [] and staff_pair(sf) == ("fr", "fr_CA") and sf_auth.pending_file(STAFF_USER).exists()
+    assert "00DFAKE" not in out
+
+
+@pytest.mark.parametrize("patch_fail, pair", [("network", ("fr", "fr_CA")), ("lost", ("en_US", "en_CA"))])
+def test_language_whose_write_gets_no_answer_tries_once_and_keeps_the_note(work, data, tmp_path, monkeypatch, capsys,
+                                                                           patch_fail, pair):
+    sf = language_world(work, data, tmp_path, monkeypatch)
+    code, out = run_setup(work, data, "language", "--role", "staff", sf=sf, capsys=capsys,
+                          transport=link_transport(sf, patch_fail=patch_fail))
+    assert code == 1 and "may or may not have been applied" in out and "the language note stays" in out
+    assert len(sf.rest_updates) == 1 and staff_pair(sf) == pair and sf_auth.pending_file(STAFF_USER).exists()
+    # run again: the write is made only when the user still has the target; the note goes after the read-back
+    code, out = run_setup(work, data, "language", "--role", "staff", sf=sf, capsys=capsys)
+    assert code == 0 and staff_pair(sf) == ("en_US", "en_CA") and not sf_auth.pending_file(STAFF_USER).exists()
+    assert len(sf.rest_updates) == (2 if patch_fail == "network" else 1)
 
 
 # -- logout -----------------------------------------------------------------------------------------------------
@@ -698,6 +794,18 @@ def test_logout_without_the_cli_has_nothing_to_remove(work, data, tmp_path, monk
     world(work, data, tmp_path, monkeypatch, with_cli=False)
     code = setup.main(["--project-dir", str(work), "--data-dir", str(data), "logout"])
     assert code == 0 and "no logins to remove" in capsys.readouterr().out
+
+
+def test_logout_without_the_cli_fails_when_logins_are_left(work, data, tmp_path, monkeypatch, capsys):
+    world(work, data, tmp_path, monkeypatch, with_cli=False)
+    sfdx = data / "sf-home" / ".sfdx"
+    sfdx.mkdir(parents=True)
+    (sfdx / "alias.json").write_text("{}", encoding="utf-8")
+    assert setup.main(["--project-dir", str(work), "--data-dir", str(data), "logout"]) == 0
+    capsys.readouterr()
+    (sfdx / f"{STAFF_USER}.json").write_text("{}", encoding="utf-8")
+    code = setup.main(["--project-dir", str(work), "--data-dir", str(data), "logout"])
+    assert code == 1 and "run setup install, then logout again" in capsys.readouterr().out
 
 
 # -- install -----------------------------------------------------------------------------------------------------
@@ -774,113 +882,3 @@ def test_the_module_runs_as_python_m(work, data):
     done = subprocess.run([__import__("sys").executable, "-P", "-m", "certinia_i18n_explorer.setup", "--project-dir", str(work),
                            "--data-dir", str(data), "settings"], capture_output=True, encoding="utf-8")
     assert done.returncode == 0 and "Working folder:" in done.stdout and settings_file(work).is_file()
-
-
-# -- review fixes --------------------------------------------------------------------------------------------
-LEAK = f"{LOGIN_ACCESS} https://x.my.salesforce.com/secur/frontdoor.jsp?otp=SECRETOTP"
-
-
-def test_doctor_and_config_output_is_masked(work, data, tmp_path, monkeypatch, capsys):
-    quiet_machine(monkeypatch, tmp_path)
-    path = work / "config" / "run.yaml"
-    path.parent.mkdir()
-    path.write_text(f"instance_url: {LEAK}\nroles: [unclosed {LEAK}", encoding="utf-8")
-    code, out = run_setup(work, data, "doctor", capsys=capsys)
-    assert re.search(r"config\s+fail.*not valid YAML", out)
-    path.write_text(f"instance_url: '{LEAK}'\nroles: {{staff: {{username: a@x.com}}, manager: {{username: b@x.com}}}}",
-                    encoding="utf-8")  # parses; the error names the URL, which holds the secrets
-    code, out3 = run_setup(work, data, "doctor", capsys=capsys)
-    assert re.search(r"config\s+fail.*\[redacted\]", out3)
-    code, out2 = run_setup(work, data, *ARGS, capsys=capsys)  # refuses: names the unreadable file
-    for text in (out, out2, out3):
-        assert LOGIN_ACCESS not in text and "SECRETOTP" not in text and "frontdoor" not in text
-
-
-def test_logout_without_the_cli_fails_when_logins_are_left(work, data, tmp_path, monkeypatch, capsys):
-    world(work, data, tmp_path, monkeypatch, with_cli=False)
-    sfdx = data / "sf-home" / ".sfdx"
-    sfdx.mkdir(parents=True)
-    (sfdx / "alias.json").write_text("{}", encoding="utf-8")
-    assert setup.main(["--project-dir", str(work), "--data-dir", str(data), "logout"]) == 0
-    capsys.readouterr()
-    (sfdx / f"{STAFF_USER}.json").write_text("{}", encoding="utf-8")
-    code = setup.main(["--project-dir", str(work), "--data-dir", str(data), "logout"])
-    assert code == 1 and "run setup install, then logout again" in capsys.readouterr().out
-
-
-def test_a_reused_login_that_a_login_cannot_fix_stops_before_the_browser(work, data, tmp_path, monkeypatch, capsys):
-    sf = world(work, data, tmp_path, monkeypatch, sf=FakeSf(logged_in=(STAFF_USER, MANAGER_USER),
-                                                            aliases={"ts-staff": STAFF_USER}))
-    sf.users[MANAGER_USER].update(IsActive=False)
-    code, out = login(work, data, sf, capsys)
-    assert code == 1 and "inactive" in out and not any(c[:3] == ["org", "login", "web"] for c in sf.calls)
-
-
-@pytest.mark.parametrize("username", ["'a@x.com", "%a@x.com", "a+b'c@x-y.com", "a%40@x.com"])
-def test_config_values_round_trip_through_yaml(work, data, capsys, username):
-    code, out = run_setup(work, data, "config", "--instance-url", URL, "--staff", username, "--manager", "m@x.com", capsys=capsys)
-    assert code == 0, out
-    assert [r.username for r in sf_auth.load_config(work / "config" / "run.yaml")[2]] == [username, "m@x.com"]
-
-
-def test_a_dead_network_costs_one_transport_call_per_role(work, data, tmp_path, monkeypatch, capsys):
-    sf = world(work, data, tmp_path, monkeypatch)
-    calls = []
-    inner = link_transport(sf, fail="network")
-
-    def counting(request):
-        calls.append(request.url)
-        return inner(request)
-
-    code, out = doctor(work, data, sf, capsys, transport=counting)
-    singleaccess = [u for u in calls if u.endswith("singleaccess") or "singleaccess" in u]
-    assert code == 1 and len(singleaccess) == 2  # one per role, not three
-
-
-# -- language: the write goes through the REST API of the configured sandbox (review 38, rec 9) --------------
-def language_world(work, data, tmp_path, monkeypatch, **cfg):
-    sf = world(work, data, tmp_path, monkeypatch, **cfg)
-    sf_auth.write_pending(STAFF_USER, "en_US:en_CA", "fr:fr_CA")
-    sf.users[STAFF_USER].update(LanguageLocaleKey="fr", LocaleSidKey="fr_CA")
-    return sf
-
-
-def staff_pair(sf):
-    return sf.users[STAFF_USER]["LanguageLocaleKey"], sf.users[STAFF_USER]["LocaleSidKey"]
-
-
-def test_language_writes_once_through_rest_by_the_users_own_id_and_never_through_the_cli(work, data, tmp_path,
-                                                                                         monkeypatch, capsys):
-    sf = language_world(work, data, tmp_path, monkeypatch)
-    code, out = run_setup(work, data, "language", "--role", "staff", sf=sf, capsys=capsys)
-    assert code == 0 and sf.rest_updates == [("ts-staff", {"LanguageLocaleKey": "en_US", "LocaleSidKey": "en_CA"})]
-    assert not any(c[:2] == ["data", "update"] for c in sf.calls)  # FakeSf refuses it as well
-
-
-@pytest.mark.parametrize("override", [False, True])
-def test_language_in_an_org_that_is_not_a_sandbox_writes_nothing_and_keeps_the_note(work, data, tmp_path, monkeypatch,
-                                                                                    capsys, override):
-    """The username matches, but the alias's login is in a production org (or the sf_command's is)."""
-    sf = language_world(work, data, tmp_path, monkeypatch, with_cli=not override)
-    if override:
-        path = work / "config" / "run.yaml"
-        path.write_text(path.read_text(encoding="utf-8") + "sf_command: [sf]\n", encoding="utf-8")
-    code, out = run_setup(work, data, "language", "--role", "staff", sf=sf, capsys=capsys,
-                          transport=link_transport(sf, sandbox=False))
-    assert code == 1 and "not a sandbox" in out and "the language note stays" in out
-    assert sf.rest_updates == [] and staff_pair(sf) == ("fr", "fr_CA") and sf_auth.pending_file(STAFF_USER).exists()
-    assert "00DFAKE" not in out
-
-
-@pytest.mark.parametrize("patch_fail, pair", [("network", ("fr", "fr_CA")), ("lost", ("en_US", "en_CA"))])
-def test_language_whose_write_gets_no_answer_tries_once_and_keeps_the_note(work, data, tmp_path, monkeypatch, capsys,
-                                                                           patch_fail, pair):
-    sf = language_world(work, data, tmp_path, monkeypatch)
-    code, out = run_setup(work, data, "language", "--role", "staff", sf=sf, capsys=capsys,
-                          transport=link_transport(sf, patch_fail=patch_fail))
-    assert code == 1 and "may or may not have been applied" in out and "the language note stays" in out
-    assert len(sf.rest_updates) == 1 and staff_pair(sf) == pair and sf_auth.pending_file(STAFF_USER).exists()
-    # run again: the write is made only when the user still has the target; the note goes after the read-back
-    code, out = run_setup(work, data, "language", "--role", "staff", sf=sf, capsys=capsys)
-    assert code == 0 and staff_pair(sf) == ("en_US", "en_CA") and not sf_auth.pending_file(STAFF_USER).exists()
-    assert len(sf.rest_updates) == (2 if patch_fail == "network" else 1)

@@ -322,7 +322,7 @@ def test_values_put_inside_target_are_taken_as_the_argument(site):
 
 
 def test_a_row_fill_with_the_wrong_arguments_is_an_error_and_changes_nothing(site):
-    """One case on the page; every other wrong argument is refused before the browser (test_passes.py)."""
+    """One case on the page; every other wrong argument is refused before the browser (test_session.py)."""
     out = calls([("fill", {"target": {"row": "Analysis", "column": "Mon 7"}, "values": {"Mon 7": "8"}}),
                  ("inspect", cell("Analysis", "Mon 7"))])
     assert out[0][1] and "values is a non-empty object" in out[0][0], out[0]

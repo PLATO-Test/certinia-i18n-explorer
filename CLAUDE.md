@@ -62,8 +62,12 @@ Tests check most of these; keep them in step by hand where they do not.
   `CHANGELOG.md`).
 - A change to `findings.schema.json` bumps the schema version and goes into `docs/findings-schema.md` and
   `CHANGELOG.md`.
-- The version is in `pyproject.toml`, `.claude-plugin/plugin.json`, `uv.lock` and `launcher.json`, with a
-  `CHANGELOG.md` entry (`test_versions_agree`; `launcher.json`: `test_launcher`). A change reaches people only with a new version: `docs/releasing.md`.
+- People install from `main`, and Claude Code keeps a plugin by its version, so a change reaches them only with a
+  new version: a patch for fixes and docs, a minor for new behaviour. A release: the version in `pyproject.toml`
+  and `.claude-plugin/plugin.json`; `uv lock` (the server starts with `uv run --locked`, a stale lock stops it);
+  `uv run python -m certinia_i18n_explorer.launcher_data`; a `## [X.Y.Z] - YYYY-MM-DD` entry at the top of
+  `CHANGELOG.md`; tests and `claude plugin validate .` pass (`test_versions_agree`, `test_launcher`); commit on
+  `main`, `git tag vX.Y.Z`, `git push origin main vX.Y.Z`.
 - User docs are short: they say what to do, not what general terms mean. Keep them in step with the code.
 - Paths inside run outputs are relative to the run folder; use `pathlib` for all paths. No cost figures in reports.
 - Run output is never edited by hand. Start every run whose output is committed or measured from a neutral folder

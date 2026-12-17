@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.18.8] - 2026-12-17
+
+### Fixed
+
+- `claude --resume` of a session whose server was killed no longer ends the `SessionStart` hook at once on the old
+  server's startup markers, before the new server is up: a marker counts only if written since the hook started
+  (less `SAME_START`), and a `.ready` older than the new server's `.starting` does not count. A stale own
+  `.starting` no longer keeps the hook waiting 30 s when no server comes, nor hides another session's fresh marker
+  (`--continue`).
+
+### Changed
+
+- `docs/releasing.md` is gone: the release steps are a ground rule in `CLAUDE.md` (maintainers).
+
 ## [0.18.7] - 2026-12-17
 
 ### Changed

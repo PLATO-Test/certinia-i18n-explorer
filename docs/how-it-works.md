@@ -143,7 +143,7 @@ written anywhere else.
   answers, captured by `launcher_data.py`.
 - **The server's environment** (`.mcp.json`, `launcher.child_command`). The child is
   `uv run --quiet --project <plugin> --locked --no-dev python -P -m certinia_i18n_explorer`: with a stale `uv.lock`
-  it does not start at all (`docs/releasing.md`); `-P` keeps the person's working folder off `sys.path`.
+  it does not start at all; `-P` keeps the person's working folder off `sys.path`.
   `UV_PROJECT_ENVIRONMENT` puts the venv in `${CLAUDE_PLUGIN_DATA}/venv`, shared by all sessions;
   `I18N_EXPLORER_PROJECT_DIR` is the person's working folder; `PYTHONDONTWRITEBYTECODE=1` keeps the plugin folder
   clean.

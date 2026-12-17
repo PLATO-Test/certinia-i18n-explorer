@@ -153,8 +153,8 @@ def test_hook_returns_once_the_server_is_ready(monkeypatch, tmp_path):
     sync_venv = load_sync_venv(monkeypatch)
     fast(sync_venv, monkeypatch, start=0.3, ready=5.0)
     (tmp_path / f"{SESSION}.starting").write_text("1")
+    started = time.monotonic()  # before the timer: the lower bound below must not depend on scheduling
     threading.Timer(0.4, (tmp_path / f"{SESSION}.ready").write_text, ["1"]).start()
-    started = time.monotonic()
     assert sync_venv.wait_for_server(tmp_path, SESSION, time.time())
     assert 0.35 < time.monotonic() - started < 3  # past WAIT_FOR_START: a started server is waited for
 
@@ -196,6 +196,68 @@ def test_hook_ignores_other_sessions_once_its_own_server_started(monkeypatch, tm
     (tmp_path / "1a2b3c4d-0000-4000-8000-000000000000.ready").write_text("1")  # a session started together
     assert not sync_venv.wait_for_server(tmp_path, SESSION, since)
     (tmp_path / f"{SESSION}.ready").write_text("1")
+    assert sync_venv.wait_for_server(tmp_path, SESSION, since)
+
+
+def age(path, seconds_before):
+    path.write_text("1")
+    os.utime(path, (seconds_before,) * 2)
+    return path
+
+
+def test_hook_ignores_its_own_markers_left_by_a_killed_server(monkeypatch, tmp_path):
+    sync_venv = load_sync_venv(monkeypatch)
+    fast(sync_venv, monkeypatch, start=0.3, ready=5.0)
+    since = time.time()
+    starting, ready = tmp_path / f"{SESSION}.starting", tmp_path / f"{SESSION}.ready"
+    age(starting, since - 60)  # claude --resume: the killed server's markers, same session ID
+    age(ready, since - 60)
+    started = time.monotonic()
+    assert not sync_venv.wait_for_server(tmp_path, SESSION, since)  # no new server: not released by the old one
+    assert 0.25 < time.monotonic() - started < 3
+    starting.write_text("1")  # the new server starts, and gets ready later
+    started = time.monotonic()
+    threading.Timer(0.4, ready.write_text, ["1"]).start()
+    assert sync_venv.wait_for_server(tmp_path, SESSION, since)
+    assert 0.35 < time.monotonic() - started < 3
+
+
+def test_hook_takes_its_own_markers_written_just_before_it_started(monkeypatch, tmp_path):
+    sync_venv = load_sync_venv(monkeypatch)
+    fast(sync_venv, monkeypatch, start=0.1, ready=0.5)
+    since = time.time()
+    age(tmp_path / f"{SESSION}.starting", since - 2)  # the server starts in parallel and may mark first
+    age(tmp_path / f"{SESSION}.ready", since - 1)
+    started = time.monotonic()
+    assert sync_venv.wait_for_server(tmp_path, SESSION, since)
+    assert time.monotonic() - started < 0.4
+
+
+def test_hook_ignores_its_own_ready_older_than_its_start(monkeypatch, tmp_path):
+    sync_venv = load_sync_venv(monkeypatch)
+    fast(sync_venv, monkeypatch, start=0.1, ready=0.5)
+    since = time.time()
+    age(tmp_path / f"{SESSION}.ready", since - 2)  # a server killed just before the resume
+    age(tmp_path / f"{SESSION}.starting", since - 1)  # the new server, not ready yet
+    assert not sync_venv.wait_for_server(tmp_path, SESSION, since)
+
+
+def test_hook_counts_markers_from_its_start_less_the_margin(monkeypatch, tmp_path):
+    sync_venv = load_sync_venv(monkeypatch)
+    since, marker = 1_800_000_000, tmp_path / f"{SESSION}.ready"
+    age(marker, since - sync_venv.SAME_START)
+    assert sync_venv.written_since(marker, since) == since - sync_venv.SAME_START
+    age(marker, since - sync_venv.SAME_START - 0.5)
+    assert sync_venv.written_since(marker, since) is None
+    assert sync_venv.written_since(tmp_path / "missing.ready", since) is None
+
+
+def test_hook_takes_another_sessions_marker_past_its_own_stale_start(monkeypatch, tmp_path):
+    sync_venv = load_sync_venv(monkeypatch)
+    fast(sync_venv, monkeypatch)
+    since = time.time()
+    age(tmp_path / f"{SESSION}.starting", since - 60)  # left by a killed server
+    age(tmp_path / "1a2b3c4d-0000-4000-8000-000000000000.ready", since - 1)  # --continue: the startup ID
     assert sync_venv.wait_for_server(tmp_path, SESSION, since)
 
 

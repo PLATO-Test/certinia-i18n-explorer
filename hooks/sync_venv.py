@@ -11,7 +11,8 @@ described in server/certinia_i18n_explorer/startup.py). A forked skill gets only
 servers connected when its prompt is dequeued, and Claude Code's own wait for the server
 ends after 5 s, which a server competing for the CPU at session start can miss. The wait
 ends early when no server process of this session has started (a disabled or failed
-server), and after WAIT_FOR_READY in any case; the hook never fails because of it.
+server), and after WAIT_FOR_READY in any case; the hook never fails because of it. A marker
+counts only if written since the hook started (less SAME_START): a killed server leaves its own.
 
 After an install or an update (a new uv.lock), the hook also:
 - installs the full Chromium build that the locked Playwright version drives (the run
@@ -47,9 +48,9 @@ READY = ".ready"
 SESSION_ID = re.compile(r"[A-Za-z0-9-]{1,100}")
 WAIT_FOR_START = 5.0  # seconds after the sync without a started server: none is coming
 WAIT_FOR_READY = 30.0  # seconds after the sync; Claude Code's default server start timeout
-# With --continue, the server may carry another session ID than the hook. Until a marker
-# of this session appears, one of any session written since the hook started (less this
-# margin) counts as this session's.
+# A marker counts only if written since the hook started, less this margin: the server starts
+# in parallel with the hook and may mark first. With --continue, the server may carry another
+# session ID than the hook; until a marker of this session appears, one of any session counts.
 SAME_START = 5.0
 GRACE = 0.3  # seconds for Claude Code to read the tools/list answer after the marker
 POLL = 0.1
@@ -106,14 +107,30 @@ def main() -> int:
     return code
 
 
-def own_marker(ready_dir: Path, suffix: str, session: str) -> bool:
-    return bool(SESSION_ID.fullmatch(session)) and (ready_dir / f"{session}{suffix}").is_file()
+def written_since(path: Path, since: float) -> float | None:
+    """The marker's mtime if it was written since the hook started (less SAME_START), else None."""
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return None
+    return mtime if mtime >= since - SAME_START else None
+
+
+def own_markers(ready_dir: Path, session: str, since: float) -> tuple[bool, bool]:
+    """Whether this session's server has started and answered tools/list. A killed server leaves its
+    markers behind (`claude --resume` then brings the same session ID back): only markers written since
+    the hook started count, and a .ready older than the new server's .starting is the old server's."""
+    if not SESSION_ID.fullmatch(session):
+        return False, False
+    start = written_since(ready_dir / f"{session}{STARTING}", since)
+    ready = written_since(ready_dir / f"{session}{READY}", since)
+    return start is not None, ready is not None and (start is None or ready >= start)
 
 
 def recent_marker(ready_dir: Path, suffix: str, since: float) -> bool:
     """A marker of any session written since the hook started."""
     try:
-        return any(p.stat().st_mtime >= since - SAME_START for p in ready_dir.glob(f"*{suffix}"))
+        return any(written_since(p, since) is not None for p in ready_dir.glob(f"*{suffix}"))
     except OSError:
         return False
 
@@ -134,8 +151,8 @@ def wait_for_server(ready_dir: Path, session: str, since: float) -> bool:
     while True:
         # Once this session's server has started, only its own answer counts: sessions
         # started together would otherwise release each other's hooks.
-        own_start = own_marker(ready_dir, STARTING, session)
-        if own_marker(ready_dir, READY, session) or (not own_start and recent_marker(ready_dir, READY, since)):
+        own_start, own_ready = own_markers(ready_dir, session, since)
+        if own_ready or (not own_start and recent_marker(ready_dir, READY, since)):
             time.sleep(GRACE)
             return True
         waited = time.monotonic() - start

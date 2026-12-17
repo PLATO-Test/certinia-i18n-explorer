@@ -24,7 +24,7 @@ import mcp_types as types
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
-from . import observe, options, sf_auth, sf_rest, startup
+from . import observe, options, sf_auth, sf_rest, startup, usecases
 from .browser import BrowserSession, Org, SetupError
 from .findings import load_schema
 from .passes import Passes
@@ -88,6 +88,9 @@ def salesforce(opts: options.RunOptions) -> SalesforceRun:
     role (with --lang the other roles of the config are prefetched too: the manager rejects a Submitted timecard)."""
     instance_url, sf_command, roles = sf_auth.load_config(sf_auth.default_config())
     role = next((r for r in roles if r.name == opts.role), None)
+    if role is None and opts.usecase is not None:
+        raise options.OptionsError(usecases.role_not_in_config(usecases.folder() / f"{opts.usecase.id}{usecases.SUFFIX}",
+                                                               opts.role, [r.name for r in roles]))
     if role is None:
         raise options.OptionsError(f"role {opts.role!r} is not in the run config; roles: "
                                    f"{', '.join(r.name for r in roles)}")

@@ -345,11 +345,24 @@ def test_row_use_cases(work):
     assert setup.row_use_cases(make_ctx(work), found).detail == "UC-01 (staff)"
     usecase(work, "UC-02", role="ghost")
     row = setup.row_use_cases(make_ctx(work), found)
-    assert row.status == "fail" and "ghost" in row.detail and "UC-01" not in row.detail.replace("UC-01 (staff)", "")
+    assert row.status == "fail" and row.detail == "to fix: UC-02.md; ok: UC-01 (staff)"
+    assert "the role `ghost` is not in config/run.yaml, whose roles are staff, manager" in row.fix
+    assert "UC-01.md" not in row.fix
     (work / "usecases" / "UC-02.md").unlink()
     (work / "usecases" / "bad name.md").write_text("x", encoding="utf-8")
     row = setup.row_use_cases(make_ctx(work), found)
-    assert row.status == "fail" and "bad name" in row.detail
+    assert row.status == "fail" and "bad name.md" in row.detail and "for example to `bad_name.md`" in row.fix
+
+
+def test_the_use_case_messages_are_indented_under_to_fix(work):
+    (work / "usecases").mkdir()
+    (work / "usecases" / "UC-01.md").write_text("# UC-01 Title\n\nDo it.\n", encoding="utf-8")
+    table = setup.format_table([setup.row_use_cases(make_ctx(work), found_with_roles("staff", "manager"))])
+    assert "use cases  fail    to fix: UC-01.md\n" in table
+    fix = table.split("To fix:\n")[1].split("\n")
+    assert fix[0] == "  use cases: change the files as these messages say:"
+    assert "UC-01.md: the file must start with the role" in fix[1] and fix[1].startswith("    ")
+    assert fix[2:] == ["", *(" " * 10 + line for line in ("---", "role: staff", "---", "# UC-01 <title>"))]
 
 
 def test_row_settings_finds_the_entries_in_any_of_the_three_files(work, tmp_path):

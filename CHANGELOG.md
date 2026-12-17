@@ -4,7 +4,23 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.18.7] - 2026-12-17
+
+### Changed
+
+- The errors about a use case file say, in plain words, what is wrong, where (the file, and the line of the
+  heading), what was found and what to write instead, with an example of the lines: no `---` lines, no `role`, a
+  role not in `config/run.yaml` (with its roles), `##` or no `#`, no title, a heading that is not the file name
+  (change it, or rename the file), only the heading, a file name with spaces, `--usecase` with `.md` or a folder,
+  a use case not found (the closest name, a `.md.txt` file). One message names a role problem and a heading
+  problem of the same file together. The `use cases` row of `/i18n-setup doctor` lists the files to fix, and the
+  messages under "To fix".
+- The error of `start_run` puts `Usage:` on a line of its own.
+
+### Fixed
+
+- `--usecase uc-01` for `UC-01.md` (another case of letters, which Windows finds) says to type `UC-01`, no longer
+  that the heading does not match the file name.
 
 ### Added
 

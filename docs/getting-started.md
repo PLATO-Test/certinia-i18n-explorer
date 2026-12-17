@@ -161,6 +161,7 @@ Replace `<your assignment>` and `<your task>`, including the `<>`, by names the 
 
 - `role`: the user who does it, `staff` (the usual case) or `manager`.
 - The ID is the file name and starts the heading: `UC-01.md`, `# UC-01 <title>`. Letters, digits, `_`, `-`.
+  A run takes it without `.md`: `--usecase UC-01`.
 - The body says what to do, in plain words. The tool does it in English, then in the target language.
 - Not in the file: the start page (always the Salesforce home page), what to check (always every kind of
   localization problem), the language (given when you start the run).
@@ -168,7 +169,8 @@ Replace `<your assignment>` and `<your task>`, including the `<>`, by names the 
   weeks or to Setup.
 - A line such as `Requires: ...` notes the data that must exist; it is for people.
 
-More use cases: more files (`UC-02.md`, ...). The `use cases` row of `/i18n-setup doctor` checks them.
+More use cases: more files (`UC-02.md`, ...). The `use cases` row of `/i18n-setup doctor` checks them and
+says what to change in each file that is wrong.
 
 ## Step 7. Run
 

@@ -643,24 +643,27 @@ def row_role(ctx: Context, role: sf_auth.Role, url: str, run: sf_auth.Runner, ro
 
 
 def row_use_cases(ctx: Context, found: Findings) -> Row:
-    ids = usecases.available(ctx.project)
-    fix = "write usecases/<ID>.md (setup config creates UC-01.md from the example)"
-    if not ids:
-        return Row("use cases", "fail", "no use case in usecases/", fix)
-    role_names = {r.name for r in found.config[2]} if found.config else None
+    paths = usecases.files(ctx.project)
+    if not paths:
+        return Row("use cases", "fail", "no use case in usecases/",
+                   "write usecases/<ID>.md (setup config creates UC-01.md from the example)")
+    role_names = [r.name for r in found.config[2]] if found.config else None
     errors, good = [], []
-    for ident in ids:
+    for path in paths:
         try:
-            case = usecases.load(ident, ctx.project)
+            case = usecases.read(path)
         except usecases.UseCaseError as exc:
-            errors.append(str(exc))
+            errors.append((path.name, str(exc)))
             continue
         if role_names is not None and case.role not in role_names:
-            errors.append(f"{ident}: role {case.role!r} is not a role of config/run.yaml ({', '.join(sorted(role_names))})")
+            errors.append((path.name, usecases.role_not_in_config(path, case.role, role_names)))
         else:
-            good.append(f"{ident} ({case.role})")
+            good.append(f"{case.id} ({case.role})")
     if errors:
-        return Row("use cases", "fail", "; ".join(errors), "fix the use case files named above")
+        detail = "to fix: " + ", ".join(n for n, _ in errors) + (f"; ok: {', '.join(good)}" if good else "")
+        fix = "change the files as these messages say:" + "".join(
+            "\n    " + usecases.indent(message, " " * 6) for _, message in errors)
+        return Row("use cases", "fail", detail, fix)
     return Row("use cases", "ok", ", ".join(good))
 
 

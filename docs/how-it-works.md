@@ -99,7 +99,8 @@ Tools: `navigate`, `click`, `fill`, `select`, `press`, `read_page`, `screenshot`
 
 `usecases/<ID>.md` of the working folder: a front matter with the `role`, a heading `# <ID> <title>`, and a
 free-text body. The server validates it at `start_run` (`usecases check` validates all of them) and gives
-the body to the agent at `start_run` and `next_pass`. See [Write your use case](getting-started.md#step-6-write-your-use-case).
+the body to the agent at `start_run` and `next_pass`. Its error messages are for testers: each names the file and
+line, what was found and what to write instead. See [Write your use case](getting-started.md#step-6-write-your-use-case).
 
 ## The outputs
 

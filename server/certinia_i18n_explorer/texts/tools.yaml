@@ -79,7 +79,7 @@ tools:
 
 messages:
   run_started: "run started · base URL {base_url} · site {origin} · output folder {output}\nBudget: {calls} tool calls, {shots} screenshots, {minutes} minutes.\n{opened}\nStart exploring."
-  run_not_started: "error: {message}. Usage: {usage}"
+  run_not_started: "error: {message}\nUsage: {usage}"
   no_run: "error: no run in progress. Call start_run first."
   budget_line: "[budget] tool calls {calls}/{max_calls} · screenshots {shots}/{max_shots} · time {minutes}/{max_minutes} min"
   wrap_up: "[budget] WRAP UP: {limit} is at 90%. Report any confirmed problems not yet reported, then call finish."

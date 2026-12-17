@@ -132,6 +132,22 @@ def test_a_missing_sf_cli_is_run_not_started_with_the_install_command(tmp_path, 
     assert str(tmp_path / "data") in result.content[0].text and explorer.session is None
 
 
+def test_a_use_case_role_not_in_the_config_names_the_file_and_the_roles(tmp_path, monkeypatch):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "run.yaml").write_text(
+        "instance_url: https://example--test.sandbox.my.salesforce.com\n"
+        "roles: {staff: {username: staff@example.com.test}, manager: {username: manager@example.com.test}}\n",
+        encoding="utf-8")
+    (tmp_path / "usecases").mkdir()
+    (tmp_path / "usecases" / "UC-01.md").write_text("---\nrole: Staff\n---\n# UC-01 Title\n\nDo it.\n", encoding="utf-8")
+    monkeypatch.setenv("I18N_EXPLORER_PROJECT_DIR", str(tmp_path))
+    result = run(Explorer().start_run("--usecase UC-01"))
+    text = result.content[0].text
+    assert result.is_error and text.startswith(f"error: {tmp_path / 'usecases' / 'UC-01.md'}: the role `Staff` is not "
+                                               "in config/run.yaml, whose roles are staff, manager. Change the line "
+                                               "`role: Staff` to one of them, for example `role: staff`.\nUsage: ")
+
+
 def test_a_next_pass_after_record_agent_is_restored_when_the_run_closes(tmp_path):
     """record_agent restores at once but leaves the session open (a resumed agent may call again): a later
     next_pass switches the user to the target, and the close must put the language back once more."""

@@ -44,7 +44,7 @@ Tests check most of these; keep them in step by hand where they do not.
 
 - **The repository is public.** No real logins, org names, tokens or personal data. Fake tokens in tests must not
   have the shape of real ones (`00D<org id>!AQ...` access tokens, `5Aep861...` refresh tokens): GitHub push
-  protection blocked two pushes for that. Never print or commit tokens or login links.
+  protection rejects a push that contains them. Never print or commit tokens or login links.
 - **Sandbox only.** `instance_url` must be a `*.sandbox.my.salesforce.com` URL (`sf_auth.check_sandbox_url`), and
   every userinfo answer must name a sandbox domain (`sf_rest.check_sandbox_org`). Keep both checks.
 - Every token of a run is redacted from every text output (screenshots cannot be). There is no pass-through to

@@ -85,7 +85,7 @@ Trust the folder. Type `/mcp` (`Esc` closes it).
 
 **You should see** `plugin:certinia-i18n-explorer:explorer` as **connected**, within seconds.
 
-**The first start takes a few minutes more**: the plugin downloads its packages and Chromium (about 350 MB) in the
+**The first start takes a few minutes more**: the plugin downloads Python, its packages and Chromium (several hundred MB) in the
 background, with little on screen, and your first message waits until it is done.
 
 **If not connected:** still connecting: wait and check again. Failed: select it and reconnect (see
@@ -124,7 +124,7 @@ plugin        ok      0.18.2, data folder C:\Users\<you>\.claude\plugins\data\ce
 folder        ok      C:\i18n-work
 uv            ok      uv 0.13.13
 environment   ok      packages and Chromium installed for this plugin version
-chromium      ok      C:\Users\<you>\AppData\Local\ms-playwright\chromium-1194\chrome-win\chrome.exe
+chromium      ok      C:\Users\<you>\.claude\plugins\data\certinia-i18n-explorer-certinia-i18n-explorer\ms-playwright\chromium-1194\chrome-win\chrome.exe
 config        ok      https://<name>.sandbox.my.salesforce.com, roles staff, manager
 sf cli        ok      version 2.161.16
 role staff    ok      <staff user>, en_US:en_CA, own User editable, login link ok, sandbox, Manager: manager
@@ -332,7 +332,7 @@ paste it to whoever helps you.
 | The run stops with a login problem | `/i18n-setup`, then run again. |
 | The report says `incomplete` | The run stopped early (a Claude usage limit, an interruption). The findings so far are in it. Run again later. |
 | The agent reports that something of the use case is not there | The data is missing for this user (assignment, task). Check the use case and the data. |
-| "Chromium is not installed" | Its download failed. Restart Claude Code and wait, or run the command the message shows. |
+| "Chromium is not installed" | Its download failed. Run `/i18n-setup`: it installs Chromium. |
 | After an update, Claude Code starts without the plugin | Another session kept its files in use. Close every session and start again. |
 | "no plugin data folder found" / "two plugin data folders found" (PowerShell only, below) | Start Claude Code with the plugin once, or add `--data-dir "$env:USERPROFILE\.claude\plugins\data\certinia-i18n-explorer-certinia-i18n-explorer"`. |
 | The report shows "used: not observed" for the model | Harmless: the run could not read which model was used. |

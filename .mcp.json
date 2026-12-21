@@ -14,6 +14,8 @@
       ],
       "env": {
         "UV_PROJECT_ENVIRONMENT": "${CLAUDE_PLUGIN_DATA}/venv",
+        "UV_PYTHON_INSTALL_DIR": "${CLAUDE_PLUGIN_DATA}/python",
+        "PLAYWRIGHT_BROWSERS_PATH": "${CLAUDE_PLUGIN_DATA}/ms-playwright",
         "PYTHONDONTWRITEBYTECODE": "1",
         "I18N_EXPLORER_PROJECT_DIR": "${CLAUDE_PROJECT_DIR}"
       },

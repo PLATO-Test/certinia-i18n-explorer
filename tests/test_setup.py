@@ -2,14 +2,17 @@
 
 import hashlib
 import json
+import os
 import re
 import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
 
 from certinia_i18n_explorer import sf_auth, sf_cli, setup, usecases
-from helpers import ROOT, fake_cli, unpacked_cli
+from helpers import ROOT, fake_cli, load_sync_venv, unpacked_cli
 from sfcli import LOGIN_ACCESS, LOGIN_REFRESH, MANAGER_USER, STAFF_USER, FakeSf, link_transport, sf_error
 from sfdoubles import FRONTDOOR_SECRET, INSTANCE
 
@@ -275,15 +278,129 @@ def test_row_chromium(monkeypatch, work, tmp_path):
     monkeypatch.setattr(setup, "_chromium_path", lambda: exe)
     assert setup.row_chromium(make_ctx(work)).status == "ok"
     monkeypatch.setattr(setup, "_chromium_path", lambda: tmp_path / "gone.exe")
-    monkeypatch.setattr(setup, "_chromium_install_command", lambda: "uvx playwright install")
     row = setup.row_chromium(make_ctx(work))
-    assert row.status == "fail" and row.fix == "uvx playwright install"
+    assert row.status == "fail" and row.fix == "setup install-chromium"
 
 
-def test_the_real_chromium_install_command_is_the_browsers():
-    from certinia_i18n_explorer import browser
+def test_chromium_lives_in_the_data_folder_named_by_the_hook_and_the_server(work, data, tmp_path, monkeypatch, capsys):
+    sync_venv = load_sync_venv(monkeypatch)
+    assert setup.BROWSERS_DIR == sync_venv.BROWSERS_DIR
+    server = json.loads((ROOT / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["explorer"]
+    assert server["env"]["PLAYWRIGHT_BROWSERS_PATH"] == f"${{CLAUDE_PLUGIN_DATA}}/{setup.BROWSERS_DIR}"
+    # main sets it for the chromium row (the skill's shell never sees .mcp.json's env)
+    seen = []
+    monkeypatch.setattr(setup, "run_doctor", lambda ctx: seen.append(os.environ["PLAYWRIGHT_BROWSERS_PATH"]) or [])
+    assert run_setup(work, data, "doctor", capsys=capsys)[0] == 0
+    assert seen == [str(data / "ms-playwright")]
 
-    assert setup._chromium_install_command() == browser.install_command()
+
+def fake_install(monkeypatch, outcomes, exe):
+    """Stand-in installs: each call pops (exit code, output, whether chrome.exe exists afterwards)."""
+    calls = []
+
+    def run_install(env, timeout):
+        assert 0 < timeout <= setup.INSTALL_CHROMIUM_TIMEOUT_S  # one deadline for both attempts
+        calls.append(env["PLAYWRIGHT_BROWSERS_PATH"])
+        code, text, present = outcomes.pop(0)
+        if present:
+            exe.parent.mkdir(parents=True, exist_ok=True)
+            exe.write_text("", encoding="utf-8")
+        return code, text
+
+    monkeypatch.setattr(setup, "run_install", run_install)
+    monkeypatch.setattr(setup, "_chromium_path", lambda: exe)
+    return calls
+
+
+def test_install_chromium_runs_this_environments_playwright_into_the_data_folder(work, data, monkeypatch, capsys):
+    assert setup.install_chromium_command() == [sys.executable, "-P", "-m", "playwright", "install", "--no-shell",
+                                                "chromium"]
+    exe = data / "ms-playwright" / "chromium-1194" / "chrome-win" / "chrome.exe"
+    calls = fake_install(monkeypatch, [(0, "", True)], exe)
+    code, out = run_setup(work, data, "install-chromium", capsys=capsys)
+    assert code == 0 and "Chromium installed" in out and calls == [str(data / "ms-playwright")]
+    code, out = run_setup(work, data / "missing", "install-chromium", capsys=capsys)
+    assert code == 1 and len(calls) == 1  # no data folder: nothing runs
+
+
+def test_install_chromium_failure_shows_the_error_lines_not_progress_or_stack_frames(work, data, monkeypatch, capsys):
+    output = ("Downloading Chromium 141.0.7390.37 (playwright build v1194)\x1b[2m from https://cdn.example/x.zip\x1b[22m\n"
+              "|■■■■■■■■                                                                        |  10% of 148.9 MiB\n"
+              "Error: connect ECONNREFUSED 127.0.0.1:9 via http://user:secret@proxy.example:8080\n"
+              "    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16) {\n"
+              "  errno: -4078,\n"
+              "}\n"
+              "Failed to install browsers\n"
+              "Error: Failed to download Chromium 141.0.7390.37 (playwright build v1194), caused by\n"
+              "Error: Download failure, code=1\n"
+              "    at ChildProcess.<anonymous> (C:\\x\\browserFetcher.js:94:32)\n")
+    exe = data / "ms-playwright" / "chromium-1194" / "chrome-win" / "chrome.exe"
+    fake_install(monkeypatch, [(1, output, False)], exe)
+    code, out = run_setup(work, data, "install-chromium", capsys=capsys)
+    assert code == 1
+    assert ("the Chromium install failed (exit code 1): Error: connect ECONNREFUSED 127.0.0.1:9 via "
+            "http://***@proxy.example:8080 / Error: Failed to download Chromium 141.0.7390.37 (playwright build "
+            "v1194), caused by / Error: Download failure, code=1") in out
+    assert "secret" not in out and "afterConnect" not in out
+    out.encode("ascii")
+    # no Error line: the last lines that say something, without progress and colour codes
+    assert setup.diagnostic(output.split("Error")[0] + "Failed to install browsers\n") == (
+        "Downloading Chromium 141.0.7390.37 (playwright build v1194) from https://cdn.example/x.zip / "
+        "Failed to install browsers")
+
+
+def test_install_chromium_reinstalls_a_build_whose_marker_outlived_chrome_exe(work, data, monkeypatch, capsys):
+    """Playwright skips a build with its completion marker even when chrome.exe is gone (an antivirus): the
+    build folder, the plugin's own, is removed and installed once more; if that does not help either, it fails."""
+    build = data / "ms-playwright" / "chromium-1194"
+    exe = build / "chrome-win" / "chrome.exe"
+    build.mkdir(parents=True)
+    (build / "INSTALLATION_COMPLETE").write_text("", encoding="utf-8")
+    calls = fake_install(monkeypatch, [(0, "", False), (0, "", True)], exe)
+    code, out = run_setup(work, data, "install-chromium", capsys=capsys)
+    assert code == 0 and len(calls) == 2 and "chromium-1194 is incomplete" in out and exe.exists()
+    assert not (build / "INSTALLATION_COMPLETE").exists()  # the first build was removed
+    exe.unlink()
+    calls = fake_install(monkeypatch, [(0, "", False), (0, "", False)], exe)
+    code, out = run_setup(work, data, "install-chromium", capsys=capsys)
+    assert code == 1 and len(calls) == 2 and "Chromium is still missing after the install" in out
+
+
+@pytest.mark.skipif(os.name != "nt", reason="ends the tree with taskkill")
+def test_install_chromium_timeout_ends_the_whole_process_tree(tmp_path, monkeypatch):
+    """Playwright's entry point runs a Node child that holds the output: at the timeout both end, and the wait
+    returns (the output goes to a file, not a pipe the child keeps open)."""
+    pid_file = tmp_path / "grandchild.pid"
+    child = ("import subprocess, sys, time\n"
+             f"p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+             f"open({str(pid_file)!r}, 'w').write(str(p.pid))\n"
+             "time.sleep(120)\n")
+    monkeypatch.setattr(setup, "install_chromium_command", lambda: [sys.executable, "-c", child])
+    monkeypatch.setattr(setup, "INSTALL_CHROMIUM_TIMEOUT_S", 3)
+    started = time.monotonic()
+    with pytest.raises(setup.SetupError, match="did not finish in 0 minutes and was stopped"):
+        setup.run_install(dict(os.environ))
+    assert time.monotonic() - started < 30
+    pid = pid_file.read_text(encoding="utf-8")
+    listed = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, encoding="utf-8",
+                            errors="replace").stdout
+    assert f" {pid} " not in listed
+
+
+def test_the_servers_missing_chromium_error_is_the_catalogs(monkeypatch, tmp_path):
+    """BrowserSession.start with no Chromium where Playwright looks: the error the agent reads is the catalog's."""
+    import asyncio
+
+    from certinia_i18n_explorer.browser import BrowserSession, SetupError as BrowserSetupError
+    from certinia_i18n_explorer.texts import load_texts
+    from helpers import local_org
+
+    monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(tmp_path / "empty"))
+    texts = load_texts()
+    session = BrowserSession(base_url="http://127.0.0.1:9/", messages=texts, org=local_org("http://127.0.0.1:9"))
+    with pytest.raises(BrowserSetupError) as caught:
+        asyncio.run(session.start())
+    assert str(caught.value) == texts.msg("chromium_missing") and "/i18n-setup" in str(caught.value)
 
 
 def test_row_config_rejects_every_wrong_shape(work):

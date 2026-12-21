@@ -10,10 +10,15 @@ import time
 import tomllib
 from pathlib import Path
 
+import pytest
+
 from helpers import ROOT, load_sync_venv
 from certinia_i18n_explorer import launcher, startup
 
 PYTHON = "3.14"  # what the hook and the launcher ask uv for: requires-python
+HOOK_COMMAND = ("$ErrorActionPreference = 'Stop'; $env:UV_PYTHON_INSTALL_DIR = Join-Path $env:CLAUDE_PLUGIN_DATA 'python'; "
+                "uv run --quiet --no-project {python} (Join-Path $env:CLAUDE_PLUGIN_ROOT 'hooks\\sync_venv.py'); "
+                "exit $LASTEXITCODE")
 SESSION = "0b6f4c1e-7d2a-4c55-9e1a-2f3b4c5d6e7f"
 
 
@@ -24,8 +29,13 @@ def test_session_start_hook_syncs_the_servers_environment(monkeypatch):
     (hook,) = entry["hooks"]
     # one Python for the hook and the launcher: a clean machine downloads it once
     python = ["--python", PYTHON]
-    assert [hook["command"], *hook["args"]] == ["uv", "run", "--quiet", "--no-project", *python,
-                                                "${CLAUDE_PLUGIN_ROOT}/hooks/sync_venv.py"]
+    # Through PowerShell (a hook has no env field): uv's Python goes into the data folder, set before uv picks the
+    # Python that runs the hook. Paths from the exported variables (no quoting), no double quote in the argument
+    # (spawned with \" escapes), and a missing uv must fail the hook ('Stop'), not exit 0.
+    assert [hook["command"], *hook["args"][:-1]] == ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
+                                                     "-Command"]
+    assert hook["args"][-1] == HOOK_COMMAND.format(python=" ".join(python))
+    assert '"' not in hook["args"][-1]
     assert hook["timeout"] > 600  # seconds; a first start downloads Python, packages and Chromium
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     assert project["requires-python"] == f">={PYTHON},<3.{int(PYTHON.split('.')[1]) + 1}"
@@ -51,6 +61,10 @@ def test_session_start_hook_syncs_the_servers_environment(monkeypatch):
     assert sync_venv.warm_up("${CLAUDE_PLUGIN_ROOT}")[-3:] == [
         "-P", "-c", "import certinia_i18n_explorer.server, playwright.async_api, jsonschema"]
     assert sync_venv.environment("${CLAUDE_PLUGIN_DATA}") == str(Path(server["env"]["UV_PROJECT_ENVIRONMENT"]))
+    # the server's own `uv run` picks its Python before any plugin code runs: the same folders in .mcp.json
+    for name, folder in sync_venv.tool_folders("${CLAUDE_PLUGIN_DATA}").items():
+        assert str(Path(server["env"][name])) == folder
+    assert f"Join-Path $env:CLAUDE_PLUGIN_DATA '{sync_venv.PYTHON_DIR}'" in hook["args"][-1]
     assert server["env"]["PYTHONDONTWRITEBYTECODE"] == "1"
 
 
@@ -80,6 +94,48 @@ def test_session_start_hook_warms_the_server_once_per_lock_file(monkeypatch, tmp
     (tmp_path / "uv.lock").write_text("lock 2", encoding="utf-8")
     assert sync_venv.main() == 0  # an update: all again
     assert calls == first
+
+
+def test_session_start_hook_keeps_python_and_chromium_in_the_data_folder(monkeypatch, tmp_path):
+    sync_venv = load_sync_venv(monkeypatch)
+    (tmp_path / "uv.lock").write_text("lock", encoding="utf-8")
+    (tmp_path / "data" / "venv").mkdir(parents=True)
+    monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", str(tmp_path))
+    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "data"))
+    monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(tmp_path / "elsewhere"))  # the user's own: overridden
+    monkeypatch.setenv("UV_PYTHON_INSTALL_DIR", str(tmp_path / "elsewhere"))
+    seen = []
+    monkeypatch.setattr(sync_venv.subprocess, "run", lambda args, env, **kw: seen.append(
+        (env["UV_PYTHON_INSTALL_DIR"], env["PLAYWRIGHT_BROWSERS_PATH"])) or subprocess.CompletedProcess(args, 0))
+    assert sync_venv.main() == 0
+    assert seen == [(str(tmp_path / "data" / "python"), str(tmp_path / "data" / "ms-playwright"))] * 3
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the hook runs Windows PowerShell")
+def test_the_hooks_powershell_line_sets_the_folder_and_passes_uvs_exit_code(tmp_path):
+    """The command as hooks.json gives it, with a stand-in uv: the folder reaches uv, a path with a space and an
+    apostrophe needs no quoting, uv's exit code is the hook's, and a missing uv fails the hook."""
+    hook = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["SessionStart"][0]["hooks"][0]
+    data, root, bin_dir = tmp_path / "data d'x", tmp_path / "root r", tmp_path / "bin"
+    for folder in (data, root, bin_dir):
+        folder.mkdir()
+    (bin_dir / "uv.cmd").write_text('@echo %UV_PYTHON_INSTALL_DIR%>"%~dp0seen.txt"\r\n@echo %*>>"%~dp0seen.txt"\r\n'
+                                    "@exit /b 3\r\n", encoding="utf-8")
+    system = Path(os.environ["SystemRoot"]) / "System32"
+    base = {k: v for k, v in os.environ.items() if k.upper() != "PATH"}
+    base.update(CLAUDE_PLUGIN_DATA=str(data), CLAUDE_PLUGIN_ROOT=str(root))
+    path = os.pathsep.join([str(system), str(system / "WindowsPowerShell" / "v1.0")])
+
+    def run(extra: str) -> subprocess.CompletedProcess:
+        return subprocess.run([hook["command"], *hook["args"]], env=dict(base, PATH=os.pathsep.join([extra, path])),
+                              capture_output=True, encoding="utf-8", timeout=60)
+
+    done = run(str(bin_dir))
+    assert done.returncode == 3 and done.stdout == ""
+    folder, args = (bin_dir / "seen.txt").read_text(encoding="utf-8").splitlines()
+    assert folder == str(data / "python")
+    assert args.startswith("run --quiet --no-project --python 3.14 ") and str(root / "hooks" / "sync_venv.py") in args
+    assert run(str(tmp_path / "empty")).returncode == 1  # no uv on PATH (just installed, PATH not refreshed)
 
 
 def test_session_start_hook_raises_uvs_read_timeout_unless_set(monkeypatch, tmp_path):

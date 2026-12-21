@@ -23,6 +23,9 @@ After an install or an update (a new uv.lock), the hook also:
 A stamp file in the environment records the uv.lock this was done for, so other session
 starts only run the no-op sync. A failed step leaves no stamp, and the next start retries.
 
+uv's Python and Chromium go into the data folder (tool_folders): hooks.json runs this file through
+PowerShell, which sets UV_PYTHON_INSTALL_DIR before uv picks the Python that runs it.
+
 Downloads on a slow network: uv's read timeout is raised unless the user set one; the
 hook's own timeout is in hooks.json. Connection timeouts keep their defaults, so a network
 that blocks a download fails fast instead of holding every session start.
@@ -39,6 +42,8 @@ import time
 from pathlib import Path
 
 STAMP = ".i18n-explorer-warm"
+PYTHON_DIR = "python"  # in the data folder: UV_PYTHON_INSTALL_DIR (tool_folders)
+BROWSERS_DIR = "ms-playwright"  # in the data folder: PLAYWRIGHT_BROWSERS_PATH (tool_folders)
 UV_HTTP_TIMEOUT = "120"  # seconds without data on a read; uv's default is 30
 
 # The server's startup markers, as in server/certinia_i18n_explorer/startup.py.
@@ -60,6 +65,15 @@ STALE = 24 * 3600  # markers left by a server that did not exit cleanly
 def environment(plugin_data: str) -> str:
     """The server's environment; .mcp.json sets UV_PROJECT_ENVIRONMENT to the same path."""
     return str(Path(plugin_data) / "venv")
+
+
+def tool_folders(plugin_data: str) -> dict[str, str]:
+    """uv's Python and Playwright's browsers in the data folder, not in AppData: the desktop app is an MSIX
+    package, and Windows redirects what it (and every process it starts) writes there. hooks.json (before uv
+    picks a Python) and .mcp.json name the same folders; they override the user's own values, so the hook and
+    the server always agree."""
+    return {"UV_PYTHON_INSTALL_DIR": str(Path(plugin_data) / PYTHON_DIR),
+            "PLAYWRIGHT_BROWSERS_PATH": str(Path(plugin_data) / BROWSERS_DIR)}
 
 
 def command(plugin_root: str) -> list[str]:
@@ -90,7 +104,7 @@ def lock_key(plugin_root: str) -> str:
 def main() -> int:
     root = os.environ["CLAUDE_PLUGIN_ROOT"]
     venv = environment(os.environ["CLAUDE_PLUGIN_DATA"])
-    env = dict(os.environ, UV_PROJECT_ENVIRONMENT=venv)
+    env = dict(os.environ, UV_PROJECT_ENVIRONMENT=venv, **tool_folders(os.environ["CLAUDE_PLUGIN_DATA"]))
     env.setdefault("UV_HTTP_TIMEOUT", UV_HTTP_TIMEOUT)
     stamp, key = Path(venv) / STAMP, lock_key(root)
     if stamp.is_file() and stamp.read_text(encoding="utf-8") == key:

@@ -5,6 +5,7 @@
     doctor                                    the table of checks (read only)
     config --instance-url U --staff A --manager B [--replace]   write config/run.yaml and the first use case
     install                                   the sf CLI into the plugin's data folder (about 2 minutes)
+    install-chromium                          Chromium into the plugin's data folder (a few minutes)
     settings                                  the plugin's permission and MCP_TIMEOUT in .claude/settings.local.json
     login --role ROLE [--browser B]           log one role in (a browser opens; an existing login is reused)
     language --role ROLE                      put a role's usual language back after a run that did not
@@ -31,6 +32,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError, version
@@ -45,6 +47,14 @@ SERVER_KEY = "plugin:certinia-i18n-explorer:explorer"
 PERMISSION = "mcp__plugin_certinia-i18n-explorer_explorer"
 MCP_TIMEOUT = "300000"
 STAMP = ".i18n-explorer-warm"  # hooks/sync_venv.py writes it: the sha256 of uv.lock after a complete install
+# Chromium lives in the data folder, not in AppData, which the desktop app (MSIX) redirects: hooks/sync_venv.py
+# and .mcp.json name the same folder
+BROWSERS_DIR = "ms-playwright"
+INSTALL_CHROMIUM_TIMEOUT_S = 540  # under the skill's Bash timeout (600 s)
+PROGRESS_RE = re.compile(r"\d+% of ")  # "|####    |  40% of 148.9 MiB"
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+URL_LOGIN_RE = re.compile(r"(://)[^/\s@]+@")  # a proxy URL with a user and password
+STACK_FRAME_RE = re.compile(r"\s+at \S")
 USERNAME_RE = re.compile(r"^[A-Za-z0-9._%+'][A-Za-z0-9._%+'-]*@[A-Za-z0-9.-]+$")
 MY_DOMAIN_RE = re.compile(r"^https://([A-Za-z0-9-]+)\.((?:[A-Za-z0-9-]+\.)?)my\.salesforce\.com(?:[/:?#]|$)", re.I)
 LIGHTNING_RE = re.compile(r"^https://([A-Za-z0-9-]+)\.((?:sandbox\.)?)lightning\.force\.com(?:[/:?#]|$)", re.I)
@@ -257,6 +267,80 @@ def cmd_install(ctx: Context) -> int:
     return 0
 
 
+def browsers_path(data: Path) -> Path:
+    return data / BROWSERS_DIR
+
+
+def install_chromium_command() -> list[str]:
+    """This environment's own Playwright (the pinned version, the build it drives): no uv, so no Python to resolve."""
+    return [sys.executable, "-P", "-m", "playwright", "install", "--no-shell", "chromium"]
+
+
+def kill_tree(proc: subprocess.Popen) -> None:
+    """Playwright's Python entry point runs a Node child: ending the Python alone would leave the download running."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+    else:
+        proc.kill()
+
+
+def diagnostic(text: str, lines: int = 3) -> str:
+    """The last `Error` lines (Node's cause, then Playwright's summary; both streams are in `text`), else the last
+    lines that say something: no progress bars, stack frames or colour codes, and no password of a proxy URL."""
+    keep = [s.strip() for s in ANSI_RE.sub("", text).splitlines()
+            if s.strip() and not PROGRESS_RE.search(s) and not STACK_FRAME_RE.match(s)]
+    errors = [s for s in keep if s.startswith("Error")]
+    return URL_LOGIN_RE.sub(r"\1***@", " / ".join((errors or keep)[-lines:])) or "no output"
+
+
+def run_install(env: dict[str, str], timeout: float | None = None) -> tuple[int, str]:
+    """(exit code, both streams) of the install; the whole process tree is ended at the timeout (default
+    INSTALL_CHROMIUM_TIMEOUT_S). Output goes to a file, not a pipe: a pipe held open by a surviving child would keep
+    the wait from returning."""
+    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    with tempfile.TemporaryFile() as log:
+        try:
+            proc = subprocess.Popen(install_chromium_command(), env=env, stdin=subprocess.DEVNULL, stdout=log,
+                                    stderr=subprocess.STDOUT, creationflags=flags)
+        except OSError as exc:
+            raise SetupError(f"the Chromium install did not run: {exc}") from None
+        try:
+            code = proc.wait(timeout=INSTALL_CHROMIUM_TIMEOUT_S if timeout is None else max(timeout, 1.0))
+        except subprocess.TimeoutExpired:
+            kill_tree(proc)
+            proc.wait()
+            raise SetupError(f"the Chromium install did not finish in {INSTALL_CHROMIUM_TIMEOUT_S // 60} minutes and "
+                             "was stopped (a slow or blocked network?). Run it again") from None
+        log.seek(0)
+        return code, log.read().decode("utf-8", "replace")
+
+
+def cmd_install_chromium(ctx: Context) -> int:
+    if ctx.data is None or not ctx.data.is_dir():
+        raise SetupError(ctx.data_error or f"no data folder {ctx.data}: start Claude Code with the plugin once")
+    target = browsers_path(ctx.data)
+    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(target)  # main sets it too; _chromium_path reads it
+    ctx.out(f"Installing Chromium into {target} (a few minutes)")
+    deadline = time.monotonic() + INSTALL_CHROMIUM_TIMEOUT_S  # both attempts together, under the skill's timeout
+    for attempt in (1, 2):
+        code, text = run_install(dict(os.environ), deadline - time.monotonic())
+        if code != 0:
+            raise SetupError(f"the Chromium install failed (exit code {code}): {diagnostic(text)}")
+        path = _chromium_path()
+        if path is not None and path.exists():
+            ctx.out("Chromium installed")
+            return 0
+        # Playwright skips a build whose completion marker is there, even with chrome.exe gone (an antivirus):
+        # remove that build, which is the plugin's own, and install once more
+        build = path.parents[1] if path is not None and len(path.parents) > 1 else None
+        if attempt == 2 or build is None or build.parent != target or not build.is_dir():
+            break
+        ctx.out(f"{build.name} is incomplete: installing it again")
+        shutil.rmtree(build)
+    raise SetupError(f"Chromium is still missing after the install (expected {path})")
+
+
 # -- the roles: login, language, logout ----------------------------------------------------------------
 def load_roles(ctx: Context) -> tuple[str, list[str] | None, list[sf_auth.Role]]:
     path = config_path(ctx.project)
@@ -453,12 +537,6 @@ def _chromium_path() -> Path | None:
         return Path(playwright.chromium.executable_path)
 
 
-def _chromium_install_command() -> str:
-    from .browser import install_command
-
-    return install_command()
-
-
 def row_plugin(ctx: Context) -> Row:
     try:
         number = version("certinia-i18n-explorer")
@@ -515,7 +593,7 @@ def row_chromium(ctx: Context) -> Row:
     path = _chromium_path()
     if path is not None and path.exists():
         return Row("chromium", "ok", str(path))
-    return Row("chromium", "fail", "Chromium is not installed", _chromium_install_command())
+    return Row("chromium", "fail", "Chromium is not installed", "setup install-chromium")
 
 
 def row_config(ctx: Context, found: Findings) -> Row:
@@ -760,6 +838,7 @@ def build_parser() -> argparse.ArgumentParser:
     config.add_argument("--manager", required=True)
     config.add_argument("--replace", action="store_true", help="replace an existing config/run.yaml with other values")
     sub.add_parser("install", help="install the sf CLI")
+    sub.add_parser("install-chromium", help="install Chromium into the plugin's data folder")
     sub.add_parser("settings", help="add the plugin's permission and MCP_TIMEOUT to .claude/settings.local.json")
     login = sub.add_parser("login", help="log one role in")
     login.add_argument("--role", required=True)
@@ -788,6 +867,7 @@ def main(argv: list[str] | None = None, runner_factory: RunnerFactory = sf_auth.
     try:
         data, data_error = sf_cli.data_dir(args.data_dir), ""
         os.environ["CLAUDE_PLUGIN_DATA"] = str(data)  # the language notes and the sf CLI's runner use it
+        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browsers_path(data))  # the chromium row, as for the server
     except sf_cli.SfCliError as exc:
         data, data_error = None, str(exc)
     ctx = Context(project, data, data_error, out, runner_factory, transport)
@@ -799,6 +879,8 @@ def main(argv: list[str] | None = None, runner_factory: RunnerFactory = sf_auth.
                 return cmd_config(ctx, args.instance_url, args.staff, args.manager, args.replace)
             case "install":
                 return cmd_install(ctx)
+            case "install-chromium":
+                return cmd_install_chromium(ctx)
             case "settings":
                 return cmd_settings(ctx)
             case "login":

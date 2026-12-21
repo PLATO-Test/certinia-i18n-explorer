@@ -6,8 +6,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv",
-            "args": ["run", "--quiet", "--no-project", "--python", "3.14", "${CLAUDE_PLUGIN_ROOT}/hooks/sync_venv.py"],
+            "command": "powershell.exe",
+            "args": ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference = 'Stop'; $env:UV_PYTHON_INSTALL_DIR = Join-Path $env:CLAUDE_PLUGIN_DATA 'python'; uv run --quiet --no-project --python 3.14 (Join-Path $env:CLAUDE_PLUGIN_ROOT 'hooks\\sync_venv.py'); exit $LASTEXITCODE"],
             "timeout": 1800
           }
         ]

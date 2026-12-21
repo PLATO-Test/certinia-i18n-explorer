@@ -125,6 +125,7 @@ messages:
   selected_rows_none: "selected rows now: none"
   selected: "selected \"{label}\""
   no_match: "no match for {target}"
+  chromium_missing: "Chromium is not installed: run /i18n-setup in Claude Code (it installs Chromium into the plugin's data folder)."
   no_column: "no match for column \"{column}\"; the column headers here are: {headers}"
   many_matches: "{count} matches for {target}, pass index"
   screenshot_saved: "screenshot {k}/{max} saved"

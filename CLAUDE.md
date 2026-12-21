@@ -25,6 +25,9 @@ Tests check most of these; keep them in step by hand where they do not.
   `findings.schema.json` (a schema change: see the ground rules).
 - `skills/i18n-setup/` may run only the venv's python with `setup.py`, and names only its subcommands.
 - `hooks/sync_venv.py` uses the launcher's uv options and Python, and the startup marker names of `startup.py`.
+- uv's Python and Chromium live in the data folder (Claude Desktop, an MSIX package, redirects `AppData`): the
+  folder names in `hooks/hooks.json` (the PowerShell line), `.mcp.json` `env`, `sync_venv.tool_folders` and
+  `setup.BROWSERS_DIR` agree.
 - The `.mcp.json` server name `explorer` is part of the tool prefix in the agents:
   `mcp__plugin_certinia-i18n-explorer_explorer__`.
 

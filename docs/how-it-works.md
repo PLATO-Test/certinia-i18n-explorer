@@ -147,6 +147,18 @@ written anywhere else.
   `UV_PROJECT_ENVIRONMENT` puts the venv in `${CLAUDE_PLUGIN_DATA}/venv`, shared by all sessions;
   `I18N_EXPLORER_PROJECT_DIR` is the person's working folder; `PYTHONDONTWRITEBYTECODE=1` keeps the plugin folder
   clean.
+- **Python and Chromium in the data folder** (`hooks/hooks.json`, `.mcp.json`, `sync_venv.tool_folders`,
+  `setup.BROWSERS_DIR`). `UV_PYTHON_INSTALL_DIR` is `<data>/python` and `PLAYWRIGHT_BROWSERS_PATH` is
+  `<data>/ms-playwright`, not their defaults under `AppData`: the desktop app is an MSIX package, and Windows
+  redirects what it and every process it starts write under `AppData` into a private copy of its own. A Python that
+  uv downloaded there was unusable (its version link pointed at the real folder, which was empty), and Desktop and
+  the CLI would not see the same Chromium. `~/.claude` is not redirected. A command hook has no `env` field, so
+  `hooks.json` runs the hook through `powershell.exe -Command`, which sets `UV_PYTHON_INSTALL_DIR` before uv picks
+  the Python that runs `sync_venv.py` (`$ErrorActionPreference = 'Stop'`: a missing uv must fail the hook, not exit
+  0); `.mcp.json` sets both for the server; `setup.py` sets `PLAYWRIGHT_BROWSERS_PATH` itself (the skill's shell
+  never sees `.mcp.json`), and `setup install-chromium` installs with the environment's own Playwright, without uv.
+  uv's cache stays in `AppData`: it holds no links, so Desktop just keeps a copy of its own. A venv made before
+  0.18.9 keeps the Python it was made with.
 - **Start-up timing** (`hooks/sync_venv.py`, `startup.py`). Claude Code waits 30 s for a server unless
   `MCP_TIMEOUT` is set; a plugin cannot set it, so `/i18n-setup` (`setup settings`) writes it into the working
   folder's `.claude/settings.local.json`. The hook's own timeout is in `hooks/hooks.json`.

@@ -30,6 +30,7 @@ Arguments: $ARGUMENTS
        else: log out there first (after the first role this is always so). Timeout 600000 ms. On `wrong-user`, say
        so and offer to run it again.
      - `language --role R`: run it.
+     - `install-chromium`: run it (timeout 600000 ms; tell the person it takes a few minutes).
   5. Run `SETUP doctor` again. All ok: say the tool is ready (restart Claude Code if settings changed), and the next
      step: edit `usecases/UC-01.md`, then `/i18n-explore --usecase UC-01 --lang fr:fr_CA`. Rows still not ok:
      explain them; fixes for the Salesforce admins are passed on as they are.

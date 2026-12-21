@@ -4,6 +4,29 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.18.9] - 2026-12-21
+
+### Fixed
+
+- The plugin starts from the Claude desktop app on a machine where Python 3.14 was never installed. The desktop app
+  is an MSIX package: Windows redirects what it and the processes it starts write under `AppData` into a private
+  copy, and the Python that uv downloaded there could not be used ("Missing expected target directory for Python
+  minor version link"), so the `SessionStart` hook and the server failed. uv's Python now goes into
+  `<data>/python` and Chromium into `<data>/ms-playwright` (`<data>`: the plugin's data folder under
+  `~/.claude/plugins/data`), for the hook, the server and `/i18n-setup` alike. The hook runs through
+  `powershell.exe`, which sets the folder before uv picks a Python; a missing `uv` fails the hook.
+- The fix for a missing Chromium (in the server's error and the `chromium` row of `doctor`) is `/i18n-setup`, which
+  runs the new `setup install-chromium`: it installs with the environment's own Playwright, without `uvx`; it
+  installs a build again when Playwright's completion marker outlived `chrome.exe`, ends the whole process tree at
+  its timeout, and shows the download's `Error` lines.
+
+### Changed
+
+- The first session start after the update downloads Chromium again (about 350 MB), into the data folder, and
+  Python too where no Python 3.14 is installed outside uv. The copies under `%LOCALAPPDATA%\ms-playwright` and
+  `%APPDATA%\uv\python` are left alone: other tools may use them, and an existing environment keeps running on the
+  Python it was made with.
+
 ## [0.18.8] - 2026-12-17
 
 ### Fixed

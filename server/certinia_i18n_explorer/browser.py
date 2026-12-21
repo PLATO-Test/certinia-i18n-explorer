@@ -68,11 +68,6 @@ async def click_control(loc: Locator, role: str | None) -> None:
         await loc.evaluate("(e) => (e.labels && e.labels[0] ? e.labels[0] : e).click()", timeout=ACTION_TIMEOUT_MS)
 
 
-def install_command() -> str:
-    """The command that installs the Chromium build this Playwright version drives."""
-    return f"uvx --from playwright=={version('playwright')} playwright install --no-shell chromium"
-
-
 class ToolError(Exception):
     """A failure the agent should read, already worded for it."""
 
@@ -342,7 +337,7 @@ class BrowserSession:
         except Exception as exc:
             await self.close()
             if "Executable doesn't exist" in str(exc):
-                raise SetupError(f"Chromium is not installed. Run: {install_command()}") from None
+                raise SetupError(self.messages.msg("chromium_missing")) from None  # setup install-chromium
             raise SetupError(f"Chromium could not start: {_short(exc)}") from None
         await self._open_context()
 

@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.20.0] - 2026-12-22
+
+### Added
+
+- `Status` says when the agent was told to wrap up near a limit (`completed · told to wrap up near the time limit,
+  coverage may be incomplete`), and `Budget used` says at which call and minute. Before, such a run was a plain
+  `completed`.
+- **Findings schema 4.2.0 (minor):** new optional `run.budget_used.wrap_up` (`limit`, `tool_call`, `minutes`).
+
+### Fixed
+
+- The budget stops at `finish`. The language restore after it still counted, so a run that finished in time could show
+  `completed` together with `limit reached: time`, and `Budget used` showed more minutes than the run took.
+
 ## [0.19.1] - 2026-12-22
 
 ### Fixed

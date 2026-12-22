@@ -21,6 +21,7 @@ STATUS_TEXT = {
                   "stopped early); the findings recorded so far are included",
 }
 LIMIT_NAMES = {"tool_calls": "tool calls", "screenshots": "screenshots", "time": "time"}
+WRAP_UP_NAMES = {"tool_calls": "tool call", "screenshots": "screenshot", "time": "time"}
 REVIEW_NOTE = ("> **Review required.** These findings were produced by an AI agent. They are not "
                "deterministic and may be incomplete or wrong. A person who reads both English and "
                "{target} must review each one before acting on it.")
@@ -151,10 +152,21 @@ def _passes(run: dict[str, Any]) -> list[tuple[str, str]]:
 
 
 def _status(run: dict[str, Any]) -> str:
-    """A skipped step does not change run.status, but the reader sees it in the first lines. Without a number: the
-    agent may put several steps in one entry."""
+    """A wrap-up or a skipped step does not change run.status, but the reader sees it in the first lines. "Told to":
+    the server only knows that it sent the message. No number of steps: the agent may put several in one entry."""
     status = STATUS_TEXT.get(run["status"], run["status"])
+    wrap_up = run["budget_used"].get("wrap_up")  # absent before 4.2.0
+    if wrap_up and run["status"] == "completed":
+        status += f" · told to wrap up near the {WRAP_UP_NAMES[wrap_up['limit']]} limit, coverage may be incomplete"
     return f"{status} · some use case steps not done (see below)" if run.get("skipped_steps") else status
+
+
+def _limit_note(used: dict[str, Any]) -> str:
+    """The limit the run reached or, if none, when the agent was told to wrap up."""
+    if used["exhausted"]:
+        return f" · limit reached: {LIMIT_NAMES.get(used['exhausted'], used['exhausted'])}"
+    wrap_up = used.get("wrap_up")
+    return f" · told to wrap up at call {wrap_up['tool_call']} ({wrap_up['minutes']:g} min)" if wrap_up else ""
 
 
 def _agent_table(run: dict[str, Any], title: str, heads: tuple[str, str], items: list[dict[str, Any]], row) -> list[str]:
@@ -190,7 +202,6 @@ def _agent_lists(run: dict[str, Any]) -> list[str]:
 
 def _metadata(run: dict[str, Any], count: int) -> list[str]:
     used, lim = run["budget_used"], run["limits"]
-    exhausted = f" · limit reached: {LIMIT_NAMES.get(used['exhausted'], used['exhausted'])}" if used["exhausted"] else ""
     rows = [
         ("Org", code(urlsplit(run["base_url"]).netloc)),
         *([("Use case", f"{run['usecase']['id']}: {run['usecase']['title']}")] if run.get("usecase") else []),
@@ -200,7 +211,7 @@ def _metadata(run: dict[str, Any], count: int) -> list[str]:
         ("Duration", _duration(run["duration_s"])),
         ("Budget used", f"{used['tool_calls']}/{lim['max_tool_calls']} tool calls · "
                         f"{used['screenshots']}/{lim['max_screenshots']} screenshots · "
-                        f"{used['minutes']:g}/{lim['max_minutes']:g} min{exhausted}"),
+                        f"{used['minutes']:g}/{lim['max_minutes']:g} min{_limit_note(used)}"),
         *_passes(run),
         ("Preset", run.get("preset") or "—"),
         *_model_and_effort(run),

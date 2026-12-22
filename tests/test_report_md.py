@@ -247,6 +247,39 @@ def test_budget_exhausted():
     assert "| Budget used | 120/120 tool calls · 6/20 screenshots · 21.5/25 min · limit reached: tool calls |" in text
 
 
+WRAP_UP = {"limit": "time", "tool_call": 95, "minutes": 22.72}
+
+
+def with_wrap_up(status="completed", exhausted=None, wrap_up=WRAP_UP, **changes) -> dict:
+    used = dict(DOCUMENT["run"]["budget_used"], exhausted=exhausted, wrap_up=wrap_up)
+    return with_run(status=status, budget_used=used, **changes)
+
+
+@pytest.mark.parametrize("limit, name", [("time", "time"), ("tool_calls", "tool call"), ("screenshots", "screenshot")])
+def test_a_run_told_to_wrap_up_says_so_in_the_status_and_when_in_the_budget(limit, name):
+    text = report(with_wrap_up(wrap_up=dict(WRAP_UP, limit=limit)))
+    assert f"| Status | completed · told to wrap up near the {name} limit, coverage may be incomplete |" in text
+    assert "· 21.5/25 min · told to wrap up at call 95 (22.72 min) |" in text
+
+
+def test_a_wrap_up_stands_before_the_steps_not_done():
+    assert ("| Status | completed · told to wrap up near the time limit, coverage may be incomplete · some use case "
+            "steps not done (see below) |") in report(with_wrap_up(skipped_steps=SKIPPED))
+
+
+def test_a_wrap_up_leaves_the_other_statuses_as_they_are():
+    text = report(with_wrap_up(status="budget_exhausted", exhausted="time"))
+    assert "| Status | budget exhausted |" in text and "min · limit reached: time |" in text
+    text = report(with_wrap_up(status="incomplete"))
+    assert "| Status | incomplete: finish was not called" in text and "near the" not in text
+    assert "min · told to wrap up at call 95 (22.72 min) |" in text
+
+
+def test_a_document_older_than_the_wrap_up_field_renders_the_same():
+    used = {k: v for k, v in DOCUMENT["run"]["budget_used"].items() if k != "wrap_up"}
+    assert report(with_run(budget_used=used)) == report()
+
+
 def test_quick_preset_notice():
     run = dict(DOCUMENT["run"], preset="quick", effort_configured="medium",
                observed=dict(DOCUMENT["run"]["observed"], agent_type="certinia-i18n-explorer:explorer-quick",

@@ -153,7 +153,24 @@ def test_the_lists_of_finish_are_optional_in_a_document_and_required_by_the_tool
     assert finish["required"] == ["summary", *FINISH_LISTS] == list(finish["properties"])
 
 
-def test_the_schema_version_is_4_1_0():
+def test_the_schema_version_is_4_2_0():
     document = _document_with(None)
-    assert document["run"]["schema_version"] == "4.1.0"
-    assert load_schema()["$id"] == "urn:i18n-explorer:findings:4.1.0"
+    assert document["run"]["schema_version"] == "4.2.0"
+    assert load_schema()["$id"] == "urn:i18n-explorer:findings:4.2.0"
+
+
+WRAP_UP = {"limit": "time", "tool_call": 65, "minutes": 22.72}
+
+
+def test_the_wrap_up_is_optional_and_its_fields_are_checked():
+    document = _document_with(None)
+    used = document["run"]["budget_used"]
+    for value in (WRAP_UP, None):
+        used["wrap_up"] = value
+        validate_document(document, load_schema())
+    for wrong in ({**WRAP_UP, "limit": "tokens"}, {**WRAP_UP, "extra": 1}, {"limit": "time"}):
+        used["wrap_up"] = wrong
+        with pytest.raises(jsonschema.ValidationError):
+            validate_document(document, load_schema())
+    del used["wrap_up"]
+    validate_document(document, load_schema())

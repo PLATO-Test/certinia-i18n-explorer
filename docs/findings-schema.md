@@ -2,14 +2,15 @@
 
 `findings.json` in every run folder follows the JSON Schema
 [`server/certinia_i18n_explorer/schema/findings.schema.json`](../server/certinia_i18n_explorer/schema/findings.schema.json)
-(draft 2020-12, `$id` `urn:i18n-explorer:findings:4.1.0`).
+(draft 2020-12, `$id` `urn:i18n-explorer:findings:4.2.0`).
 
-**Current version: 4.1.0.** The version is in `run.schema_version`. It follows semantic
+**Current version: 4.2.0.** The version is in `run.schema_version`. It follows semantic
 versioning: a new optional field is a minor version; a removed, renamed or retyped field,
 or a new required one, is a major version; a change of descriptions only is a patch. Changes are listed in the [changelog](../CHANGELOG.md).
 
 | Version | Plugin | Change |
 |---|---|---|
+| 4.2.0 | 0.20.0 | New optional `run.budget_used.wrap_up`: when the agent was told to wrap up near a limit. `budget_used.minutes` and `exhausted` no longer change after `finish`. Existing fields are unchanged. |
 | 4.1.0 | 0.19.0 | New optional `run` fields `skipped_steps` (the use case steps the agent did not do, with the reason) and `deleted_rows` (the rows it deleted). Existing fields are unchanged. |
 | 4.0.0 | 0.15.0 | Removed `target_url` and `en_url` from a finding: Timesheet Entry is a single-page app, so the page URL did not say where a finding is. A finding is located by `pass`, `checkpoint`, `evidence` (screenshot and trajectory step) and `element`. A document with either field does not validate against 4.0.0. `run.base_url` stays. |
 | 3.1.1 | 0.12.0 | Descriptions only: the base-URL mode for a public site is gone, so `typed_origin` is always the org's My Domain and `effective_origin` its Lightning app. Documents are unchanged. |
@@ -36,7 +37,7 @@ or a new required one, is a major version; a change of descriptions only is a pa
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schema_version` | `"4.1.0"` | Version of this schema. |
+| `schema_version` | `"4.2.0"` | Version of this schema. |
 | `run_id` | string | Also the run folder's name: `<YYYYMMDD-HHMMSS>-<host>[-<port>]`, local time. |
 | `plugin_version` | string | Version of the plugin that produced the run. |
 | `preset` | `default`, `quick`, `opus-low` or `opus-medium` | Since 1.1.0; `opus-low` and `opus-medium` since 1.4.0. The preset the run was started with: `default` (`/i18n-explore`), `quick` (`/i18n-explore-quick`), `opus-low` (`/i18n-explore-opus-low`) or `opus-medium` (`/i18n-explore-opus-medium`). |
@@ -48,9 +49,9 @@ or a new required one, is a major version; a change of descriptions only is a pa
 | `started_at` | date-time | When `start_run` was called, with the UTC offset. |
 | `finished_at` | date-time or null | When `finish` was called; null if it was not called (yet). |
 | `duration_s` | number | Seconds from start to finish, or to the last write. |
-| `status` | enum | `completed`: `finish` was called within the budget. `budget_exhausted`: a limit was reached before `finish`. `incomplete`: `finish` was not called; the run is in progress, or the agent stopped early. |
+| `status` | enum | `completed`: `finish` was called within the budget, also when the agent was told to wrap up near a limit (`budget_used.wrap_up`). `budget_exhausted`: a limit was reached before `finish`. `incomplete`: `finish` was not called; the run is in progress, or the agent stopped early. |
 | `limits` | object | `max_tool_calls`, `max_screenshots`, `max_minutes`. |
-| `budget_used` | object | `tool_calls`, `screenshots`, `minutes`, and `exhausted`: the first limit that reached 100% (`tool_calls`, `screenshots`, `time`) or null. Calls refused after the limit are counted too. |
+| `budget_used` | object | `tool_calls`, `screenshots`, `minutes` (up to `finish`), and `exhausted`: the first limit that reached 100% before `finish` (`tool_calls`, `screenshots`, `time`) or null. Calls refused after the limit are counted too. Since 4.2.0 `wrap_up`: the first message that told the agent to wrap up, sent from 90% of a limit: `limit` (as in `exhausted`), and the `tool_call` and `minutes` it came with; null if none was sent. |
 | `finish_summary` | string or null | The agent's own summary of what it covered. |
 | `skipped_steps` | object[] | Since 4.1.0. The steps of the use case the agent did not do, or did only in part, as it reported them to `finish`: `passes` (`[1]`, `[2]` or `[1, 2]`; `[1]` in a run with one pass), `step` (as the use case writes it) and `reason`. Empty: none. Absent: `finish` was not called or gave no valid list. |
 | `deleted_rows` | object[] | Since 4.1.0. The timesheet rows the agent deleted, as it reported them to `finish`: `passes`, `row` (the row's text) and `saved` (whether it had been saved). Empty or absent as above. The timecards the cleanup deleted are in `passes[].deleted_timecards`. |

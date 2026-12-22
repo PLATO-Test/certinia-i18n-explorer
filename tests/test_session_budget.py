@@ -130,6 +130,72 @@ def test_time_runs_out_between_calls(tmp_path):
     assert document_of(session)["run"]["status"] == "budget_exhausted"
 
 
+FINISH = {"summary": "s", "skipped_steps": [], "deleted_rows": []}
+
+
+def started(tmp_path, **limits):
+    clock = Clock()
+    session = make_session(tmp_path, PsaOrg(), limits=Limits(**limits))
+    run(session.start("--role staff --lang fr:fr_CA"))
+    session.budget = Budget(session.limits, clock=clock)
+    return session, clock
+
+
+def test_the_first_wrap_up_is_recorded_and_the_run_stays_completed(tmp_path):
+    session, clock = started(tmp_path, max_tool_calls=10, max_minutes=10)
+    run(session.call("read_page", {}))
+    assert session.document()["run"]["budget_used"]["wrap_up"] is None
+    clock.now = 9.2 * 60
+    assert "WRAP UP: time is at 90%" in result_text(run(session.call("read_page", {})))
+    session.budget.tool_calls = 8
+    assert "WRAP UP: tool calls is at 90%" in result_text(run(session.call("read_page", {})))
+    run(session.call("finish", FINISH))
+    document = document_of(session)["run"]
+    assert document["status"] == "completed"
+    assert document["budget_used"]["wrap_up"] == {"limit": "time", "tool_call": 2, "minutes": 9.2}
+    assert "told to wrap up near the time limit" in run_outputs(session.run_dir).report
+
+
+def test_a_wrap_up_stays_in_the_data_of_an_exhausted_run(tmp_path):
+    session, clock = started(tmp_path, max_minutes=10)
+    clock.now = 9 * 60
+    run(session.call("read_page", {}))
+    clock.now = 10 * 60
+    run(session.call("finish", FINISH))
+    document = document_of(session)["run"]
+    assert document["status"] == "budget_exhausted" and document["budget_used"]["exhausted"] == "time"
+    assert document["budget_used"]["wrap_up"] == {"limit": "time", "tool_call": 1, "minutes": 9.0}
+
+
+@pytest.mark.parametrize("used_before", [8, 9])  # finish is the call that reaches 90%, or the last one allowed
+def test_finish_itself_uses_up_no_limit(tmp_path, used_before):
+    session, clock = started(tmp_path, max_tool_calls=10)
+    session.budget.tool_calls = used_before
+    run(session.call("finish", FINISH))
+    assert "WRAP UP" not in result_text(run(session.call("read_page", {})))  # nor does a call after it
+    session.write_outputs()
+    document = document_of(session)["run"]
+    assert document["status"] == "completed"
+    assert (document["budget_used"]["exhausted"], document["budget_used"]["wrap_up"]) == (None, None)
+
+
+def test_the_time_after_finish_does_not_count(tmp_path):
+    session, clock = started(tmp_path, max_minutes=10)
+    restore = session._restore_language
+
+    async def slow_restore():
+        clock.now = 11 * 60
+        return await restore()
+
+    session._restore_language = slow_restore
+    clock.now = 8 * 60
+    run(session.call("finish", FINISH))
+    document = document_of(session)["run"]
+    assert document["status"] == "completed" and clock.now == 11 * 60
+    assert document["budget_used"]["minutes"] == 8.0 and document["budget_used"]["exhausted"] is None
+    assert "limit reached" not in run_outputs(session.run_dir).report
+
+
 def test_screenshots_count_against_their_own_limit(tmp_path):
     session = make_session(tmp_path, PsaOrg(), limits=Limits(max_screenshots=2))
     run(session.start("--role staff --lang fr:fr_CA"))

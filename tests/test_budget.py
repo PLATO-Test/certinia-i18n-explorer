@@ -39,6 +39,25 @@ def test_time_limit_uses_the_clock():
     assert budget.snapshot()["minutes"] == 10.0
 
 
+def test_after_stop_the_minutes_stand_still_and_no_limit_is_reached():
+    clock = Clock()
+    budget = Budget(Limits(max_minutes=10), clock=clock)
+    clock.now = 8 * 60
+    budget.stop()
+    clock.now = 20 * 60
+    budget.stop()  # the first one counts
+    budget.tool_calls = budget.limits.max_tool_calls
+    assert budget.minutes() == 8 and budget.wrap_up_limit() is None and budget.check_exhausted() is None
+
+
+def test_stop_keeps_a_limit_reached_before_it():
+    budget = Budget(Limits(max_screenshots=1), clock=Clock())
+    budget.screenshots = 1
+    budget.check_exhausted()
+    budget.stop()
+    assert budget.check_exhausted() == budget.snapshot()["exhausted"] == "screenshots"
+
+
 def test_first_limit_reached_wins():
     budget = Budget(Limits(max_tool_calls=5, max_screenshots=1), clock=Clock())
     budget.screenshots = 1

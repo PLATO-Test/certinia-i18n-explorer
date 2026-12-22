@@ -337,6 +337,7 @@ class Session:
                 line += "\n" + self.texts.msg("exhausted", limit=self._limit_name(exhausted))
             elif (wrap := self.budget.wrap_up_limit()):
                 line += "\n" + self.texts.msg("wrap_up", limit=self._limit_name(wrap))
+                self.budget.record_wrap_up(wrap)
             if not self.finished or name != "finish":
                 _append_line(blocks, line)
             for block in blocks:
@@ -389,7 +390,8 @@ class Session:
             "status": self.status(),
             "limits": self.limits.as_dict(),
             "budget_used": {"tool_calls": used["tool_calls"], "screenshots": used["screenshots"],
-                            "minutes": used["minutes"], "exhausted": used["exhausted"]},
+                            "minutes": used["minutes"], "exhausted": used["exhausted"],
+                            "wrap_up": self.budget.wrap_up},
             "finish_summary": self.summary,
             **self.finish_lists,
             "observed": self.observed,
@@ -811,6 +813,7 @@ class Session:
     async def _finish(self, args, seq):
         self.finished = True
         self.finished_after_limit = self.budget.exhausted is not None
+        self.budget.stop()
         self.finished_at = _now()
         self.summary = str(args.get("summary", ""))
         self.finish_lists, wrong = finish_lists(args, self.schema)

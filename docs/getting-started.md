@@ -205,7 +205,7 @@ minutes at the latest (`--max-minutes`): no summary after 30 minutes means somet
 | `--headed` | off | Shows the browser. Do not click or type in it. |
 | `--viewport` | `1920x1080` | Browser size. Runs with different sizes are not directly comparable. |
 
-Near a limit the agent wraps up and writes what it found.
+From 90% of a limit the agent is told to wrap up and write what it found. For full coverage, raise that limit.
 
 | Command | Model | Effort | |
 |---|---|---|---|
@@ -250,8 +250,10 @@ VS Code's preview (`Ctrl+Shift+V`) shows it with tables and screenshot links
 - **A review warning.** Findings come from an AI model: not deterministic, possibly wrong or incomplete. Someone
   who reads both English and the target language reviews each one before anyone acts on it.
 - **Run:** `Status` (`completed`; `budget exhausted` when it hit a limit; `incomplete` when it stopped early), the
-  two passes, `User's language ... restored`. Below it, if there are any: the **use case steps not done**, each with
-  the reason (`Status` says that there are some), and the **rows the agent deleted**. Both are what the agent reported.
+  two passes, `User's language ... restored`. `completed · told to wrap up near the time limit` is not a timeout: the
+  agent finished by itself, but may have left out steps to stay within the limit. Below the table, if there are any:
+  the **use case steps not done**, each with the reason (`Status` says that there are some), and the **rows the agent
+  deleted**. Both are what the agent reported.
 - **Summary:** findings by category (`missing_translation`, `mistranslation`, `terminology`, `plural`,
   `date_format`, ...) and severity.
 - **Findings:** per problem, the English and target-language texts, what is wrong, a suggested fix, the screenshot

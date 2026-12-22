@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:i18n-explorer:findings:4.1.0",
+  "$id": "urn:i18n-explorer:findings:4.2.0",
   "title": "i18n-explorer findings",
   "description": "The findings.json file written by one i18n-explorer run: run metadata and the localization problems the agent reported.",
   "type": "object",
@@ -33,7 +33,7 @@
         "finish_summary"
       ],
       "properties": {
-        "schema_version": { "const": "4.1.0" },
+        "schema_version": { "const": "4.2.0" },
         "run_id": {
           "type": "string",
           "minLength": 1,
@@ -95,7 +95,18 @@
             "minutes": { "type": "number", "minimum": 0 },
             "exhausted": {
               "enum": ["tool_calls", "screenshots", "time", null],
-              "description": "The first limit that reached 100%, if any."
+              "description": "The first limit that reached 100% before finish, if any."
+            },
+            "wrap_up": {
+              "type": ["object", "null"],
+              "description": "Added in 4.2.0. The first message that told the agent to wrap up, sent from 90% of a limit: the limit, and the tool call and minute it came with. Null when none was sent.",
+              "additionalProperties": false,
+              "required": ["limit", "tool_call", "minutes"],
+              "properties": {
+                "limit": { "enum": ["tool_calls", "screenshots", "time"] },
+                "tool_call": { "type": "integer", "minimum": 1 },
+                "minutes": { "type": "number", "minimum": 0 }
+              }
             }
           }
         },

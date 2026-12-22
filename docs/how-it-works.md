@@ -94,7 +94,8 @@ Tools: `navigate`, `click`, `fill`, `select`, `press`, `read_page`, `screenshot`
 - **Checkpoints.** `checkpoint` saves the page's text, URL and a screenshot, and returns the text as `read_page`
   does (so no extra `read_page` is needed), then, in pass 2, the English reference.
 - **Secrets.** The login link and tokens are removed from every result and trajectory line.
-- **Budget.** The server counts tool calls, screenshots and minutes, and ends the run's actions at 100%.
+- **Budget.** The server counts tool calls, screenshots and minutes up to `finish`, tells the agent to wrap up from
+  90% of a limit (the report says so), and ends the run's actions at 100%.
 - **Browser.** The same full Chromium build, headless or headed (`--headed`); 1920×1080 unless `--viewport` is
   given; timezone America/Toronto. The browser's own language (`navigator.language`, `Accept-Language`) follows the pass: `en-US` in pass 1, then the target locale (`--lang de:de_DE` gives `de-DE`, `fr:fr_CA` gives `fr-CA`); a new pass opens a new browser context. The page's language still comes from the Salesforce user.
 

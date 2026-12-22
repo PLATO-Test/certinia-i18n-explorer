@@ -65,8 +65,8 @@ claude plugin install certinia-i18n-explorer@certinia-i18n-explorer
 **You should see**:
 
 ```text
-√ Successfully added marketplace: certinia-i18n-explorer (declared in user settings)
-√ Successfully installed plugin: certinia-i18n-explorer@certinia-i18n-explorer (scope: user)
+√ Added marketplace: certinia-i18n-explorer (declared in user settings)
+√ Installed plugin: certinia-i18n-explorer@certinia-i18n-explorer (scope: user)
 ```
 
 `claude plugin list` shows the plugin with `Scope: user` and `Status: √ enabled`. It is installed for every
@@ -283,6 +283,9 @@ Certinia's stay English until the org adds translations.
 
 ## Update
 
+The plugin does not update itself. The newest version and what changed are
+at the top of [CHANGELOG.md](../CHANGELOG.md); yours is in the `plugin` row of `/i18n-setup doctor`.
+
 1. Close every Claude Code session (terminal and desktop app): a running session keeps the plugin's files in use.
 2. In PowerShell:
 
@@ -292,10 +295,10 @@ Certinia's stay English until the org adds translations.
    claude plugin update certinia-i18n-explorer@certinia-i18n-explorer
    ```
 
-   **You should see** `√ Successfully updated marketplace: certinia-i18n-explorer`, then `updated from <old> to
+   **You should see** `√ Updated marketplace: certinia-i18n-explorer`, then `updated from <old> to
    <new>` or `√ certinia-i18n-explorer is already at the latest version (<version>).`
-3. Start Claude Code in the working folder and wait until `/mcp` shows the plugin connected (the first start after
-   an update prepares the new version). `/i18n-setup doctor` shows the version in the `plugin` row.
+3. Start Claude Code in the working folder and wait until `/mcp` shows the plugin connected. The first start after
+   an update takes longer: it prepares the new version. `/i18n-setup doctor` shows the new version in the `plugin` row.
 
 ## Uninstall
 
@@ -307,7 +310,7 @@ Certinia's stay English until the org adds translations.
    claude plugin marketplace remove certinia-i18n-explorer
    ```
 
-   **You should see** `√ Successfully uninstalled plugin: ...` and `√ Successfully removed marketplace: ...`.
+   **You should see** `√ Uninstalled plugin: ...` and `√ Removed marketplace: ...`.
    The plugin's data folder (with the logins) goes with it. The working folder stays.
 
 ## Troubleshooting
@@ -319,6 +322,7 @@ paste it to whoever helps you.
 |---|---|
 | `claude`, `uv` or `git` `is not recognized` | Open a new PowerShell window (or restart the desktop app). |
 | `/i18n-setup` or `/i18n-explore` is unknown | `claude plugin list` must show the plugin enabled; else step 3. If another plugin has the same command: `/certinia-i18n-explorer:i18n-explore`. |
+| Another `/i18n-explore-...` command is unknown | It was removed, or your version is older than the command. Current commands: [Options](#options); changes: [CHANGELOG.md](../CHANGELOG.md); then [Update](#update). |
 | `/i18n-setup` cannot find the plugin's Python, or `doctor`: `environment` `fail` | The first start is not finished. Wait until `/mcp` shows the plugin connected; if it never does, restart Claude Code in the working folder. |
 | `/mcp`: the plugin failed | Reconnect it. On a slow connection the first start can miss Claude Code's 30 s: `/i18n-setup` sets `MCP_TIMEOUT` (5 minutes), then restart Claude Code. |
 | A run stops at once: "the plugin is still preparing" | The first start after an install or update is not finished. Wait a minute, run again. |

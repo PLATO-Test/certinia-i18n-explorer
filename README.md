@@ -26,6 +26,8 @@ claude plugin marketplace add https://github.com/PLATO-Test/certinia-i18n-explor
 claude plugin install certinia-i18n-explorer@certinia-i18n-explorer
 ```
 
+A new version: [Update](docs/getting-started.md#update).
+
 In Claude Code, in your own working folder:
 
 | Command | What it does |

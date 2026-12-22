@@ -13,7 +13,13 @@ sees only the first request of an HTTP redirect chain, so the page's URL is also
 navigation: a redirect that ended outside the lock is recorded as blocked, and the browser goes back
 to the page it was on. After every action it settles on Lightning's own signals (no visible spinner,
 no pending XHR/fetch, a DOM that stays the same for SETTLE_QUIET_S, content in <main>), up to a cap,
-and collects every toast the action raised. The frontdoor URL never leaves this module:
+and collects every toast the action raised. Playwright often reports no end for a request whose page, frame
+or document went away, and such a request must not hold up every later settle. So a request of a closed page
+or a detached frame does not count; and, for what that cannot see (the frame is still there, its document or
+worker is not), a settle first drops the requests sent longer ago than the cap: a stuck one costs one wait at
+the cap, two at most. The price: a request that really takes longer than the cap is waited for by the action
+that sent it, not again by the next one. A settle that ends at the cap names the requests in flight, for the
+trajectory only. The frontdoor URL never leaves this module:
 redact() strips login URLs and the token from any text a run records.
 """
 
@@ -161,6 +167,7 @@ OLD_UI_PATHS = ("/lightning/n/pse__time_entry/",)
 SETTLE_CAP_S = 30.0
 SETTLE_QUIET_S = 0.5
 SETTLE_POLL_S = 0.1
+MAX_SETTLE_REQUESTS = 5  # how many requests in flight a settle at the cap names
 LONG_POLL_PATHS = ("/cometd/",)  # streaming: always pending, not a sign of loading
 SECRET_URL = re.compile(r"(/secur/(?:frontdoor\.jsp|contentDoor))\?[^\s\"'<>\\]*", re.IGNORECASE)
 
@@ -261,6 +268,15 @@ def aura_succeeded(text: str) -> bool:
     return bool(actions) and all(isinstance(a, dict) and a.get("state") == "SUCCESS" for a in actions)
 
 
+def _is_gone(request) -> bool:
+    """Was the request's page closed or its frame removed? A frame Playwright does not know yet is not gone."""
+    try:
+        frame = request.frame
+    except Exception:  # a new tab's first moments
+        return False
+    return frame.page.is_closed() or frame.is_detached()
+
+
 @dataclass
 class ActionResult:
     url: str
@@ -303,7 +319,7 @@ class BrowserSession:
     page: Page | None = None
     _nav_count: int = 0
     _popups: list[Page] = field(default_factory=list)
-    _pending: set[Any] = field(default_factory=set)  # XHR/fetch requests in flight (Salesforce)
+    _pending: dict[Any, float] = field(default_factory=dict)  # XHR/fetch requests in flight -> when each was sent
     _secrets: tuple[str, ...] = ()
     origin: str = field(init=False)  # the Lightning app's origin
 
@@ -421,10 +437,14 @@ class BrowserSession:
 
     def _on_request(self, request) -> None:
         if request.resource_type in ("xhr", "fetch") and not any(p in request.url for p in LONG_POLL_PATHS):
-            self._pending.add(request)
+            self._pending[request] = time.monotonic()
 
     def _on_request_done(self, request) -> None:
-        self._pending.discard(request)
+        self._pending.pop(request, None)
+
+    def _in_flight(self) -> list[Any]:
+        """The pending requests whose page and frame are still there, oldest first."""
+        return [request for request in self._pending if not _is_gone(request)]
 
     # -- helpers -----------------------------------------------------------
     def same_origin(self, url: str) -> bool:
@@ -473,6 +493,8 @@ class BrowserSession:
         """Wait until Lightning has rendered: see _waiting_for. A quiet DOM alone is not enough
         (the spike got an empty page): Lightning can sit still for seconds while Apex answers."""
         started = time.monotonic()
+        # only here: a request sent shortly before this settle's cap is still waited for by the next one
+        self._pending = {r: sent for r, sent in self._pending.items() if started - sent <= self.settle_cap_s}
         signature, changed = None, started
         while True:
             try:
@@ -487,7 +509,12 @@ class BrowserSession:
             if not waiting:
                 return {"settled": True, "ms": elapsed_ms}
             if now - started >= self.settle_cap_s:
-                return {"settled": False, "ms": elapsed_ms, "waiting_for": waiting}
+                settle = {"settled": False, "ms": elapsed_ms, "waiting_for": waiting}
+                if requests := self._in_flight()[:MAX_SETTLE_REQUESTS]:
+                    settle["requests"] = [  # no query and no body: they can hold tokens
+                        {"method": r.method, "url": re.split(r"[?#]", r.url)[0], "age_s": round(now - self._pending[r], 1)}
+                        for r in requests]
+                return settle
             await asyncio.sleep(SETTLE_POLL_S)
 
     def _waiting_for(self, state: dict[str, Any] | None, quiet_s: float) -> list[str]:
@@ -496,7 +523,7 @@ class BrowserSession:
         waiting = []
         if state["spinner"]:
             waiting.append("spinner")
-        if self._pending:
+        if self._in_flight():
             waiting.append("requests")
         if quiet_s < SETTLE_QUIET_S:
             waiting.append("dom")

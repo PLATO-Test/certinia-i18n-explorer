@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.19.1] - 2026-12-22
+
+### Fixed
+
+- After a tab, an iframe or a page was closed or left with a request in flight, every later action could take 30 s:
+  the browser often reports no end for such a request, and the server kept waiting for it. A request of a closed page
+  or a removed frame no longer counts, and a wait starts without the requests sent more than 30 s before it.
+
+### Added
+
+- When the page was still loading at the 30 s cap, `trajectory.jsonl` names the requests in flight (`settle.requests`:
+  method, URL without its query, age; the oldest 5).
+
 ## [0.19.0] - 2026-12-21
 
 ### Added

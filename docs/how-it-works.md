@@ -77,7 +77,8 @@ Tools: `navigate`, `click`, `fill`, `select`, `press`, `read_page`, `screenshot`
   (`/lightning/n/pse__Time_Entry`; the timesheet is the Time Entry tab of the home page) are refused,
   also after a redirect or through a link.
 - **Settle.** After every action the server waits until no spinner is visible, no XHR is in flight, the page
-  has stopped changing and `<main>` has content, with a 30 s cap.
+  has stopped changing and `<main>` has content, with a 30 s cap. A request of a closed page or a removed frame,
+  or one sent more than 30 s before the wait began, does not count.
 - **Toasts.** Toasts disappear in seconds; the server collects them and adds them to the result of the action.
 - **Native dialogs.** A browser `alert`, `confirm`, `prompt` or "leave this page?" (`beforeunload`) that an action
   raises is accepted, as a person who meant the action would (a prompt keeps its default text). The result of
@@ -108,7 +109,8 @@ line, what was found and what to write instead. See [Write your use case](gettin
 
 After every recorded finding and at `finish`, the server rewrites `findings.json` and `report.md` in the run
 folder, next to `trajectory.jsonl` (every call, with its arguments, result, page URL and language, pass, toasts
-and budget), `checkpoints/` and `screenshots/`. The preset, model and effort level are recorded from the start
+and budget; when the page was still loading at the 30 s cap, also the requests in flight, without their query),
+`checkpoints/` and `screenshots/`. The preset, model and effort level are recorded from the start
 as configured. When the agent stops, the `SubagentStop` hook passes the agent's name, effort level and
 transcript to the server, which counts the API responses per model and effort level there, and
 rewrites both files; a value that cannot be read is "not observed". Coverage comes from the

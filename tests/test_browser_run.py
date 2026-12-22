@@ -1,16 +1,19 @@
 """The browser in a Salesforce run, on a local server that imitates the frontdoor redirect and a Lightning page
 (a spinner, then content after a slow request; a toast; native dialogs; a tall page): the lock, settle, toasts,
-the browser locale per pass, and the frontdoor URL kept out of every output. Needs Chromium, not Salesforce and
-not the internet."""
+requests whose page or frame is gone, the browser locale per pass, and the frontdoor URL kept out of every
+output. Needs Chromium, not Salesforce and not the internet."""
 
 import asyncio
+import threading
 import time
+from contextlib import asynccontextmanager
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
 from certinia_i18n_explorer import server as server_module
-from certinia_i18n_explorer.browser import BrowserSession
+from certinia_i18n_explorer.browser import BrowserSession, Target
 from certinia_i18n_explorer.server import Explorer
 from certinia_i18n_explorer.texts import load_texts
 from helpers import (Handler, LightningSite, assert_no_secrets, isolated_environment, local_org, only_run, run_outputs,
@@ -300,3 +303,213 @@ def test_select_page_info_a_truncated_read_and_a_clipped_full_page_screenshot(sa
     assert (shot["full_page"], shot["clipped"]) == (True, True)
     png = (run_dir / shot["screenshot"]).read_bytes()
     assert int.from_bytes(png[20:24], "big") == 7900  # the PNG's height: the model's limit, not the page's
+
+
+# -- a request whose page or frame is gone -----------------------------------
+# Chromium often reports no end for such a request, so settle must not wait for it. The site answers /hold only when
+# the test releases it. 127.0.0.1 and localhost are two sites for Chromium, both of the org here.
+CAP_S = 4.0
+HOLD_PAGE = """<!doctype html><html lang=en><title>Hold</title><body><main><h1>Timesheet Entry</h1>
+<p id=state>Nothing saved yet</p><button>Go</button>
+<button onclick="save('/hold?save')">Save</button>
+<button onclick="save('/hold?push'); history.pushState({}, '', '/lightning/page/pushed')">Push</button>
+<button onclick="window.open('/lightning/page/tab', 'tab')">Tab</button>
+<button onclick="document.querySelector('iframe').remove()">Remove</button></main>
+<script>function save(url) {
+  fetch(url, {method: 'POST'}).then(() => { document.getElementById('state').textContent = 'Saved'; });
+}</script>__SCRIPT__</body></html>"""
+KEEP_SENDING = "setInterval(() => fetch('/hold?again'), 50)"
+
+
+class HoldSite(LightningSite):
+    arrived: threading.Event  # a /hold request has reached the server
+    release: threading.Event  # answer them
+    pages = {f"/lightning/page/{name}": HOLD_PAGE.replace("__SCRIPT__", f"<script>{script}</script>") for name, script in {
+        "home": "",
+        "tab": f"if (window.name === 'tab') {KEEP_SENDING}",  # not when the main page opens the tab's URL
+        "framed": "const f = document.createElement('iframe'); document.body.append(f);"
+                  "f.src = `http://localhost:${location.port}/lightning/page/frame`",
+        "frame": "fetch('/hold?frame')"}.items()}
+
+    def do_GET(self):
+        if self.path.startswith("/hold"):
+            self.arrived.set()
+            self.release.wait(60)
+            try:
+                self.send_body("{}", "application/json")
+            except OSError:  # its page is gone
+                pass
+        else:
+            super().do_GET()
+
+    do_POST = do_GET
+
+
+@asynccontextmanager
+async def hold_session(path="home"):
+    """A browser on a HoldSite of its own, with the page loaded but not settled."""
+    held = type("Held", (HoldSite,), {"arrived": threading.Event(), "release": threading.Event()})
+    with serve(held) as site:
+        org = replace(local_org(site), hosts=frozenset({"127.0.0.1", "localhost"}))
+        session = BrowserSession(base_url=f"{site}/lightning/page/home", messages=load_texts(), org=org, settle_cap_s=CAP_S)
+        await session.start()
+        try:
+            await session.page.goto(f"{site}/lightning/page/{path}")
+            yield session, held
+        finally:
+            held.release.set()
+            await session.close()
+
+
+async def arrived(held) -> None:
+    assert await asyncio.to_thread(held.arrived.wait, 20), "no /hold request reached the server"
+
+
+async def click(session, name: str):
+    return await session.click(Target(role="button", name=name))
+
+
+async def settle_of(session, action) -> dict:
+    await action
+    return session.last_settle
+
+
+async def waits_until_released(session, held, action) -> dict:
+    """The settle of an action that must wait for the held request: it is still waiting long after the page went
+    quiet (0.5 s), and ends once the request is answered."""
+    task = asyncio.ensure_future(settle_of(session, action))
+    await arrived(held)
+    done, _ = await asyncio.wait({task}, timeout=1.5)
+    held.release.set()
+    settle = await task
+    assert not done, f"the settle did not wait for the request: {settle}"
+    return settle
+
+
+def run_cases(*cases) -> None:
+    """Run the cases at the same time; report every one that failed."""
+    async def scenario():
+        return await asyncio.gather(*(case() for case in cases), return_exceptions=True)
+
+    failed = [f"{case.__name__}: {error!r}" for case, error in zip(cases, asyncio.run(scenario())) if error]
+    assert not failed, "\n".join(failed)
+
+
+@pytest.mark.browser
+def test_settle_does_not_wait_for_the_requests_of_a_closed_tab():
+    async def closed_tab():
+        async with hold_session() as (session, _):
+            began = time.monotonic()
+            result = await click(session, "Tab")  # settles on the open tab's requests, then closes it and opens its URL
+            assert time.monotonic() - began >= CAP_S  # the open tab's requests count
+            assert result.popup and result.popup.endswith("/lightning/page/tab"), result
+            assert session.page.url == result.popup and session.page.context.pages == [session.page]
+            settles = [session.last_settle, await settle_of(session, click(session, "Go"))]
+            assert all(s["settled"] for s in settles), settles
+
+    run_cases(closed_tab)
+
+
+@pytest.mark.browser
+def test_settle_does_not_wait_for_the_requests_of_the_old_context():
+    async def new_locale():
+        async with hold_session() as (session, held):
+            old = session.page
+            await old.evaluate(f"() => {{ {KEEP_SENDING} }}")
+            await arrived(held)
+            await session.set_locale("fr-CA")
+            assert old.is_closed()
+            settle = await settle_of(session, session.navigate("/lightning/page/home"))
+            assert settle["settled"], settle
+
+    run_cases(new_locale)
+
+
+@pytest.mark.browser
+def test_settle_does_not_wait_for_the_requests_of_a_frame_that_is_gone():
+    async def frame_removed():
+        async with hold_session("framed") as (session, held):
+            await arrived(held)
+            settle = await settle_of(session, click(session, "Remove"))
+            assert len(session.page.frames) == 1
+            assert settle["settled"], settle
+
+    async def page_left():
+        async with hold_session("framed") as (session, held):
+            await arrived(held)
+            settle = await settle_of(session, session.navigate("/lightning/page/home"))
+            assert len(session.page.frames) == 1
+            assert settle["settled"], settle
+
+    run_cases(frame_removed, page_left)
+
+
+@pytest.mark.browser
+def test_a_request_of_a_page_left_for_another_site_costs_one_settle_at_the_cap():
+    async def other_site():
+        async with hold_session() as (session, held):
+            await session.page.evaluate("() => { fetch('/hold?left') }")
+            await arrived(held)
+            other = session.page.url.replace("127.0.0.1", "localhost")
+            first = await settle_of(session, session.navigate(other))
+            assert session.page.url == other
+            second = await settle_of(session, click(session, "Go"))
+            assert (first["settled"], first.get("waiting_for")) == (False, ["requests"]), first
+            assert second["settled"], second
+
+    run_cases(other_site)
+
+
+@pytest.mark.browser
+def test_settle_waits_for_the_requests_of_the_page_and_its_frames():
+    async def save():
+        async with hold_session() as (session, held):
+            settle = await waits_until_released(session, held, click(session, "Save"))
+            assert settle["settled"] and await session.page.inner_text("#state") == "Saved", settle
+
+    async def push_state():
+        async with hold_session() as (session, held):
+            settle = await waits_until_released(session, held, click(session, "Push"))
+            assert session.page.url.endswith("/lightning/page/pushed")
+            assert settle["settled"] and await session.page.inner_text("#state") == "Saved", settle
+
+    async def frame_of_another_site():
+        async with hold_session("framed") as (session, held):
+            settle = await waits_until_released(session, held, click(session, "Go"))
+            assert len(session.page.frames) == 2
+            assert settle["settled"], settle
+
+    run_cases(save, push_state, frame_of_another_site)
+
+
+@pytest.mark.browser
+def test_a_request_sent_shortly_before_the_cap_is_still_waited_for_by_the_next_settle():
+    async def young_request():
+        async with hold_session() as (session, held):
+            await session.page.evaluate("(ms) => { fetch('/hold?old'); setTimeout(() => save('/hold?young'), ms) }",
+                                        (CAP_S - 1.5) * 1000)
+            first = await settle_of(session, click(session, "Go"))
+            assert (first["settled"], first.get("waiting_for")) == (False, ["requests"]), first
+            assert [r["method"] for r in first["requests"]] == ["GET", "POST"], first
+            second = await waits_until_released(session, held, click(session, "Go"))
+            assert second["settled"] and await session.page.inner_text("#state") == "Saved", second
+
+    run_cases(young_request)
+
+
+@pytest.mark.browser
+def test_a_settle_at_the_cap_names_the_requests_in_flight():
+    async def named():
+        async with hold_session() as (session, held):
+            site = session.origin
+            await session.page.evaluate("() => { for (let i = 0; i < 6; i++) fetch(`/hold/${i}?token=x`) }")
+            capped = await settle_of(session, click(session, "Save"))
+            assert capped["waiting_for"] == ["requests"], capped
+            requests = capped["requests"]  # the oldest 5 of 7, without the query
+            assert [(r["method"], r["url"]) for r in requests] == [("GET", f"{site}/hold/{i}") for i in range(5)]
+            assert all(CAP_S <= r["age_s"] < 60 for r in requests), requests
+            held.release.set()
+            completed = await settle_of(session, click(session, "Go"))
+            assert completed["settled"] and "requests" not in completed, completed
+
+    run_cases(named)

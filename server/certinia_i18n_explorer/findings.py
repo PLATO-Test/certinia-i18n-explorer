@@ -19,11 +19,12 @@ if TYPE_CHECKING:  # imported when a run starts: the server answers Claude Code 
     import jsonschema
 
 SCHEMA_FILE = Path(__file__).parent / "schema" / "findings.schema.json"
-SCHEMA_VERSION = "4.0.0"
+SCHEMA_VERSION = "4.1.0"
 SERVER_FIELDS = ("id", "evidence", "pass", "pass_lang", "checkpoint_pass")
 AGENT_FIELDS = ("category", "severity", "locale", "element", "target_text", "en_text",
                 "suggested_fix", "description")
 OPTIONAL_FIELDS = ("checkpoint",)  # an agent field a run without passes does not have
+FINISH_LISTS = ("skipped_steps", "deleted_rows")  # what finish takes besides the summary
 
 
 # read_page shows a testid as `[testid=X]` after the role (`img [testid=X]`), and action
@@ -66,6 +67,26 @@ def field_errors(validator: jsonschema.Draft202012Validator, report: Any) -> lis
         if text not in messages:
             messages.append(text)
     return messages
+
+
+def finish_schemas(schema: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The schemas of the lists the agent gives finish, as findings.json holds them."""
+    return {name: schema["$defs"]["run"]["properties"][name] for name in FINISH_LISTS}
+
+
+def finish_lists(args: dict[str, Any], schema: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+    """(the valid lists, name -> what is wrong with a missing or malformed one). Nothing is raised: finish ends the
+    run whatever it was given, and the report says which list the agent did not report. The message names the field
+    and the rule it breaks, never the value: a cut value could hold the part of a token that redaction cannot see."""
+    valid, wrong = {}, {}
+    for name, definition in finish_schemas(schema).items():
+        if name not in args:
+            wrong[name] = "missing"
+        elif error := next(_validator(definition).iter_errors(args[name]), None):
+            wrong[name] = f"{error.json_path}: {error.validator} {error.validator_value}"
+        else:
+            valid[name] = args[name]
+    return valid, wrong
 
 
 def normalize_element(element: str | None) -> str | None:

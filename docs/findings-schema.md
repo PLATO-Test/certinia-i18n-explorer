@@ -2,14 +2,15 @@
 
 `findings.json` in every run folder follows the JSON Schema
 [`server/certinia_i18n_explorer/schema/findings.schema.json`](../server/certinia_i18n_explorer/schema/findings.schema.json)
-(draft 2020-12, `$id` `urn:i18n-explorer:findings:4.0.0`).
+(draft 2020-12, `$id` `urn:i18n-explorer:findings:4.1.0`).
 
-**Current version: 4.0.0.** The version is in `run.schema_version`. It follows semantic
+**Current version: 4.1.0.** The version is in `run.schema_version`. It follows semantic
 versioning: a new optional field is a minor version; a removed, renamed or retyped field,
 or a new required one, is a major version; a change of descriptions only is a patch. Changes are listed in the [changelog](../CHANGELOG.md).
 
 | Version | Plugin | Change |
 |---|---|---|
+| 4.1.0 | 0.19.0 | New optional `run` fields `skipped_steps` (the use case steps the agent did not do, with the reason) and `deleted_rows` (the rows it deleted). Existing fields are unchanged. |
 | 4.0.0 | 0.15.0 | Removed `target_url` and `en_url` from a finding: Timesheet Entry is a single-page app, so the page URL did not say where a finding is. A finding is located by `pass`, `checkpoint`, `evidence` (screenshot and trajectory step) and `element`. A document with either field does not validate against 4.0.0. `run.base_url` stays. |
 | 3.1.1 | 0.12.0 | Descriptions only: the base-URL mode for a public site is gone, so `typed_origin` is always the org's My Domain and `effective_origin` its Lightning app. Documents are unchanged. |
 | 3.1.0 | 0.11.0 | New optional `run.passes[].browser_locale`: the browser context's locale in that pass (`en-US`, `fr-CA`); its `Accept-Language` header carries the same value. |
@@ -35,7 +36,7 @@ or a new required one, is a major version; a change of descriptions only is a pa
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schema_version` | `"4.0.0"` | Version of this schema. |
+| `schema_version` | `"4.1.0"` | Version of this schema. |
 | `run_id` | string | Also the run folder's name: `<YYYYMMDD-HHMMSS>-<host>[-<port>]`, local time. |
 | `plugin_version` | string | Version of the plugin that produced the run. |
 | `preset` | `default`, `quick`, `opus-low` or `opus-medium` | Since 1.1.0; `opus-low` and `opus-medium` since 1.4.0. The preset the run was started with: `default` (`/i18n-explore`), `quick` (`/i18n-explore-quick`), `opus-low` (`/i18n-explore-opus-low`) or `opus-medium` (`/i18n-explore-opus-medium`). |
@@ -51,6 +52,8 @@ or a new required one, is a major version; a change of descriptions only is a pa
 | `limits` | object | `max_tool_calls`, `max_screenshots`, `max_minutes`. |
 | `budget_used` | object | `tool_calls`, `screenshots`, `minutes`, and `exhausted`: the first limit that reached 100% (`tool_calls`, `screenshots`, `time`) or null. Calls refused after the limit are counted too. |
 | `finish_summary` | string or null | The agent's own summary of what it covered. |
+| `skipped_steps` | object[] | Since 4.1.0. The steps of the use case the agent did not do, or did only in part, as it reported them to `finish`: `passes` (`[1]`, `[2]` or `[1, 2]`; `[1]` in a run with one pass), `step` (as the use case writes it) and `reason`. Empty: none. Absent: `finish` was not called or gave no valid list. |
+| `deleted_rows` | object[] | Since 4.1.0. The timesheet rows the agent deleted, as it reported them to `finish`: `passes`, `row` (the row's text) and `saved` (whether it had been saved). Empty or absent as above. The timecards the cleanup deleted are in `passes[].deleted_timecards`. |
 | `observed` | object or null | Since 1.1.0. What the agent actually ran on; see [below](#runobserved). Null until the agent stops, and when nothing was recorded. |
 | `browser` | object or null | Since 1.2.0. The browser the run used; see [below](#runbrowser). The server writes the run's files only once the browser has started, so it is always set; the schema allows null. |
 | `target` | object | Since 3.0.0. A run with two passes: the target language, so a reader knows what `target` means in the findings: `language` (the User language key, `de`), `locale` (`de_DE`) and `name` (English name from `languages.yaml`: `German`; the key itself if the file has none). `report.md` takes the language name and the `DE` label of its fields from it. Absent in a run without passes; the report then says "the target language" and `TARGET`. |

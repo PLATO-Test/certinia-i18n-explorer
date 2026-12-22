@@ -4,8 +4,10 @@ from pathlib import Path
 import jsonschema
 import pytest
 
-from certinia_i18n_explorer.findings import AGENT_FIELDS, FindingStore, load_schema, normalize_element, validate_document
+from certinia_i18n_explorer.findings import (AGENT_FIELDS, FINISH_LISTS, FindingStore, load_schema, normalize_element,
+                                             validate_document)
 from certinia_i18n_explorer.options import PRESETS
+from certinia_i18n_explorer.session import input_schemas
 from certinia_i18n_explorer.texts import load_texts
 
 VALID = {
@@ -142,7 +144,16 @@ def test_an_invalid_browser_is_rejected(change):
         validate_document(_document_with(dict(BROWSER, **change)), load_schema())
 
 
-def test_the_schema_version_is_4_0_0():
+def test_the_lists_of_finish_are_optional_in_a_document_and_required_by_the_tool():
     document = _document_with(None)
-    assert document["run"]["schema_version"] == "4.0.0"
-    assert load_schema()["$id"] == "urn:i18n-explorer:findings:4.0.0"
+    for name in FINISH_LISTS:
+        del document["run"][name]
+    validate_document(document, load_schema())
+    finish = input_schemas(load_schema())["finish"]
+    assert finish["required"] == ["summary", *FINISH_LISTS] == list(finish["properties"])
+
+
+def test_the_schema_version_is_4_1_0():
+    document = _document_with(None)
+    assert document["run"]["schema_version"] == "4.1.0"
+    assert load_schema()["$id"] == "urn:i18n-explorer:findings:4.1.0"

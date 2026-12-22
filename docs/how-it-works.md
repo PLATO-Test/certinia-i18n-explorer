@@ -41,7 +41,8 @@ be open side by side: the passes run one after the other, and the server compare
 3. **`next_pass`.** The server cleans the week again, switches the user to the target language and reopens
    Salesforce. The agent repeats the use case with the same checkpoint names; a checkpoint returns the
    page text and the English text of that state as a reference.
-4. **`finish`** ends the run with the agent's summary and **restores** the user's own language and locale.
+4. **`finish`** ends the run with the agent's summary, the use case steps it did not do and the rows it
+   deleted, and **restores** the user's own language and locale.
    The restore also happens when the agent stops without `finish`, on an error and at shutdown. If it
    fails, the report and `findings.json` say so, and the next run with `--lang` refuses to start.
 
@@ -58,7 +59,8 @@ before the first write, and writes are by Ids the scan found. See [What a run ch
 
 The agent is a QA tester for the target language of Certinia PSA. The use case decides what it does;
 its prompt fixes what it may change (Save; Submit only if the use case says so; never Recall, Approve or
-Reject; never another week; delete only a task row it added before the first Save) and how it works: start
+Reject; never another week; delete only the rows the use case says, or an unsaved row it added that blocks a
+Save) and how it works: start
 with `read_page`, move by clicking what it shows, take a screenshot only when layout matters. It has no
 access to files, the shell or the web outside the browser. The four agents (`explorer`, `explorer-quick`,
 `explorer-opus-low`, `explorer-opus-medium`) have the same instructions and tools; only the model and the
@@ -111,6 +113,8 @@ as configured. When the agent stops, the `SubagentStop` hook passes the agent's 
 transcript to the server, which counts the API responses per model and effort level there, and
 rewrites both files; a value that cannot be read is "not observed". Coverage comes from the
 trajectory: per pass the checkpoints, the dialogs by title, the toasts and the counts of calls, not what was missed.
+The steps not done and the rows deleted are the agent's word (`finish`): the server does not recognise a Delete.
+`finish` ends the run also when a list is missing or malformed; the report then says it was not reported.
 
 ## The server's start
 

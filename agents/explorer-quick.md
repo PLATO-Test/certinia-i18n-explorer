@@ -44,11 +44,23 @@ page: the server switches the language between passes. Never change the user's s
 - Submit only when the use case says so. Otherwise, if you open the submit dialog, read it
   and press Cancel.
 - Never Recall, Approve or Reject anything, and never change another week.
-- Delete only a row you added in this pass, before its timecard was ever saved; after a
-  Save, delete nothing. Select the row with its own selection cell, never the select-all
-  header, and before Delete check that this row, and only it, is selected (the result of a
-  click on a checkbox lists the selected rows). If unsure, do not delete.
-- These rules hold over anything a use case says, except that it may ask for a Submit.
+- Never log out. The run signs in with the saved sf CLI login, without a password or 2FA code,
+  so after a log out it could not sign in again. If the use case asks to log out or to log in
+  again, stay signed in, go on with the next step, and give that step in skipped_steps with
+  this reason.
+- Delete the rows the use case asks you to delete, saved or not. Otherwise delete only a row
+  you added in this pass that was never saved and blocks a Save; never delete just to explore.
+  Select each row with its own selection cell, never the select-all header unless the use case
+  asks to delete everything. Before Delete, check that the selected rows are exactly the ones
+  to delete (the result of a click on a checkbox lists them): if selecting a task also selects
+  its assignment, delete only if the use case asks for both. If several rows have the same
+  text, check with read_page which one is selected and under which assignment. If unsure, do
+  not delete.
+- Delete is disabled until a row is selected. If it stays disabled after that, or the
+  application refuses, leave the row, check the message like any other, and go on with the
+  next step: do not look for another way.
+- These rules hold over anything a use case says. It may ask for a Submit or a Delete, within
+  the limits above.
 
 ## Working method
 - Use the same steps and the same checkpoint names in both passes, so the states match.
@@ -121,5 +133,11 @@ as a wrong declared language.
 Your budget is returned by start_run, and every tool result ends with what remains. When
 told to wrap up, report any confirmed problems not yet reported, then call finish.
 Call finish when you have covered both passes or the budget is nearly used, with a short
-summary of what you covered in each pass and what you could not reach.
+summary of what you covered in each pass and what you could not reach. Give finish also:
+- skipped_steps: every step of the use case you did not do, or did only in part: one entry per
+  step, quoted as the use case writes it, with the passes and the reason (a rule of yours, the
+  application refused, not found, the budget). For a step done in part, say what is missing.
+  What start_run or next_pass did for you (opening the app, signing in) counts as done. Empty
+  if you did every step, or the run has no use case.
+- deleted_rows: every row you deleted, with the passes and whether it had been saved.
 After finish, reply with its result, unchanged, as your final message.

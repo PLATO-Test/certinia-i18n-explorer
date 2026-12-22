@@ -165,8 +165,11 @@ Replace `<your assignment>` and `<your task>`, including the `<>`, by names the 
 - The body says what to do, in plain words. The tool does it in English, then in the target language.
 - Not in the file: the start page (always the Salesforce home page), what to check (always every kind of
   localization problem), the language (given when you start the run).
-- The tool submits only when the use case says so. It never recalls, approves or rejects, and never goes to other
-  weeks or to Setup.
+- The tool submits, and deletes saved rows, only when the use case says so. It never recalls, approves or rejects,
+  and never goes to other weeks or to Setup.
+- The tool never logs out: a run signs in with the saved `sf` CLI login, without a password or 2FA code, so after a
+  logout it could not sign in again. It skips a "log out and log in again" step, goes on in the same session, and the
+  report lists the step under **Use case steps not done**, with this explanation below the table.
 - A line such as `Requires: ...` notes the data that must exist; it is for people.
 
 More use cases: more files (`UC-02.md`, ...). The `use cases` row of `/i18n-setup doctor` checks them and
@@ -215,10 +218,13 @@ All four take the same options; results depend on the model and effort.
 
 ### What a run changes in the sandbox
 
-Only the run user's own data, in the **current week**:
+Timecards of the **current week** only, with the run user's own permissions:
 
 - The agent creates and saves timecards, and submits them when the use case says so.
-- With `--lang`, **before each pass the tool empties the week:**
+- The agent deletes the rows the use case tells it to delete, saved ones too, if Salesforce lets the user. On its own
+  it deletes only an unsaved row it added that blocks a Save. Without `--lang` the week is not emptied first, so the use
+  case can also delete a row that was there before the run.
+- With `--lang`, **before each pass the tool empties the user's own week:**
 
   | Status | Action |
   |---|---|
@@ -244,7 +250,8 @@ VS Code's preview (`Ctrl+Shift+V`) shows it with tables and screenshot links
 - **A review warning.** Findings come from an AI model: not deterministic, possibly wrong or incomplete. Someone
   who reads both English and the target language reviews each one before anyone acts on it.
 - **Run:** `Status` (`completed`; `budget exhausted` when it hit a limit; `incomplete` when it stopped early), the
-  two passes, `User's language ... restored`.
+  two passes, `User's language ... restored`. Below it, if there are any: the **use case steps not done**, each with
+  the reason (`Status` says that there are some), and the **rows the agent deleted**. Both are what the agent reported.
 - **Summary:** findings by category (`missing_translation`, `mistranslation`, `terminology`, `plural`,
   `date_format`, ...) and severity.
 - **Findings:** per problem, the English and target-language texts, what is wrong, a suggested fix, the screenshot

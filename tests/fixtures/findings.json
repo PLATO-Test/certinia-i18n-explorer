@@ -1,6 +1,6 @@
 {
   "run": {
-    "schema_version": "4.0.0",
+    "schema_version": "4.1.0",
     "run_id": "20261209-100000-example.my.salesforce.com",
     "plugin_version": "0.12.0",
     "preset": "default",
@@ -16,6 +16,8 @@
     "limits": { "max_tool_calls": 120, "max_screenshots": 20, "max_minutes": 25.0 },
     "budget_used": { "tool_calls": 97, "screenshots": 6, "minutes": 21.5, "exhausted": null },
     "finish_summary": "Followed UC-01 in English, then in French: the timecard, its validation and the submit dialog.",
+    "skipped_steps": [],
+    "deleted_rows": [],
     "observed": {
       "source": "subagent_stop_hook",
       "recorded_at": "2026-12-09T10:21:33-05:00",

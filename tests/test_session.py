@@ -40,7 +40,8 @@ def two_pass_run(tmp_path_factory):
         r["next_again"] = await session.call("next_pass", {})
         r["finding"] = await session.call("report_finding", reported)
         r["bad_finding"] = await session.call("report_finding", dict(reported, checkpoint="nope"))
-        r["finish"] = await session.call("finish", {"summary": f"done {MANAGER_TOKEN}"})  # the Reject's token
+        r["finish"] = await session.call("finish", {  # the Reject's token
+            "summary": f"done {MANAGER_TOKEN}", "skipped_steps": [], "deleted_rows": []})
         return r
 
     with isolated_environment(folder):  # a module fixture runs before conftest.py's autouse one
@@ -148,7 +149,7 @@ def test_an_expired_token_is_refreshed_once_and_the_run_goes_on(tmp_path):
     assert set(session.passes.secrets()) == {FAKE_TOKEN, MANAGER_TOKEN, refreshed}
     call_ok(session, "checkpoint", {"name": "timecard-empty"})  # the page shows the refreshed token
     assert refreshed in run(session.browser.read_page(1000))
-    call_ok(session, "finish", {"summary": "s"})
+    call_ok(session, "finish", {"summary": "s", "skipped_steps": [], "deleted_rows": []})
     assert org.pair == Pair("de", "de_DE")
     assert_no_secrets(tmp_path / "run", (refreshed, FAKE_TOKEN))
 
@@ -177,7 +178,7 @@ def test_every_exit_restores_the_language(tmp_path, exit_path):
         run(session.call("next_pass", {}))
         assert org.pair == Pair("fr", "fr_CA")
     if exit_path == "finish":
-        run(session.call("finish", {"summary": "s"}))
+        run(session.call("finish", {"summary": "s", "skipped_steps": [], "deleted_rows": []}))
     elif exit_path == "end_passes":
         run(session.end_passes())
     else:
@@ -240,7 +241,7 @@ def test_an_english_finding_in_pass_two_names_its_pass_one_checkpoint(tmp_path):
     refused = result_text(run(session.call("report_finding", french)))  # a French finding: its own pass only
     assert "'submit-dialog' is not a checkpoint of this pass (checkpoints: home)" in refused, refused
     assert "recorded (finding 4)" in result_text(run(session.call("report_finding", dict(french, checkpoint="home"))))
-    call_ok(session, "finish", {"summary": "done"})
+    call_ok(session, "finish", {"summary": "done", "skipped_steps": [], "deleted_rows": []})
 
     findings = run_outputs(tmp_path / "run").document["findings"]
     assert [(f["pass"], f["checkpoint"], f["checkpoint_pass"]) for f in findings] == [
@@ -276,7 +277,7 @@ def test_a_run_cleans_every_status_and_says_so(tmp_path):
     second = result_text(run(session.call("next_pass", {})))
     assert "1 Approved adjusted to Canceled" in second and session.browser.adjusted_in == "en_US:en_CA"
     assert org.pair == Pair("fr", "fr_CA")
-    call_ok(session, "finish", {"summary": "s"})
+    call_ok(session, "finish", {"summary": "s", "skipped_steps": [], "deleted_rows": []})
     document = run_outputs(tmp_path / "run").document
     first = document["run"]["passes"][0]
     assert (first["deleted_timecards"], first["rejected_timecards"], first["adjusted_timecards"],
@@ -342,9 +343,35 @@ def test_a_run_without_lang_has_an_api_token_too_and_no_output_holds_it_or_the_l
     run(session.start("--role staff"))
     shown = call_ok(session, "read_page", {})
     assert FAKE_TOKEN not in shown and FRONTDOOR_SECRET not in shown and "[redacted]" in shown
-    call_ok(session, "finish", {"summary": f"done {FAKE_TOKEN} {FRONTDOOR_URL}"})
+    call_ok(session, "finish", {"summary": f"done {FAKE_TOKEN} {FRONTDOOR_URL}", "skipped_steps": [], "deleted_rows": []})
     assert [c[0] for c in singleaccess(org)] == ["ts-staff"] and org.token_fetches == {"ts-staff": 1}
     assert_no_secrets(tmp_path / "run", (FAKE_TOKEN, FRONTDOOR_SECRET, "frontdoor.jsp?otp"))
+
+
+def test_the_lists_of_finish_reach_the_result_and_both_outputs_without_a_token(tmp_path):
+    org = PsaOrg(language="de", locale="de_DE")
+    session = make_session(tmp_path, org)
+    run(session.start("--role staff --lang fr:fr_CA"))
+    call_ok(session, "next_pass", {})
+    result = call_ok(session, "finish", {
+        "summary": "s", "skipped_steps": [{"passes": [1, 2], "step": "Log out", "reason": f"refused {FAKE_TOKEN}"}],
+        "deleted_rows": [{"passes": [2], "row": "Analysis", "saved": True}]})
+    assert "some use case steps not done (listed in the report)" in result and "language restored" in result
+    out = run_outputs(tmp_path / "run")
+    assert out.document["run"]["skipped_steps"][0]["step"] == "Log out"
+    assert out.document["run"]["deleted_rows"] == [{"passes": [2], "row": "Analysis", "saved": True}]
+    assert "· some use case steps not done (see below) |" in out.report and "| Analysis | 2 | yes |" in out.report
+    assert_no_secrets(tmp_path / "run", (FAKE_TOKEN,))
+
+
+def test_a_malformed_list_of_finish_is_named_without_its_value(tmp_path):
+    """A value cut in the middle of a token would pass the redaction, which looks for the whole token."""
+    session = make_session(tmp_path, PsaOrg())
+    run(session.start("--role staff --lang fr:fr_CA"))
+    text = "x" * 280 + FAKE_TOKEN
+    result = call_ok(session, "finish", {"summary": "s", "skipped_steps": text, "deleted_rows": []})
+    assert "skipped_steps not recorded: $: type array" in result and "xxx" not in result
+    assert_no_secrets(tmp_path / "run", (FAKE_TOKEN, FAKE_TOKEN[:12]))
 
 
 def test_the_adjust_of_approved_timecards_opens_the_org_through_the_shared_connector(tmp_path):
@@ -355,7 +382,7 @@ def test_the_adjust_of_approved_timecards_opens_the_org_through_the_shared_conne
     # the adjust's opening, its reload (drops the page's Unsaved copy), then the run's
     assert [c[0] for c in singleaccess(org)] == ["ts-staff"] * 3
     assert org.token_fetches == {"ts-staff": 1, "ts-manager": 1}
-    call_ok(session, "finish", {"summary": "s"})
+    call_ok(session, "finish", {"summary": "s", "skipped_steps": [], "deleted_rows": []})
 
 
 def test_start_run_and_next_pass_events_carry_the_timing_parts(tmp_path):
@@ -493,7 +520,7 @@ def test_a_token_in_a_key_of_an_output_is_redacted_too(tmp_path):
     session = make_session(tmp_path, PsaOrg())
     run(session.start("--role staff --lang fr:fr_CA"))
     assert FAKE_TOKEN not in json.dumps(session._redacted({FAKE_TOKEN: {"model": FAKE_TOKEN}}))
-    call_ok(session, "finish", {"summary": "s"})
+    call_ok(session, "finish", {"summary": "s", "skipped_steps": [], "deleted_rows": []})
 
 
 def test_a_browser_that_fails_to_close_still_gets_the_language_back_and_the_outputs_written(tmp_path):
@@ -529,4 +556,4 @@ def test_a_row_fill_with_the_wrong_arguments_is_an_error_and_changes_nothing(tmp
     run(session.start("--role staff"))
     result = run(session.call("fill", args))  # FakeBrowser has no fill: a call to the browser is another error
     assert result.get("is_error") and message in result_text(result), result_text(result)
-    call_ok(session, "finish", {"summary": "s"})
+    call_ok(session, "finish", {"summary": "s", "skipped_steps": [], "deleted_rows": []})

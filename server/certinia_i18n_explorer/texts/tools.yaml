@@ -72,7 +72,9 @@ tools:
   report_finding: >-
     Record one confirmed problem. Fields as described in your instructions.
   finish: >-
-    End the run with a short summary. No tool calls are possible afterwards.
+    End the run with a short summary, the use case steps you did not do (skipped_steps) and
+    the rows you deleted (deleted_rows), as described in your instructions; an empty list if
+    there are none. No tool calls are possible afterwards.
   record_agent: >-
     Called by the plugin's SubagentStop hook to record which model and effort level the
     explorer ran on. Not for agents.
@@ -94,8 +96,8 @@ messages:
   org_not_opened: "Salesforce did not open within {seconds} s after the login link. Check the network and the org, then start the run again."
   refused_org: "refused: {url} is not in the Salesforce org ({hosts})"
   redirected_off_org: "refused: the action led out of the Salesforce org to {target}. The browser is back on {url}."
-  off_limits: "refused: {url} is Setup or log out, which are off limits in this run. Stay in the application."
-  off_limits_left: "refused: the action led to {target}, which is Setup or log out and off limits in this run. The browser is back on {url}."
+  off_limits: "refused: {url} is Setup or log out, which are off limits in this run. A run never logs out: it signs in with the saved sf CLI login, without a password or 2FA code, and could not sign in again. Stay in the application."
+  off_limits_left: "refused: the action led to {target}, which is Setup or log out and off limits in this run. The browser is back on {url}. A run never logs out: it signs in with the saved sf CLI login, without a password or 2FA code, and could not sign in again."
   old_ui: "refused: {url} is the old Time Entry page, which this org does not use and this run does not test. The timesheet is the Time Entry tab on the home page (/lightning/page/home)."
   old_ui_left: "refused: the action led to {target}, the old Time Entry page, which this org does not use and this run does not test. The browser is back on {url}. The timesheet is the Time Entry tab on the home page."
   toast: "toast ({kind}): {text}"
@@ -152,6 +154,8 @@ Repeat what you did in pass 1 and compare. A checkpoint with a name from pass 1 
   invalid: "invalid: {message}. Correct the fields and call report_finding again."
   finished: "run finished"
   finish_result: "run finished · status {status} · {count} findings ({severities})\nreport: {report}"
+  finish_skipped: "some use case steps not done (listed in the report)"
+  finish_list_invalid: "{name} not recorded: {message}"
   error: "error: {message}"
   agent_recorded: "recorded the agent's model and effort level in run {run_id}"
   agent_not_recorded: "nothing recorded: no run of this agent"

@@ -63,6 +63,54 @@ def test_run_metadata():
     assert "cost" not in text.lower()
 
 
+SKIPPED = [{"passes": [2, 1], "step": "Log out | log in", "reason": "log out is off limits"},
+           {"passes": [2], "step": "Submit", "reason": "the budget"}]
+DELETED = [{"passes": [1, 2], "row": "Analysis", "saved": True}, {"passes": [1], "row": "Testing", "saved": False}]
+
+
+def test_skipped_steps_and_deleted_rows_stand_between_the_run_table_and_the_summary():
+    text = report(with_run(skipped_steps=SKIPPED, deleted_rows=DELETED))
+    assert "| Status | completed · some use case steps not done (see below) |" in text
+    assert ("### Use case steps not done\n\n| Step | Pass | Reason |\n|---|---|---|\n"
+            "| Log out &#124; log in | 1, 2 | log out is off limits |\n| Submit | 2 | the budget |\n") in text
+    assert ("### Rows the agent deleted\n\n| Row | Pass | Saved before |\n|---|---|---|\n"
+            "| Analysis | 1, 2 | yes |\n| Testing | 1 | no |\n") in text
+    assert (text.index("| Run ID |") < text.index("### Use case steps") < text.index("### Rows the agent deleted")
+            < text.index("**Agent's summary:**"))
+
+
+@pytest.mark.parametrize("text, shown", [
+    ("Analysis \\| Pilot", "Analysis &#92;&#124; Pilot"), ("a\r\nb\rc\n\nd", "a b c d"), ("<b>&", "&lt;b>&amp;")])
+def test_the_agents_text_cannot_break_its_table(text, shown):
+    out = report(with_run(skipped_steps=[{"passes": [1], "step": text, "reason": text}],
+                          deleted_rows=[{"passes": [2], "row": text, "saved": True}]))
+    assert f"| {shown} | 1 | {shown} |\n" in out and f"| {shown} | 2 | yes |\n" in out
+
+
+@pytest.mark.parametrize("step, reason, shown", [
+    ("Save the time sheet and logout.", "rule", True), ("Log in again", "never logged out", True),
+    ("Sign-out", "rule", True), ("Submit", "the budget", False), ("Log in", "the button timed out", False)])
+def test_a_log_out_not_done_says_why_a_run_never_logs_out(step, reason, shown):
+    out = report(with_run(skipped_steps=[{"passes": [1], "step": step, "reason": reason}]))
+    assert ("\n\nA run never logs out: it signs in with the saved `sf` CLI login, without a password or 2FA code" in out) is shown
+
+
+def test_empty_lists_show_nothing_and_a_list_not_given_says_so():
+    text = report()
+    assert "not done" not in text and "agent deleted" not in text
+    run = {k: v for k, v in DOCUMENT["run"].items() if k not in ("skipped_steps", "deleted_rows")}
+    text = report({**DOCUMENT, "run": run})
+    assert "**Use case steps not done:** not reported by the agent." in text
+    assert "**Rows the agent deleted:** not reported by the agent." in text
+
+
+def test_a_run_without_passes_has_no_pass_column():
+    run = {k: v for k, v in DOCUMENT["run"].items() if k != "passes"}
+    text = report({**DOCUMENT, "run": {**run, "skipped_steps": SKIPPED[1:], "deleted_rows": DELETED[1:]}})
+    assert "| Step | Reason |\n|---|---|\n| Submit | the budget |" in text
+    assert "| Row | Saved before |\n|---|---|\n| Testing | no |" in text
+
+
 def test_the_passes_the_cleanup_and_the_restore():
     text = report()
     assert ("| Pass 1 | `en_US:en_CA` · browser locale `en-US` · 3 checkpoints · 2 timecards deleted, 1 of them rejected "

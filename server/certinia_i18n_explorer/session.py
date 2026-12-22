@@ -27,7 +27,8 @@ import anyio
 from . import coverage, report_md, sf_rest
 from .browser import BrowserSession, Refused, SetupError, Target, ToolError, origin_of, redact
 from .budget import Budget, Limits
-from .findings import SCHEMA_VERSION, FindingStore, report_schema, validate_document, write_json
+from .findings import (FINISH_LISTS, SCHEMA_VERSION, FindingStore, finish_lists, finish_schemas, report_schema,
+                       validate_document, write_json)
 from .passes import TOTAL_PASSES, Checkpoint, PassError, Passes, browser_locale, lang_matches
 from .sf_auth import Role
 from .texts import Texts
@@ -82,7 +83,8 @@ def input_schemas(schema: dict[str, Any]) -> dict[str, dict[str, Any]]:
         "checkpoint": obj({"name": {"type": "string"}}, ["name"]),
         "next_pass": obj({}),
         "report_finding": obj(_strip_descriptions(report["properties"]), report["required"]),
-        "finish": obj({"summary": {"type": "string"}}, ["summary"]),
+        "finish": obj({"summary": {"type": "string"}, **_strip_descriptions(finish_schemas(schema))},
+                      ["summary", *FINISH_LISTS]),
     }
 
 
@@ -152,6 +154,7 @@ class Session:
         self.finished_after_limit = False
         self.closed = False
         self.summary: str | None = None
+        self.finish_lists: dict[str, Any] = {}  # skipped_steps and deleted_rows, each only if finish gave a valid one
         self.observed: dict[str, Any] | None = None  # set by record_agent, after the agent stops
         self.browser_info: dict[str, Any] | None = None  # set once the browser has started
         self.finished_at: datetime | None = None
@@ -388,6 +391,7 @@ class Session:
             "budget_used": {"tool_calls": used["tool_calls"], "screenshots": used["screenshots"],
                             "minutes": used["minutes"], "exhausted": used["exhausted"]},
             "finish_summary": self.summary,
+            **self.finish_lists,
             "observed": self.observed,
             "browser": self.browser_info,
         }
@@ -809,11 +813,16 @@ class Session:
         self.finished_after_limit = self.budget.exhausted is not None
         self.finished_at = _now()
         self.summary = str(args.get("summary", ""))
+        self.finish_lists, wrong = finish_lists(args, self.schema)
         findings = self.store.findings
         severities = ", ".join(f"{sum(1 for f in findings if f['severity'] == s)} {s}"
                                for s in ("high", "medium", "low"))
         text = self.texts.msg("finish_result", status=self.status(), count=len(findings),
                               severities=severities, report=f"{self.info.display_dir}/report.md")
+        if self.finish_lists.get("skipped_steps"):
+            text += "\n" + self.texts.msg("finish_skipped")
+        for name, message in wrong.items():
+            text += "\n" + self.texts.msg("finish_list_invalid", name=name, message=message)
         if self.passes is not None:  # before the result is built, so a failed restore reaches the agent
             text += "\n" + await self._restore_language()
         return [_text(text)], {}

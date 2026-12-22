@@ -231,10 +231,11 @@ def test_every_message_in_the_texts_is_used():
 
 
 def test_the_agent_prompt_and_the_tool_texts_name_only_what_the_server_has():
-    """A tool, a finding field or category, or an option the agent reads about must exist (a leftover --charter
+    """A tool or its argument, a finding field or category, or an option the agent reads about must exist (a leftover --charter
     or a removed tool would send the agent after something that is gone)."""
     schema = load_schema()["$defs"]["finding"]
-    known = ({t.name for t in Explorer().tools()} | set(schema["properties"])
+    tools = Explorer().tools()
+    known = ({t.name for t in tools} | {a for t in tools for a in t.input_schema["properties"]} | set(schema["properties"])
              | set(schema["properties"]["category"]["enum"]))
     prompt = body(agent_file(PRESETS["default"]))
     names = set(re.findall(r"\b[a-z]+(?:_[a-z]+)+\b", prompt))

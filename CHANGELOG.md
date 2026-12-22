@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.19.0] - 2026-12-21
+
+### Added
+
+- The report shows, under the Run table, the **use case steps not done**, each with its reason, and the **rows the
+  agent deleted**; `Status` says when there are steps not done. The agent reports both to `finish` (new required
+  arguments `skipped_steps` and `deleted_rows`); without a valid list the run still ends and the report says it was not
+  reported.
+- **Findings schema 4.1.0 (minor):** new optional `run.skipped_steps` and `run.deleted_rows`.
+
+### Changed
+
+- The agent deletes the rows a use case tells it to delete, saved ones too, if Salesforce lets the user. Before, it
+  deleted only a row it had added and never saved, and skipped such a step. On its own it deletes only an unsaved row
+  it added that blocks a Save. It still checks the selected rows before Delete, never leaves the current week, and
+  never recalls, approves or rejects.
+- The agent's rules, the refusal of a log out and the docs say why a run never logs out: it signs in with the saved `sf`
+  CLI login, without a password or 2FA code, and could not sign in again. The report says so under the steps not done when one of them is a log out.
+
 ## [0.18.9] - 2026-12-21
 
 ### Fixed

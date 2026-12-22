@@ -66,7 +66,7 @@ def test_findings_are_accepted_for_a_grace_then_refused_and_finish_ends_the_run_
     assert replies[grace].startswith("refused: no more findings can be recorded after the budget limit. Call finish.")
     assert len(session.store.findings) == grace
 
-    finished = result_text(run(session.call("finish", {"summary": "out of budget"})))
+    finished = result_text(run(session.call("finish", {"summary": "out of budget", "skipped_steps": [], "deleted_rows": []})))
     assert "run finished · status budget_exhausted · 2 findings" in finished
     assert "[budget]" not in finished  # finish gets no budget line
     document = document_of(session)
@@ -78,13 +78,37 @@ def test_findings_are_accepted_for_a_grace_then_refused_and_finish_ends_the_run_
                      ("report_finding", None, True), ("finish", True, None)]
 
 
+@pytest.mark.parametrize("exhausted", [False, True])
+@pytest.mark.parametrize("given, wrong", [
+    ({}, "skipped_steps not recorded: missing"),
+    ({"skipped_steps": [{"passes": [1], "step": "Log out"}]}, "skipped_steps not recorded: $[0]: required ['passes', 'step', 'reason']"),
+    ({"skipped_steps": [{"passes": [], "step": "Log out", "reason": "x"}]}, "skipped_steps not recorded: $[0].passes"),
+    ({"skipped_steps": "none"}, "skipped_steps not recorded: $: type array"),
+])
+def test_a_finish_without_a_valid_list_still_ends_the_run_and_keeps_the_other_list(tmp_path, exhausted, given, wrong):
+    """The agent stops after finish: a refused one would leave the browser open and the outputs incomplete."""
+    org = PsaOrg(language="de", locale="de_DE")
+    session = make_session(tmp_path, org, limits=Limits(max_tool_calls=1 if exhausted else 10))
+    run(session.start("--role staff --lang fr:fr_CA"))
+    run(session.call("read_page", {}))
+    deleted = [{"passes": [1], "row": "Analysis", "saved": True}]
+    result = run(session.call("finish", {"summary": "s", "deleted_rows": deleted, **given}))
+    assert not result.get("is_error") and wrong in result_text(result)
+    assert session.finished and session.closed and org.pair == Pair("de", "de_DE")
+    document = document_of(session)["run"]
+    assert document["status"] == ("budget_exhausted" if exhausted else "completed")
+    assert "skipped_steps" not in document and document["deleted_rows"] == deleted
+    assert "**Use case steps not done:**" not in run_outputs(session.run_dir).report  # no use case, nothing to skip
+
+
 def test_every_call_after_finish_is_refused(tmp_path):
     org = PsaOrg(language="de", locale="de_DE")
     session = make_session(tmp_path, org)
     run(session.start("--role staff --lang fr:fr_CA"))
-    run(session.call("finish", {"summary": "done"}))
+    run(session.call("finish", {"summary": "done", "skipped_steps": [], "deleted_rows": []}))
     assert document_of(session)["run"]["status"] == "completed"
-    for tool, args in (("read_page", {}), ("next_pass", {}), ("report_finding", FINDING), ("finish", {"summary": "x"})):
+    for tool, args in (("read_page", {}), ("next_pass", {}), ("report_finding", FINDING),
+                       ("finish", {"summary": "x", "skipped_steps": [], "deleted_rows": []})):
         text = result_text(run(session.call(tool, args)))
         assert text.startswith("run finished"), (tool, text)
     assert org.pair == Pair("de", "de_DE") and session.store.findings == []
@@ -102,7 +126,7 @@ def test_time_runs_out_between_calls(tmp_path):
     clock.now = 10 * 60  # the agent thought for a minute: the next call comes after the limit
     refused = result_text(run(session.call("read_page", {})))
     assert "page text" not in refused and "EXHAUSTED: time reached" in refused
-    run(session.call("finish", {"summary": "s"}))
+    run(session.call("finish", {"summary": "s", "skipped_steps": [], "deleted_rows": []}))
     assert document_of(session)["run"]["status"] == "budget_exhausted"
 
 

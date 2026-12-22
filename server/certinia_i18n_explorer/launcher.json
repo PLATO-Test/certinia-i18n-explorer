@@ -3,7 +3,7 @@
   "_meta": {
    "io.modelcontextprotocol/serverInfo": {
     "name": "explorer",
-    "version": "0.18.9"
+    "version": "0.19.0"
    }
   },
   "resultType": "complete"
@@ -12,7 +12,7 @@
   "_meta": {
    "io.modelcontextprotocol/serverInfo": {
     "name": "explorer",
-    "version": "0.18.9"
+    "version": "0.19.0"
    }
   },
   "cacheScope": "private",
@@ -45,7 +45,7 @@
   "_meta": {
    "io.modelcontextprotocol/serverInfo": {
     "name": "explorer",
-    "version": "0.18.9"
+    "version": "0.19.0"
    }
   },
   "cacheScope": "private",
@@ -418,15 +418,80 @@
     "name": "report_finding"
    },
    {
-    "description": "End the run with a short summary. No tool calls are possible afterwards.",
+    "description": "End the run with a short summary, the use case steps you did not do (skipped_steps) and the rows you deleted (deleted_rows), as described in your instructions; an empty list if there are none. No tool calls are possible afterwards.",
     "inputSchema": {
      "properties": {
+      "deleted_rows": {
+       "items": {
+        "additionalProperties": false,
+        "properties": {
+         "passes": {
+          "items": {
+           "maximum": 2,
+           "minimum": 1,
+           "type": "integer"
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+         },
+         "row": {
+          "minLength": 1,
+          "type": "string"
+         },
+         "saved": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "passes",
+         "row",
+         "saved"
+        ],
+        "type": "object"
+       },
+       "type": "array"
+      },
+      "skipped_steps": {
+       "items": {
+        "additionalProperties": false,
+        "properties": {
+         "passes": {
+          "items": {
+           "maximum": 2,
+           "minimum": 1,
+           "type": "integer"
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+         },
+         "reason": {
+          "minLength": 1,
+          "type": "string"
+         },
+         "step": {
+          "minLength": 1,
+          "type": "string"
+         }
+        },
+        "required": [
+         "passes",
+         "step",
+         "reason"
+        ],
+        "type": "object"
+       },
+       "type": "array"
+      },
       "summary": {
        "type": "string"
       }
      },
      "required": [
-      "summary"
+      "summary",
+      "skipped_steps",
+      "deleted_rows"
      ],
      "type": "object"
     },

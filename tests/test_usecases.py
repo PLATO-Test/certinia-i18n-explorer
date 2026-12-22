@@ -324,7 +324,7 @@ def test_the_agent_gets_the_use_case_at_start_and_at_next_pass(tmp_path):
     second = result_text(run(session.call("next_pass", {})))
     assert "pass 2 of 2" in second and "Use case UC-01: Create a timecard" in second
     assert "Enter 8 hours.\nSave." in second
-    call_ok(session, "finish", {"summary": "done"})
+    call_ok(session, "finish", {"summary": "done", "skipped_steps": [], "deleted_rows": []})
     document = json.loads((tmp_path / "run" / "findings.json").read_text("utf-8"))
     assert document["run"]["usecase"] == {"id": "UC-01", "title": "Create a timecard"}
     assert "| Use case | UC-01: Create a timecard |" in (tmp_path / "run" / "report.md").read_text("utf-8")
@@ -335,7 +335,7 @@ def test_outputs_without_use_case_have_no_use_case(tmp_path):
     started = run(session.start("--role staff --lang fr:fr_CA"))
     assert "Use case" not in started
     assert "Use case" not in result_text(run(session.call("next_pass", {})))
-    call_ok(session, "finish", {"summary": "done"})
+    call_ok(session, "finish", {"summary": "done", "skipped_steps": [], "deleted_rows": []})
     assert "usecase" not in json.loads((tmp_path / "run" / "findings.json").read_text("utf-8"))["run"]
     assert "| Use case |" not in (tmp_path / "run" / "report.md").read_text("utf-8")
 

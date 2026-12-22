@@ -36,7 +36,7 @@ def test_a_failed_restore_reaches_the_agent_and_blocks_the_next_run(tmp_path, mo
     session = make_session(tmp_path, org)
     run(session.start("x"))
     org.fail_update = lambda values: True
-    result = result_text(run(session.call("finish", {"summary": "s"})))
+    result = result_text(run(session.call("finish", {"summary": "s", "skipped_steps": [], "deleted_rows": []})))
     assert "could not restore" in result and "/i18n-setup" in result
     explorer = Explorer()
     explorer.session = session

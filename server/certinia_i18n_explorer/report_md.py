@@ -48,6 +48,19 @@ def cell(text: Any) -> str:
     return str(text).replace("|", "\\|").replace("\n", " ")
 
 
+LOG_OUT = re.compile(r"\b(?:log|sign)\w*[ -]?out\b", re.IGNORECASE)
+NO_LOG_OUT = ("A run never logs out: it signs in with the saved `sf` CLI login, without a password or 2FA code, so after a "
+              "log out it could not sign in again.")
+
+
+def literal(text: str) -> str:
+    """The agent's own text in a table cell, shown as written: no character of it can end the cell or the row."""
+    flat = " ".join(text.split())
+    for char, entity in (("&", "&amp;"), ("<", "&lt;"), ("\\", "&#92;"), ("|", "&#124;")):
+        flat = flat.replace(char, entity)
+    return flat
+
+
 def _when(iso: str | None) -> str:
     if not iso:
         return "—"
@@ -137,13 +150,51 @@ def _passes(run: dict[str, Any]) -> list[tuple[str, str]]:
     return [*rows, ("User's language", f"{code(run.get('language_original'))} · {state}")]
 
 
+def _status(run: dict[str, Any]) -> str:
+    """A skipped step does not change run.status, but the reader sees it in the first lines. Without a number: the
+    agent may put several steps in one entry."""
+    status = STATUS_TEXT.get(run["status"], run["status"])
+    return f"{status} · some use case steps not done (see below)" if run.get("skipped_steps") else status
+
+
+def _agent_table(run: dict[str, Any], title: str, heads: tuple[str, str], items: list[dict[str, Any]], row) -> list[str]:
+    """A list the agent gave finish: one row per item, with its passes in a run that has them."""
+    columns = [heads[0], *(["Pass"] if run.get("passes") else []), heads[1]]
+    lines = [f"### {title}", "", "| " + " | ".join(columns) + " |", "|" + "---|" * len(columns)]
+    for item in items:
+        first, last = row(item)
+        passes = [", ".join(str(n) for n in sorted(item["passes"]))] if run.get("passes") else []
+        lines.append("| " + " | ".join((literal(first), *passes, literal(last))) + " |")
+    return ["", *lines]
+
+
+def _agent_lists(run: dict[str, Any]) -> list[str]:
+    """The use case steps not done and the rows deleted. An empty list shows nothing; a list the agent did not
+    give (no finish, or not a valid one) says so, because it does not mean there were none."""
+    skipped, deleted = run.get("skipped_steps"), run.get("deleted_rows")
+    lines: list[str] = []
+    if skipped:
+        lines += _agent_table(run, "Use case steps not done", ("Step", "Reason"), skipped,
+                              lambda s: (s["step"], s["reason"]))
+        if any(LOG_OUT.search(f"{s['step']} {s['reason']}") for s in skipped):  # the agent only names its rule
+            lines += ["", NO_LOG_OUT]
+    elif skipped is None and run.get("usecase"):
+        lines += ["", "**Use case steps not done:** not reported by the agent."]
+    if deleted:
+        lines += _agent_table(run, "Rows the agent deleted", ("Row", "Saved before"), deleted,
+                              lambda d: (d["row"], "yes" if d["saved"] else "no"))
+    elif deleted is None:
+        lines += ["", "**Rows the agent deleted:** not reported by the agent."]
+    return lines
+
+
 def _metadata(run: dict[str, Any], count: int) -> list[str]:
     used, lim = run["budget_used"], run["limits"]
     exhausted = f" · limit reached: {LIMIT_NAMES.get(used['exhausted'], used['exhausted'])}" if used["exhausted"] else ""
     rows = [
         ("Org", code(urlsplit(run["base_url"]).netloc)),
         *([("Use case", f"{run['usecase']['id']}: {run['usecase']['title']}")] if run.get("usecase") else []),
-        ("Status", STATUS_TEXT.get(run["status"], run["status"])),
+        ("Status", _status(run)),
         ("Started", _when(run["started_at"])),
         ("Finished", _when(run["finished_at"])),
         ("Duration", _duration(run["duration_s"])),
@@ -291,7 +342,7 @@ def render(document: dict[str, Any], coverage: dict[str, Any]) -> str:
     lines = [f"# {_title(run)}", "", REVIEW_NOTE.format(target=target_name(run)), ""]
     if run.get("preset") in PRESET_NOTES:
         lines += [PRESET_NOTES[run["preset"]].format(preset=run["preset"]), ""]
-    lines += ["## Run", "", *_metadata(run, len(findings))]
+    lines += ["## Run", "", *_metadata(run, len(findings)), *_agent_lists(run)]
     if run.get("finish_summary"):
         lines += ["", "**Agent's summary:** " + run["finish_summary"].strip()]
     lines += ["", "## Summary", "", *_summary_table(findings)]

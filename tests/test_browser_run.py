@@ -89,7 +89,7 @@ def salesforce_run(tmp_path_factory):
             r["nav_off"] = await explorer.call("navigate", {"url": "https://elsewhere.example/x"})
             explorer.session.browser.settle_cap_s = 1.5
             r["empty"] = await explorer.call("navigate", {"url": "/lightning/page/empty"})
-            r["finish"] = await explorer.call("finish", {"summary": "salesforce browser test"})
+            r["finish"] = await explorer.call("finish", {"summary": "salesforce browser test", "skipped_steps": [], "deleted_rows": []})
             await explorer.close()
             return r
 

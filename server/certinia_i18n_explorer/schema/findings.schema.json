@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:i18n-explorer:findings:4.0.0",
+  "$id": "urn:i18n-explorer:findings:4.1.0",
   "title": "i18n-explorer findings",
   "description": "The findings.json file written by one i18n-explorer run: run metadata and the localization problems the agent reported.",
   "type": "object",
@@ -33,7 +33,7 @@
         "finish_summary"
       ],
       "properties": {
-        "schema_version": { "const": "4.0.0" },
+        "schema_version": { "const": "4.1.0" },
         "run_id": {
           "type": "string",
           "minLength": 1,
@@ -102,6 +102,34 @@
         "finish_summary": {
           "type": ["string", "null"],
           "description": "The agent's own summary, passed to finish."
+        },
+        "skipped_steps": {
+          "type": "array",
+          "description": "Added in 4.1.0. The steps of the use case the agent did not do, or did only in part, as it reported them to finish. Absent when finish was not called or gave no valid list.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["passes", "step", "reason"],
+            "properties": {
+              "passes": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 2 }, "minItems": 1, "uniqueItems": true, "description": "The passes the step was not done in; [1] in a run with one pass. It may name a pass that never started." },
+              "step": { "type": "string", "minLength": 1, "description": "The step, as the use case writes it." },
+              "reason": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "deleted_rows": {
+          "type": "array",
+          "description": "Added in 4.1.0. The timesheet rows the agent deleted in the application, as it reported them to finish (what the cleanup before a pass deleted is in passes[].deleted_timecards). Absent when finish was not called or gave no valid list.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["passes", "row", "saved"],
+            "properties": {
+              "passes": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 2 }, "minItems": 1, "uniqueItems": true, "description": "The passes the row was deleted in; [1] in a run with one pass." },
+              "row": { "type": "string", "minLength": 1, "description": "The row's text, for example its task." },
+              "saved": { "type": "boolean", "description": "Whether the row had been saved before it was deleted." }
+            }
+          }
         },
         "observed": {
           "description": "Added in 1.1.0. What the explorer actually ran on, recorded by the plugin's SubagentStop hook when the agent stops. Null when nothing was recorded: the run is in progress, or the hook did not run.",

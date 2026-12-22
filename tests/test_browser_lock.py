@@ -90,6 +90,8 @@ def test_a_setup_url_gets_its_own_refusal():
     assert browser.origin == ORG.origin
     with pytest.raises(Refused, match="is Setup or log out, which are off limits"):
         browser.check_navigation("/lightning/setup/SetupOneHome/home")
+    with pytest.raises(Refused, match="never logs out: .* saved sf CLI login, without a password or 2FA code"):
+        browser.check_navigation("/secur/logout.jsp")
     with pytest.raises(Refused, match="is not in the Salesforce org"):
         browser.check_navigation("https://example-tenant.sharepoint.com/x")
     assert browser.check_navigation("/lightning/n/pse__Timesheet_Entry") == \

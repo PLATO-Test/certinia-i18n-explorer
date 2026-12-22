@@ -17,14 +17,14 @@ from .passes import BASELINE
 from .sf_lang import LangError, load_languages, parse_pair
 
 DEFAULT_OUTPUT_DIR = "i18n-explorer-runs"
-USAGE = ("/i18n-explore[-sonnet-high|-opus-low|-opus-medium] --usecase ID | --role ROLE "
+USAGE = ("/i18n-explore[-sonnet-high|-opus-low|-opus-medium] --usecase ID "
          "[--lang LANGUAGE:LOCALE] [--max-tool-calls N] [--max-screenshots N] [--max-minutes N] [--output-dir DIR] [--headed] "
          "[--viewport WIDTHxHEIGHT]")
 FLAGS = ("--max-tool-calls", "--max-screenshots", "--max-minutes", "--output-dir", "--headed", "--viewport",
-         "--role", "--lang", "--usecase")
+         "--lang", "--usecase")
 BOOLEAN_FLAGS = ("--headed",)
 DEFAULT_VIEWPORT = (1920, 1080)
-HOME = "/lightning/page/home"  # a Salesforce run (--role, --usecase) always starts here
+HOME = "/lightning/page/home"  # a run always starts here
 VIEWPORT_MIN = (320, 240)
 VIEWPORT_MAX = (3840, 2160)  # screenshots of a larger viewport cost the model too much
 
@@ -59,7 +59,7 @@ class RunOptions:
     headed: bool = False
     viewport: tuple[int, int] = DEFAULT_VIEWPORT
     # The role of the run config (config/run.yaml) the run runs as; it starts on HOME. The server builds
-    # base_url (the home page) from the run config's instance URL. parse() sets it, from --role or --usecase.
+    # base_url (the home page) from the run config's instance URL. parse() sets it, from the use case.
     role: str | None = None
     base_url: str = ""
     # Two passes (EN baseline, then this language), as <LanguageLocaleKey>:<LocaleSidKey>, e.g. fr:fr_CA.
@@ -163,20 +163,12 @@ def parse(arguments: str, load_usecase: Callable[[str], usecases.UseCase] = usec
         else:
             positional.append(token)
         i += 1
-    role = values.get("--role")
     usecase = _usecase(values["--usecase"], load_usecase) if "--usecase" in values else None
     if positional:
         raise OptionsError(f"unexpected argument {positional[0]!r}: a run opens Salesforce from the run config "
-                           "(give --usecase ID or --role ROLE, not a URL)")
-    if usecase is not None:
-        if role is not None and role.strip() != usecase.role:
-            raise OptionsError(f"--role {role} conflicts with use case {usecase.id}, which sets {usecase.role}; "
-                               "leave out --role")
-        role = usecase.role
-    if role is None:
-        raise OptionsError("--usecase ID or --role ROLE is missing" + (" (--lang needs one of them)" if "--lang" in values else ""))
-    if not role.strip():
-        raise OptionsError("--role must not be empty")
+                           "(give --usecase ID, not a URL)")
+    if usecase is None:
+        raise OptionsError("--usecase ID is missing")
     limits = Limits(
         max_tool_calls=_positive_int("--max-tool-calls", values["--max-tool-calls"])
         if "--max-tool-calls" in values else defaults.max_tool_calls,
@@ -193,5 +185,5 @@ def parse(arguments: str, load_usecase: Callable[[str], usecases.UseCase] = usec
         raise OptionsError(f"unknown preset {preset!r}; presets: {', '.join(PRESETS)}")
     return RunOptions(limits=limits, output_dir=output_dir, preset=preset, headed="--headed" in values,
                       viewport=_viewport(values["--viewport"]) if "--viewport" in values else DEFAULT_VIEWPORT,
-                      role=role.strip(),
+                      role=usecase.role,
                       lang=check_lang(values["--lang"]) if "--lang" in values else None, usecase=usecase)

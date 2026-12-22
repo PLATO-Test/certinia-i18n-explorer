@@ -32,7 +32,7 @@ def two_pass_run(tmp_path_factory):
     reported = finding(description=f"d {FRONTDOOR_URL} {FRONTDOOR_SECRET}", checkpoint="timecard-empty")
 
     async def scenario():
-        r = {"start": await session.start("--role staff --lang fr:fr_CA")}
+        r = {"start": await session.start("--usecase UC-01 --lang fr:fr_CA")}
         r["first"] = await session.call("checkpoint", {"name": "timecard-empty"})
         r["next"] = await session.call("next_pass", {})
         r["reference"] = await session.call("checkpoint", {"name": "timecard-empty"})
@@ -139,7 +139,7 @@ SECRETS = (FAKE_TOKEN, MANAGER_TOKEN, "00DFAKE!", "SECRET-TOKEN", FRONTDOOR_SECR
 def test_an_expired_token_is_refreshed_once_and_the_run_goes_on(tmp_path):
     org = PsaOrg([timecard(A1)], language="de", locale="de_DE")
     session = make_session(tmp_path, org)
-    run(session.start("--role staff --lang fr:fr_CA"))
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
     call_ok(session, "checkpoint", {"name": "timecard-empty"})
     org.expire("ts-staff")  # between the two passes
     org.timecards.append(timecard(A2))
@@ -158,7 +158,7 @@ def test_the_tools_are_refused_without_passes(tmp_path):
     org = PsaOrg()
     session = make_session(tmp_path, org)
     session.passes = None
-    run(session.start("--role staff"))
+    run(session.start("--usecase UC-01"))
     for tool, args in (("checkpoint", {"name": "x"}), ("next_pass", {})):
         result = run(session.call(tool, args))
         assert "no passes" in result_text(result)
@@ -227,7 +227,7 @@ def test_an_english_finding_in_pass_two_names_its_pass_one_checkpoint(tmp_path):
     """Run 20261208-105117: in pass 2 the agent saw an English problem at a state it checkpointed only in
     pass 1 (submit-dialog), and report_finding refused the name."""
     session = make_session(tmp_path, PsaOrg())
-    run(session.start("--role staff --lang fr:fr_CA"))
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
     call_ok(session, "checkpoint", {"name": "home"})
     call_ok(session, "checkpoint", {"name": "submit-dialog"})
     call_ok(session, "next_pass", {})
@@ -256,7 +256,7 @@ def test_an_english_finding_in_pass_two_names_its_pass_one_checkpoint(tmp_path):
 
 def test_in_pass_two_an_english_finding_cannot_name_a_checkpoint_of_pass_two_only(tmp_path):
     session = make_session(tmp_path, PsaOrg())
-    run(session.start("--role staff --lang fr:fr_CA"))
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
     call_ok(session, "next_pass", {})
     call_ok(session, "checkpoint", {"name": "only-in-two"})
     english = finding(category="plural", locale="en", target_text=None, en_text="x", checkpoint="only-in-two")
@@ -270,7 +270,7 @@ def test_a_run_cleans_every_status_and_says_so(tmp_path):
     org = PsaOrg([timecard(A1), timecard(A2, "Submitted"), timecard(A3, "Approved"), timecard(A4, "Canceled")],
                  language="de", locale="de_DE")
     session = make_session(tmp_path, org)
-    started = run(session.start("--role staff --lang fr:fr_CA"))
+    started = run(session.start("--usecase UC-01 --lang fr:fr_CA"))
     assert "2 timecards deleted (of them 1 rejected first), 1 Approved adjusted to Canceled, 1 Canceled left" in started
     assert session.browser.adjusted_in == "en_US:en_CA" and org.rejects == [WORKITEM]
     org.timecards.append(timecard(A5, "Approved"))
@@ -297,7 +297,7 @@ def test_the_start_refuses_an_org_that_is_not_a_sandbox_before_any_change(tmp_pa
     # identity check (FakeBrowser passes the opener's error on; the real browser turns it into a SetupError)
     with pytest.raises((SetupError, RestError), match="Salesforce says this org is https://example.my.salesforce.com, not a "
                                          "sandbox: this tool works only with a Salesforce sandbox"):
-        run(session.start(f"--role staff {lang}".strip()))
+        run(session.start(f"--usecase UC-01 {lang}".strip()))
     assert org.writes == [] and org.pair == Pair("de", "de_DE")  # refused before the first change
     assert not any("Organization" in str(c[3]) for c in org.calls)  # no extra request: userinfo says it
 
@@ -329,7 +329,7 @@ def singleaccess(org):
 def test_each_opening_is_one_singleaccess_call_with_staffs_token_and_the_cli_gives_one_token_per_role(tmp_path):
     org = PsaOrg([timecard(A1)], language="de", locale="de_DE")
     session = make_session(tmp_path, org)
-    run(session.start("--role staff --lang fr:fr_CA"))
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
     assert [c[0] for c in singleaccess(org)] == ["ts-staff"]
     call_ok(session, "next_pass", {})
     assert [(c[0], c[3]) for c in singleaccess(org)] == [("ts-staff", "/lightning/page/home")] * 2
@@ -340,7 +340,7 @@ def test_each_opening_is_one_singleaccess_call_with_staffs_token_and_the_cli_giv
 def test_a_run_without_lang_has_an_api_token_too_and_no_output_holds_it_or_the_login_link(tmp_path):
     org = PsaOrg()
     session = make_session(tmp_path, org, target=None)
-    run(session.start("--role staff"))
+    run(session.start("--usecase UC-01"))
     shown = call_ok(session, "read_page", {})
     assert FAKE_TOKEN not in shown and FRONTDOOR_SECRET not in shown and "[redacted]" in shown
     call_ok(session, "finish", {"summary": f"done {FAKE_TOKEN} {FRONTDOOR_URL}", "skipped_steps": [], "deleted_rows": []})
@@ -351,7 +351,7 @@ def test_a_run_without_lang_has_an_api_token_too_and_no_output_holds_it_or_the_l
 def test_the_lists_of_finish_reach_the_result_and_both_outputs_without_a_token(tmp_path):
     org = PsaOrg(language="de", locale="de_DE")
     session = make_session(tmp_path, org)
-    run(session.start("--role staff --lang fr:fr_CA"))
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
     call_ok(session, "next_pass", {})
     result = call_ok(session, "finish", {
         "summary": "s", "skipped_steps": [{"passes": [1, 2], "step": "Log out", "reason": f"refused {FAKE_TOKEN}"}],
@@ -367,7 +367,7 @@ def test_the_lists_of_finish_reach_the_result_and_both_outputs_without_a_token(t
 def test_a_malformed_list_of_finish_is_named_without_its_value(tmp_path):
     """A value cut in the middle of a token would pass the redaction, which looks for the whole token."""
     session = make_session(tmp_path, PsaOrg())
-    run(session.start("--role staff --lang fr:fr_CA"))
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
     text = "x" * 280 + FAKE_TOKEN
     result = call_ok(session, "finish", {"summary": "s", "skipped_steps": text, "deleted_rows": []})
     assert "skipped_steps not recorded: $: type array" in result and "xxx" not in result
@@ -377,7 +377,7 @@ def test_a_malformed_list_of_finish_is_named_without_its_value(tmp_path):
 def test_the_adjust_of_approved_timecards_opens_the_org_through_the_shared_connector(tmp_path):
     org = PsaOrg([timecard(A3, "Approved")], language="de", locale="de_DE")
     session = make_session(tmp_path, org)
-    run(session.start("--role staff --lang fr:fr_CA"))
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
     assert session.browser.adjusted_in == "en_US:en_CA"
     # the adjust's opening, its reload (drops the page's Unsaved copy), then the run's
     assert [c[0] for c in singleaccess(org)] == ["ts-staff"] * 3
@@ -388,7 +388,7 @@ def test_the_adjust_of_approved_timecards_opens_the_org_through_the_shared_conne
 def test_start_run_and_next_pass_events_carry_the_timing_parts(tmp_path):
     org = PsaOrg([timecard(A3, "Approved")], language="de", locale="de_DE")
     session = make_session(tmp_path, org)
-    run(session.start("--role staff --lang fr:fr_CA"))  # the Approved adjust opens the org and reloads it
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))  # the Approved adjust opens the org and reloads it
     call_ok(session, "next_pass", {})
     events = {e["tool"]: e for e in session.events}
     assert set(events["start_run"]["timing"]) == {"browser_start_s", "tokens_s", "cleanup_s", "opens", "language_check_s"}
@@ -431,7 +431,7 @@ def test_cancelling_the_start_waits_for_the_token_prefetch_thread(tmp_path):
     session.rest = Connector(INSTANCE, source, transport=org.http, sleep=lambda s: None)
 
     async def scenario():
-        task = asyncio.create_task(session.start("--role staff"))
+        task = asyncio.create_task(session.start("--usecase UC-01"))
         await asyncio.to_thread(running.wait, 10)
         asyncio.get_running_loop().call_later(0.3, release.set)
         task.cancel()
@@ -472,7 +472,7 @@ def test_cancelling_the_start_during_the_language_switch_waits_for_it_and_the_cl
     entered, release = gated(org)
 
     async def scenario():
-        waited = await cancel_when(entered, release, asyncio.create_task(session.start("--role staff --lang fr:fr_CA")))
+        waited = await cancel_when(entered, release, asyncio.create_task(session.start("--usecase UC-01 --lang fr:fr_CA")))
         await session.close()  # what Explorer.start_run does on every way out of a start
         return waited
 
@@ -485,7 +485,7 @@ def test_cancelling_next_pass_during_the_language_switch_waits_for_it_and_the_cl
     session = make_session(tmp_path, org)
 
     async def scenario():
-        await session.start("--role staff --lang fr:fr_CA")
+        await session.start("--usecase UC-01 --lang fr:fr_CA")
         entered, release = gated(org, writes_before=len(org.updates))
         waited = await cancel_when(entered, release, asyncio.create_task(session.call("next_pass", {})))
         await session.close()
@@ -506,7 +506,7 @@ def test_a_failed_start_whose_restore_fails_too_says_so_in_both_outputs(tmp_path
 
     session.browser.adjust_approved = broken
     with pytest.raises(SetupError):
-        run(session.start("--role staff --lang fr:fr_CA"))
+        run(session.start("--usecase UC-01 --lang fr:fr_CA"))
     run(session.close())
     assert org.pair == Pair("en_US", "en_CA") and session.passes.restored is False
     document = run_outputs(tmp_path / "run").document
@@ -518,7 +518,7 @@ def test_a_failed_start_whose_restore_fails_too_says_so_in_both_outputs(tmp_path
 def test_a_token_in_a_key_of_an_output_is_redacted_too(tmp_path):
     """observe() keys the transcript's counts by model and effort names: text the run does not control."""
     session = make_session(tmp_path, PsaOrg())
-    run(session.start("--role staff --lang fr:fr_CA"))
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
     assert FAKE_TOKEN not in json.dumps(session._redacted({FAKE_TOKEN: {"model": FAKE_TOKEN}}))
     call_ok(session, "finish", {"summary": "s", "skipped_steps": [], "deleted_rows": []})
 
@@ -526,7 +526,7 @@ def test_a_token_in_a_key_of_an_output_is_redacted_too(tmp_path):
 def test_a_browser_that_fails_to_close_still_gets_the_language_back_and_the_outputs_written(tmp_path):
     org = PsaOrg(language="de", locale="de_DE")
     session = make_session(tmp_path, org)
-    run(session.start("--role staff --lang fr:fr_CA"))
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
     call_ok(session, "next_pass", {})
 
     async def broken():
@@ -553,7 +553,7 @@ def test_a_browser_that_fails_to_close_still_gets_the_language_back_and_the_outp
 ])
 def test_a_row_fill_with_the_wrong_arguments_is_an_error_and_changes_nothing(tmp_path, args, message):
     session = make_session(tmp_path, PsaOrg(), target=None)
-    run(session.start("--role staff"))
+    run(session.start("--usecase UC-01"))
     result = run(session.call("fill", args))  # FakeBrowser has no fill: a call to the browser is another error
     assert result.get("is_error") and message in result_text(result), result_text(result)
     call_ok(session, "finish", {"summary": "s", "skipped_steps": [], "deleted_rows": []})

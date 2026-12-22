@@ -196,14 +196,13 @@ minutes at the latest (`--max-minutes`): no summary after 30 minutes means somet
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--usecase ID` | | The use case (`usecases/<ID>.md`). It sets the user. |
-| `--role ROLE` | | Without a use case: explore freely as this user. |
+| `--usecase ID` | | Required. The use case (`usecases/<ID>.md`). It sets the user. |
 | `--lang LANGUAGE:LOCALE` | | The target language, as Salesforce language and locale (`fr:fr_CA`, `de:de_DE`); `fr` alone means `fr:fr_CA`. It must be active in the sandbox. Without `--lang`: one pass in the user's own language; the week is not cleaned and the language is not switched. |
+| `--headed` | off | Run the browser in headed mode: its window is visible during the run. Do not click or type in it. |
 | `--max-tool-calls` | 200 | Steps the agent may take. |
 | `--max-screenshots` | 35 | Screenshots it may take. |
 | `--max-minutes` | 25 | Longest run time. |
 | `--output-dir` | `i18n-explorer-runs` | Where the run folders go, in the working folder. |
-| `--headed` | off | Shows the browser. Do not click or type in it. |
 | `--viewport` | `1920x1080` | Browser size. Runs with different sizes are not directly comparable. |
 
 From 90% of a limit the agent is told to wrap up and write what it found. For full coverage, raise that limit.

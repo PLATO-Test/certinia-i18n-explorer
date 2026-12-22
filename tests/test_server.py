@@ -2,6 +2,7 @@
 and how their errors reach the agent.
 """
 
+import json
 import time
 
 import pytest
@@ -11,7 +12,7 @@ from certinia_i18n_explorer.browser import Org, SetupError
 from certinia_i18n_explorer.server import Explorer
 from certinia_i18n_explorer.sf_lang import Pair
 from sfcli import LOGIN_ACCESS
-from helpers import run_outputs
+from helpers import run_outputs, write_usecase
 from sfdoubles import (FAKE_TOKEN, MANAGER, ROLE, FakeBrowser, PsaOrg, call_ok, connector, make_session,
                        passes, result_text, run, timecard)
 
@@ -21,6 +22,7 @@ def stub_explorer(monkeypatch, tmp_path, org, browser=FakeBrowser, connect=None)
     --lang) and the browser (`browser`, a FakeBrowser class) are stubs; the runs go to tmp_path. `connect`: the
     run's token connector (default: none, the passes make their own)."""
     monkeypatch.setenv("I18N_EXPLORER_PROJECT_DIR", str(tmp_path))
+    write_usecase(tmp_path)
     roles = (connect, (ROLE, MANAGER), ROLE, (ROLE, MANAGER)) if connect else ()
     monkeypatch.setattr(server_module, "salesforce", lambda opts: server_module.SalesforceRun(
         "https://example.my.salesforce.com/lightning/page/home",
@@ -45,14 +47,16 @@ def test_a_failed_restore_reaches_the_agent_and_blocks_the_next_run(tmp_path, mo
     monkeypatch.setattr(server_module, "salesforce",
                         lambda opts: server_module.SalesforceRun("https://x.my.salesforce.com/", None, None))
     monkeypatch.setattr(server_module, "passes_for", lambda opts, sf: None)
-    refused = run(explorer.start_run("--role staff --lang fr:fr_CA"))
+    monkeypatch.setenv("I18N_EXPLORER_PROJECT_DIR", str(tmp_path))
+    write_usecase(tmp_path)
+    refused = run(explorer.start_run("--usecase UC-01 --lang fr:fr_CA"))
     assert refused.is_error and "could not restore" in refused.content[0].text
 
 
 def test_a_blocked_start_closes_the_session_and_restores(tmp_path, monkeypatch):
     """A SetupError at the start (here: a blocked week) is an error result, with the language untouched."""
     org = PsaOrg([timecard("a0X000000000001", "Draft")], language="de", locale="de_DE")
-    result = run(stub_explorer(monkeypatch, tmp_path, org).start_run("--role staff --lang fr:fr_CA"))
+    result = run(stub_explorer(monkeypatch, tmp_path, org).start_run("--usecase UC-01 --lang fr:fr_CA"))
     assert result.is_error and "does not handle" in result.content[0].text
     assert org.pair == Pair("de", "de_DE") and org.writes == []
 
@@ -84,7 +88,7 @@ def test_a_start_error_never_shows_an_api_token(tmp_path, monkeypatch):
             raise SetupError(f"cannot open the page: {FAKE_TOKEN} twice: {FAKE_TOKEN}")
 
     explorer = stub_explorer(monkeypatch, tmp_path, org, Stub)
-    result = run(explorer.start_run("--role staff --lang fr:fr_CA"))
+    result = run(explorer.start_run("--usecase UC-01 --lang fr:fr_CA"))
     text = result.content[0].text
     assert result.is_error and "cannot open the page" in text and "00DFAKE!" not in text
     assert org.pair == Pair("de", "de_DE")
@@ -110,7 +114,7 @@ def test_a_failed_browser_start_joins_the_token_prefetch_and_restores(tmp_path, 
     explorer = stub_explorer(monkeypatch, tmp_path, org, Stub, connect)
 
     async def scenario():  # checked inside the loop: asyncio.run's executor shutdown would join the thread anyway
-        result = await explorer.start_run("--role staff --lang fr:fr_CA")
+        result = await explorer.start_run("--usecase UC-01 --lang fr:fr_CA")
         return result, list(started)
 
     result, seen = run(scenario())
@@ -127,7 +131,8 @@ def test_a_missing_sf_cli_is_run_not_started_with_the_install_command(tmp_path, 
     monkeypatch.setenv("I18N_EXPLORER_PROJECT_DIR", str(tmp_path))
     monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "data"))
     explorer = Explorer()
-    result = run(explorer.start_run("--role staff"))
+    write_usecase(tmp_path)
+    result = run(explorer.start_run("--usecase UC-01"))
     assert result.is_error and "/i18n-setup" in result.content[0].text
     assert str(tmp_path / "data") in result.content[0].text and explorer.session is None
 
@@ -153,7 +158,7 @@ def test_a_next_pass_after_record_agent_is_restored_when_the_run_closes(tmp_path
     next_pass switches the user to the target, and the close must put the language back once more."""
     org = PsaOrg(language="de", locale="de_DE")
     session = make_session(tmp_path, org)
-    run(session.start("--role staff --lang fr:fr_CA"))
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
     explorer = Explorer()
     explorer.session = session
     run(explorer.record_agent({}))
@@ -175,7 +180,8 @@ def test_a_run_config_error_never_shows_a_token(tmp_path, monkeypatch):
     """The config's own words come back to the agent: an instance_url pasted with a login link and a token."""
     write_run_config(tmp_path, f"https://x.sandbox.my.salesforce.com/secur/frontdoor.jsp?otp=OTPSECRET {LOGIN_ACCESS}")
     monkeypatch.setenv("I18N_EXPLORER_PROJECT_DIR", str(tmp_path))
-    result = run(Explorer().start_run("--role staff"))
+    write_usecase(tmp_path)
+    result = run(Explorer().start_run("--usecase UC-01"))
     text = result.content[0].text
     assert result.is_error and "not a sandbox URL" in text and "[redacted]" in text
     assert LOGIN_ACCESS not in text and "OTPSECRET" not in text
@@ -184,7 +190,7 @@ def test_a_run_config_error_never_shows_a_token(tmp_path, monkeypatch):
 def test_a_record_agent_error_never_shows_a_token(tmp_path, monkeypatch):
     org = PsaOrg(language="de", locale="de_DE")
     session = make_session(tmp_path, org)
-    run(session.start("--role staff --lang fr:fr_CA"))
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
     explorer = Explorer()
     explorer.session = session
 
@@ -203,15 +209,19 @@ def test_a_second_start_run_restores_the_language_of_the_run_it_replaces(tmp_pat
     explorer = stub_explorer(monkeypatch, tmp_path, org)
 
     async def scenario():
-        first = await explorer.start_run("--role staff --lang fr:fr_CA")
+        first = await explorer.start_run("--usecase UC-01 --lang fr:fr_CA")
         assert not first.is_error, first.content[0].text
         await explorer.call("next_pass", {})
         assert org.pair == Pair("fr", "fr_CA")
-        second = await explorer.start_run("--role staff")
+        second = await explorer.start_run("--usecase UC-01")
         await explorer.close()
         return second
 
-    assert not run(scenario()).is_error and org.pair == Pair("de", "de_DE")
+    second = run(scenario())
+    assert not second.is_error and org.pair == Pair("de", "de_DE")
+    assert "Use case UC-01: Title (role staff)" in second.content[0].text  # the parsed use case reaches the run
+    documents = [json.loads(p.read_text("utf-8")) for p in tmp_path.glob("i18n-explorer-runs/*/findings.json")]
+    assert [d["run"]["usecase"] for d in documents] == [{"id": "UC-01", "title": "Title"}] * 2
 
 
 def test_a_start_that_fails_with_an_unexpected_error_restores_and_lets_it_through(tmp_path, monkeypatch):
@@ -223,12 +233,12 @@ def test_a_start_that_fails_with_an_unexpected_error_restores_and_lets_it_throug
 
     explorer = stub_explorer(monkeypatch, tmp_path, org, Crashing)
     with pytest.raises(RuntimeError, match="the page crashed"):
-        run(explorer.start_run("--role staff --lang fr:fr_CA"))
+        run(explorer.start_run("--usecase UC-01 --lang fr:fr_CA"))
     assert org.updates and org.pair == Pair("de", "de_DE") and explorer.session is None
 
 
 def test_bad_arguments_and_an_unknown_tool_are_error_results():
-    bad = run(Explorer().start_run("--role staff --bogus"))
+    bad = run(Explorer().start_run("--usecase UC-01 --bogus"))
     assert bad.is_error and "unknown option --bogus" in bad.content[0].text
     unknown = run(Explorer().call("nope", {}))
     assert unknown.is_error and "unknown tool nope" in unknown.content[0].text

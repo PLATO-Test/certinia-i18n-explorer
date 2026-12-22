@@ -291,12 +291,7 @@ def test_the_use_case_sets_the_role():
     assert opts.base_url == ""  # the server builds it from the run config
 
 
-def test_a_role_equal_to_the_use_case_is_accepted():
-    assert parse("--usecase UC-01 --role staff", loader).role == "staff"
-
-
 @pytest.mark.parametrize("arguments, message", [
-    ("--usecase UC-01 --role manager", "--role manager conflicts with use case UC-01, which sets staff"),
     ("--usecase UC-01 https://site.example", "unexpected argument 'https://site.example'"),
     ("--usecase UC-09", "--usecase: there is no use case UC-09"),
     ("--usecase", "--usecase needs a value"),
@@ -307,11 +302,6 @@ def test_a_role_equal_to_the_use_case_is_accepted():
 def test_invalid_usecase_options(arguments, message):
     with pytest.raises(OptionsError, match=message):
         parse(arguments, loader)
-
-
-def test_a_run_without_use_case_keeps_role():
-    opts = parse("--role staff")
-    assert (opts.usecase, opts.role) == (None, "staff")
 
 
 # -- the use case in the results and the outputs ----------------------------------
@@ -332,10 +322,11 @@ def test_the_agent_gets_the_use_case_at_start_and_at_next_pass(tmp_path):
 
 def test_outputs_without_use_case_have_no_use_case(tmp_path):
     session = make_session(tmp_path, PsaOrg())
-    started = run(session.start("--role staff --lang fr:fr_CA"))
+    started = run(session.start(""))
     assert "Use case" not in started
     assert "Use case" not in result_text(run(session.call("next_pass", {})))
-    call_ok(session, "finish", {"summary": "done", "skipped_steps": [], "deleted_rows": []})
+    call_ok(session, "finish", {"summary": "done", "deleted_rows": []})  # no skipped_steps
     assert "usecase" not in json.loads((tmp_path / "run" / "findings.json").read_text("utf-8"))["run"]
-    assert "| Use case |" not in (tmp_path / "run" / "report.md").read_text("utf-8")
+    report = (tmp_path / "run" / "report.md").read_text("utf-8")
+    assert "| Use case |" not in report and "Use case steps not done" not in report
 

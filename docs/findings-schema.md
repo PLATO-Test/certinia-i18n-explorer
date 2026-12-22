@@ -62,7 +62,7 @@ or a new required one, is a major version; a change of descriptions only is a pa
 | `language_original` | string or null | Since 1.5.0. A run with two passes (`--lang`): the user's own language and locale before the run, `<LanguageLocaleKey>:<LocaleSidKey>`. |
 | `language_restored` | boolean or null | Since 1.5.0. True once they are back; false if restoring failed and the user must set them back by hand; null while the run is in progress. |
 | `passes` | object[] | Since 1.5.0. The passes started so far: `pass` (1, 2), `pass_lang` (`<LanguageLocaleKey>:<LocaleSidKey>`), `deleted_timecards` (Ids of every timecard deleted before the pass: the Saved and Rejected ones, and the Submitted ones after their Reject), since 2.2.0 `rejected_timecards` (the Submitted ones the approver rejected; also in `deleted_timecards`), `adjusted_timecards` (the Approved ones adjusted to Canceled) and `canceled_timecards` (the Canceled ones found and left), and `checkpoints` (names), since 3.1.0 `browser_locale` (the browser's locale in the pass, e.g. `fr-CA`). |
-| `usecase` | object | Since 2.0.0 (1.6.0: `charter`). A run started with `--usecase`: `id` and `title` of the use case it followed (`usecases/<id>.md` in the working folder). Absent otherwise. |
+| `usecase` | object | Since 2.0.0 (1.6.0: `charter`). A run started with `--usecase`: `id` and `title` of the use case it followed (`usecases/<id>.md` in the working folder). Optional in the schema; runs write it always since plugin 0.23.0. |
 
 ### `run.observed`
 

@@ -17,7 +17,7 @@ from certinia_i18n_explorer.browser import BrowserSession, Target
 from certinia_i18n_explorer.server import Explorer
 from certinia_i18n_explorer.texts import load_texts
 from helpers import (Handler, LightningSite, assert_no_secrets, isolated_environment, local_org, only_run, run_outputs,
-                     serve, text_of)
+                     serve, text_of, write_usecase)
 
 
 SECRET = "otpSECRET0123456789"
@@ -72,13 +72,14 @@ def salesforce_run(tmp_path_factory):
     project = tmp_path_factory.mktemp("salesforce-run")
     with isolated_environment(project), serve(Site) as site, pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setenv("I18N_EXPLORER_PROJECT_DIR", str(project))
+        write_usecase(project)
         frontdoor = f"{site}/secur/frontdoor.jsp?otp={SECRET}&startURL=%2Flightning%2Fpage%2Fhome"
         monkeypatch.setattr(server_module, "salesforce",
                             lambda opts: server_module.SalesforceRun(site + "/lightning/page/home", local_org(site), lambda: frontdoor))
 
         async def scenario():
             explorer = Explorer()
-            r = {"start": await explorer.call("start_run", {"arguments": "--role staff --max-tool-calls 30"})}
+            r = {"start": await explorer.call("start_run", {"arguments": "--usecase UC-01 --max-tool-calls 30"})}
             r["read"] = await explorer.call("read_page", {})
             r["today"] = await explorer.call("click", {"target": {"role": "button", "name": "Today"}})
             r["fill"] = await explorer.call("fill", {"target": {"role": "textbox", "name": "Hours"}, "value": "8"})
@@ -231,7 +232,7 @@ def test_a_native_dialog_is_accepted_recorded_and_shown_to_the_agent(salesforce_
 
     async def scenario():
         explorer = Explorer()
-        await explorer.call("start_run", {"arguments": "--role staff"})
+        await explorer.call("start_run", {"arguments": "--usecase UC-01"})
         results = {}
         for name in ("Delete", "Save", "Reason"):
             results[name] = await explorer.call("click", {"target": {"role": "button", "name": name}})
@@ -282,7 +283,7 @@ def test_select_page_info_a_truncated_read_and_a_clipped_full_page_screenshot(sa
 
     async def scenario():
         explorer = Explorer()
-        await explorer.call("start_run", {"arguments": "--role staff"})
+        await explorer.call("start_run", {"arguments": "--usecase UC-01"})
         r = {"select": await explorer.call("select", {"target": {"role": "combobox", "name": "Status"}, "value": "Closed"}),
              "read": await explorer.call("read_page", {}),
              "info": await explorer.call("page_info", {}),

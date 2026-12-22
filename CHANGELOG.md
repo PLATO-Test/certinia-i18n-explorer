@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.23.0] - 2026-12-22
+
+### Removed
+
+- The `--role` option of `/i18n-explore*`: every run needs `--usecase`, which sets the user. To explore freely,
+  write a use case that says so. `/i18n-setup` and the `role` of a use case are unchanged.
+
 ## [0.22.0] - 2026-12-22
 
 ### Changed

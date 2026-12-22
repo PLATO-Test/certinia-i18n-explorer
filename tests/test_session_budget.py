@@ -7,6 +7,7 @@ import pytest
 from certinia_i18n_explorer import session as session_module
 from certinia_i18n_explorer.budget import Budget, Limits
 from certinia_i18n_explorer.sf_lang import Pair
+from certinia_i18n_explorer.usecases import UseCase
 from helpers import Clock, run_outputs
 from sfdoubles import PsaOrg, finding, make_session, result_text, run
 
@@ -29,7 +30,7 @@ def grace(monkeypatch):
 
 def test_every_result_carries_the_budget_line_and_wrap_up_starts_at_90_percent(tmp_path):
     session = make_session(tmp_path, PsaOrg(), limits=Limits(max_tool_calls=10))
-    run(session.start("--role staff --lang fr:fr_CA"))
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
     texts = [result_text(run(session.call("read_page", {}))) for _ in range(9)]
     assert all("[budget] tool calls" in t for t in texts)
     assert "[budget] tool calls 8/10" in texts[7] and "WRAP UP" not in texts[7]
@@ -39,7 +40,7 @@ def test_every_result_carries_the_budget_line_and_wrap_up_starts_at_90_percent(t
 def test_the_call_that_reaches_the_limit_says_so_and_the_next_tool_is_refused(tmp_path):
     org = PsaOrg()
     session = make_session(tmp_path, org, limits=Limits(max_tool_calls=2))
-    run(session.start("--role staff --lang fr:fr_CA"))
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
     run(session.call("read_page", {}))
     last = result_text(run(session.call("checkpoint", {"name": "home"})))
     assert "checkpoint home saved" in last  # the call that reaches the limit still runs
@@ -58,7 +59,7 @@ def test_the_call_that_reaches_the_limit_says_so_and_the_next_tool_is_refused(tm
 def test_findings_are_accepted_for_a_grace_then_refused_and_finish_ends_the_run_as_budget_exhausted(
         tmp_path, grace):
     session = make_session(tmp_path, PsaOrg(), limits=Limits(max_tool_calls=1))
-    run(session.start("--role staff --lang fr:fr_CA"))
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
     run(session.call("read_page", {}))
     replies = [result_text(run(session.call("report_finding", dict(FINDING, target_text=f"t{i}"))))
                for i in range(grace + 1)]
@@ -89,7 +90,8 @@ def test_a_finish_without_a_valid_list_still_ends_the_run_and_keeps_the_other_li
     """The agent stops after finish: a refused one would leave the browser open and the outputs incomplete."""
     org = PsaOrg(language="de", locale="de_DE")
     session = make_session(tmp_path, org, limits=Limits(max_tool_calls=1 if exhausted else 10))
-    run(session.start("--role staff --lang fr:fr_CA"))
+    session.info.usecase = UseCase(id="UC-01", title="Title", role="staff", body="Log out.")
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
     run(session.call("read_page", {}))
     deleted = [{"passes": [1], "row": "Analysis", "saved": True}]
     result = run(session.call("finish", {"summary": "s", "deleted_rows": deleted, **given}))
@@ -98,13 +100,13 @@ def test_a_finish_without_a_valid_list_still_ends_the_run_and_keeps_the_other_li
     document = document_of(session)["run"]
     assert document["status"] == ("budget_exhausted" if exhausted else "completed")
     assert "skipped_steps" not in document and document["deleted_rows"] == deleted
-    assert "**Use case steps not done:**" not in run_outputs(session.run_dir).report  # no use case, nothing to skip
+    assert "**Use case steps not done:** not reported by the agent." in run_outputs(session.run_dir).report
 
 
 def test_every_call_after_finish_is_refused(tmp_path):
     org = PsaOrg(language="de", locale="de_DE")
     session = make_session(tmp_path, org)
-    run(session.start("--role staff --lang fr:fr_CA"))
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
     run(session.call("finish", {"summary": "done", "skipped_steps": [], "deleted_rows": []}))
     assert document_of(session)["run"]["status"] == "completed"
     for tool, args in (("read_page", {}), ("next_pass", {}), ("report_finding", FINDING),
@@ -119,7 +121,7 @@ def test_every_call_after_finish_is_refused(tmp_path):
 def test_time_runs_out_between_calls(tmp_path):
     clock = Clock()
     session = make_session(tmp_path, PsaOrg(), limits=Limits(max_minutes=10))
-    run(session.start("--role staff --lang fr:fr_CA"))
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
     session.budget = Budget(session.limits, clock=clock)
     clock.now = 9 * 60
     assert "WRAP UP: time is at 90%" in result_text(run(session.call("read_page", {})))
@@ -136,7 +138,7 @@ FINISH = {"summary": "s", "skipped_steps": [], "deleted_rows": []}
 def started(tmp_path, **limits):
     clock = Clock()
     session = make_session(tmp_path, PsaOrg(), limits=Limits(**limits))
-    run(session.start("--role staff --lang fr:fr_CA"))
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
     session.budget = Budget(session.limits, clock=clock)
     return session, clock
 
@@ -198,7 +200,7 @@ def test_the_time_after_finish_does_not_count(tmp_path):
 
 def test_screenshots_count_against_their_own_limit(tmp_path):
     session = make_session(tmp_path, PsaOrg(), limits=Limits(max_screenshots=2))
-    run(session.start("--role staff --lang fr:fr_CA"))
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
     first = run(session.call("screenshot", {}))
     assert [b["type"] for b in first["content"]] == ["image", "text"]
     assert "screenshot 1/2 saved" in result_text(first)
@@ -213,7 +215,7 @@ def test_screenshots_count_against_their_own_limit(tmp_path):
 
 def test_a_tool_that_raises_is_an_error_result_and_the_run_goes_on(tmp_path):
     session = make_session(tmp_path, PsaOrg())
-    run(session.start("--role staff --lang fr:fr_CA"))
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
 
     async def broken(cap):
         raise RuntimeError("the page went away")

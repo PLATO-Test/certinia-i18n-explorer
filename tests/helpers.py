@@ -63,6 +63,13 @@ class LightningSite(Handler):
 ENVIRONMENT = ("CLAUDE_PLUGIN_DATA", "CLAUDE_CONFIG_DIR", "I18N_EXPLORER_PROJECT_DIR", "PLAYWRIGHT_BROWSERS_PATH")
 
 
+def write_usecase(project: Path, role: str = "staff") -> None:
+    """usecases/UC-01.md of a working folder, for a test whose run parses `--usecase UC-01`."""
+    folder = project / "usecases"
+    folder.mkdir(exist_ok=True)
+    (folder / "UC-01.md").write_text(f"---\nrole: {role}\n---\n# UC-01 Title\n\nDo it.\n", encoding="utf-8")
+
+
 @contextmanager
 def isolated_environment(folder: Path) -> Iterator[None]:
     """No plugin data folder and no working folder, and a Claude config folder of its own under `folder`, as

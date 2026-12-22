@@ -25,11 +25,9 @@ WRAP_UP_NAMES = {"tool_calls": "tool call", "screenshots": "screenshot", "time":
 REVIEW_NOTE = ("> **Review required.** These findings were produced by an AI agent. They are not "
                "deterministic and may be incomplete or wrong. A person who reads both English and "
                "{target} must review each one before acting on it.")
-QUICK_NOTE = ("> **Quick preset.** This run used the quick preset: cheaper and faster, but it finds "
-              "fewer problems. For a full check, use `/i18n-explore` (the default preset).")
 OPUS_NOTE = ("> **Opus preset.** This run used the {preset} preset, on Claude Opus: it uses a "
              "subscription's usage limits faster and takes longer.")
-PRESET_NOTES = {"quick": QUICK_NOTE, "opus-low": OPUS_NOTE, "opus-medium": OPUS_NOTE}
+PRESET_NOTES = {"opus-low": OPUS_NOTE, "opus-medium": OPUS_NOTE}
 NOT_OBSERVED = "not observed"
 
 

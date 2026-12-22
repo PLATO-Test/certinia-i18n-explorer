@@ -96,8 +96,8 @@ def test_viewport_sizes(value, size):
     ("--role staff --viewport 1366x2161", "between 320x240 and 3840x2160"),
     ("--role staff --viewport", "--viewport needs a value"),
     ("--role staff 'unclosed", "cannot parse"),
-    ("--role staff --preset fast", "unknown preset 'fast'; presets: default, quick, opus-low, opus-medium"),
-    ("--preset quick --role staff --preset quick", "--preset is given more than once"),
+    ("--role staff --preset fast", "unknown preset 'fast'; presets: default, sonnet-high, opus-low, opus-medium"),
+    ("--preset sonnet-high --role staff --preset sonnet-high", "--preset is given more than once"),
 ])
 def test_invalid_arguments(arguments, message):
     with pytest.raises(OptionsError, match=message):

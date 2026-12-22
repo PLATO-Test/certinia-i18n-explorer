@@ -4,6 +4,23 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.22.0] - 2026-12-22
+
+### Changed
+
+- `/i18n-explore` (the default) runs `claude-sonnet-5-6` at effort `medium` (was `high`). In measured runs medium
+  on Sonnet 5.6 found every problem that Sonnet 5.5 high had found, for about the same time and cost.
+- **Findings schema 4.3.0 (minor):** `run.preset` accepts `sonnet-high`; `quick` stays in the list, but runs no longer write it.
+
+### Added
+
+- `/i18n-explore-sonnet-high`: `claude-sonnet-5-6` at effort `high`, the former default. It finds a few more minor
+  problems and takes longer.
+
+### Removed
+
+- `/i18n-explore-quick`, now the same as the default: use `/i18n-explore`.
+
 ## [0.21.0] - 2026-12-22
 
 ### Changed

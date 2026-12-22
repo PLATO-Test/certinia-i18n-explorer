@@ -17,7 +17,7 @@ from helpers import ROOT
 
 PREFIX = "mcp__plugin_certinia-i18n-explorer_explorer__"
 SKILLS = {"default": ROOT / "skills" / "i18n-explore" / "SKILL.md",
-          "quick": ROOT / "skills" / "i18n-explore-quick" / "SKILL.md",
+          "sonnet-high": ROOT / "skills" / "i18n-explore-sonnet-high" / "SKILL.md",
           "opus-low": ROOT / "skills" / "i18n-explore-opus-low" / "SKILL.md",
           "opus-medium": ROOT / "skills" / "i18n-explore-opus-medium" / "SKILL.md"}
 # the only frontmatter keys in which the agents of the presets may differ
@@ -125,7 +125,8 @@ def test_subagent_stop_hook_records_the_agent():
     (entry,) = hooks["SubagentStop"]
     for preset in PRESETS.values():
         assert re.search(entry["matcher"], f"certinia-i18n-explorer:{preset.agent}")
-    for other in ("", "Explore", "certinia-i18n-explorer:other", "certinia-i18n-explorer:explorer-quick-2",
+    for other in ("", "Explore", "certinia-i18n-explorer:other", "certinia-i18n-explorer:explorer-sonnet-high-2",
+                  "certinia-i18n-explorer:explorer-quick", "certinia-i18n-explorer:explorer-sonnet",
                   "certinia-i18n-explorer:explorer-opus", "certinia-i18n-explorer:explorer-opus-high", "certinia-i18n-explorer:explorer-opus-low-2"):
         assert not re.search(entry["matcher"], other)
     (hook,) = entry["hooks"]

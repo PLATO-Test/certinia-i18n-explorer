@@ -90,23 +90,23 @@ def test_long_windows_paths_are_addressed_with_the_extended_prefix():
 def test_record_agent_rewrites_the_run_outputs(tmp_path):
     explorer = Explorer()
     base_url = "https://example.my.salesforce.com/lightning/page/home"
-    info = RunInfo(run_id=RUN_ID, base_url=base_url, plugin_version="0.3.0", preset="quick",
-                   model_configured="claude-sonnet-5-5", effort_configured="medium",
+    info = RunInfo(run_id=RUN_ID, base_url=base_url, plugin_version="0.3.0", preset="sonnet-high",
+                   model_configured="claude-sonnet-5-5", effort_configured="high",
                    run_dir=tmp_path / RUN_ID, display_dir=f"runs/{RUN_ID}", role="staff")
     browser = BrowserSession(base_url=base_url, messages=explorer.texts,  # never started: no browser runs here
                              org=Org.from_instance_url("https://example.my.salesforce.com"))
     session = Session(info=info, texts=explorer.texts, limits=Limits(), browser=browser, schema=load_schema())
     session.write_outputs()
     run = json.loads((info.run_dir / "findings.json").read_text(encoding="utf-8"))["run"]
-    assert (run["preset"], run["effort_configured"], run["observed"]) == ("quick", "medium", None)
+    assert (run["preset"], run["effort_configured"], run["observed"]) == ("sonnet-high", "high", None)
 
     explorer.session = session
     transcript = write(tmp_path, TRANSCRIPT)
-    result = asyncio.run(explorer.call("record_agent", hook_input(transcript, agent_type="certinia-i18n-explorer:explorer-quick")))
+    result = asyncio.run(explorer.call("record_agent", hook_input(transcript, agent_type="certinia-i18n-explorer:explorer-sonnet-high")))
     assert not result.is_error
     assert result.content[0].text == f"recorded the agent's model and effort level in run {RUN_ID}"
     observed = json.loads((info.run_dir / "findings.json").read_text(encoding="utf-8"))["run"]["observed"]
-    assert observed["agent_type"] == "certinia-i18n-explorer:explorer-quick"
+    assert observed["agent_type"] == "certinia-i18n-explorer:explorer-sonnet-high"
     assert observed["models"] == {"claude-sonnet-5-5": 2, "claude-sonnet-5": 1}
     report = (info.run_dir / "report.md").read_text(encoding="utf-8")
     assert "| Model | configured: claude-sonnet-5-5 · used: claude-sonnet-5-5 (2 responses), claude-sonnet-5 (1 response) |" in report

@@ -1,7 +1,7 @@
 """Parse the /i18n-explore argument string, and the presets the skills select.
 
 The agent passes the user's arguments to start_run verbatim; they are parsed here,
-deterministically, never by the model. /i18n-explore-quick, /i18n-explore-opus-low and
+deterministically, never by the model. /i18n-explore-sonnet-high, /i18n-explore-opus-low and
 /i18n-explore-opus-medium add `--preset <name>` in front of them; the option is not
 documented for users.
 """
@@ -17,7 +17,7 @@ from .passes import BASELINE
 from .sf_lang import LangError, load_languages, parse_pair
 
 DEFAULT_OUTPUT_DIR = "i18n-explorer-runs"
-USAGE = ("/i18n-explore[-quick|-opus-low|-opus-medium] --usecase ID | --role ROLE "
+USAGE = ("/i18n-explore[-sonnet-high|-opus-low|-opus-medium] --usecase ID | --role ROLE "
          "[--lang LANGUAGE:LOCALE] [--max-tool-calls N] [--max-screenshots N] [--max-minutes N] [--output-dir DIR] [--headed] "
          "[--viewport WIDTHxHEIGHT]")
 FLAGS = ("--max-tool-calls", "--max-screenshots", "--max-minutes", "--output-dir", "--headed", "--viewport",
@@ -39,8 +39,8 @@ class Preset:
 # Must match the agents' frontmatter (a test checks it); the server cannot see which
 # model and effort level the agent actually runs on (see observe.py).
 PRESETS = {
-    "default": Preset(agent="explorer", model="claude-sonnet-5-6", effort="high"),
-    "quick": Preset(agent="explorer-quick", model="claude-sonnet-5-6", effort="medium"),
+    "default": Preset(agent="explorer", model="claude-sonnet-5-6", effort="medium"),
+    "sonnet-high": Preset(agent="explorer-sonnet-high", model="claude-sonnet-5-6", effort="high"),
     "opus-low": Preset(agent="explorer-opus-low", model="claude-opus-5-6", effort="low"),
     "opus-medium": Preset(agent="explorer-opus-medium", model="claude-opus-5-6", effort="medium"),
 }

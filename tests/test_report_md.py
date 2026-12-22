@@ -280,18 +280,17 @@ def test_a_document_older_than_the_wrap_up_field_renders_the_same():
     assert report(with_run(budget_used=used)) == report()
 
 
-def test_quick_preset_notice():
-    run = dict(DOCUMENT["run"], preset="quick", effort_configured="medium",
-               observed=dict(DOCUMENT["run"]["observed"], agent_type="certinia-i18n-explorer:explorer-quick",
+@pytest.mark.parametrize("preset", ["default", "sonnet-high"])
+def test_a_sonnet_preset_has_no_notice(preset):
+    agent = f"certinia-i18n-explorer:{PRESETS[preset].agent}"
+    run = dict(DOCUMENT["run"], preset=preset, effort_configured=PRESETS[preset].effort,
+               observed=dict(DOCUMENT["run"]["observed"], agent_type=agent,
                              effort_levels={"medium": 20, "high": 1}, effort_at_stop="medium"))
-    text = render({"run": run, "findings": []}, coverage.build([]))
-    assert "> **Quick preset.** This run used the quick preset: cheaper and faster, but it finds fewer problems." in text
-    assert text.index("Quick preset.") < text.index("## Run")
-    assert "| Effort | configured: medium · used: medium (20 responses), high (1 response) · at the agent's stop: medium |" in text
-    assert "| Agent | certinia-i18n-explorer:explorer-quick |" in text
-    assert "$" not in text
-    assert "Quick preset" not in report()
-    assert "Opus preset" not in text
+    text = report({"run": run, "findings": DOCUMENT["findings"]})
+    assert "preset.**" not in text
+    assert (f"| Effort | configured: {PRESETS[preset].effort} · used: medium (20 responses), high (1 response) "
+            "· at the agent's stop: medium |") in text
+    assert f"| Agent | {agent} |" in text
 
 
 @pytest.mark.parametrize("preset", ["opus-low", "opus-medium"])
@@ -304,7 +303,6 @@ def test_opus_preset_notice(preset):
             "subscription's usage limits faster and takes longer.") in text
     assert text.index("Opus preset.") < text.index("## Run")
     assert f"| Agent | certinia-i18n-explorer:explorer-{preset} |" in text
-    assert "Quick preset" not in text
     assert "$" not in text
     assert "Opus preset" not in report()
 

@@ -4,10 +4,10 @@ The logic lives in the MCP server; the command and the agent stay thin.
 
 ```text
 /i18n-explore --usecase UC-01 --lang fr:fr_CA     skill: skills/i18n-explore/SKILL.md
-(-quick, -opus-low, -opus-medium: same, other agent)
+(-sonnet-high, -opus-low, -opus-medium: same, other agent)
         │  runs in a separate context (fork)
         ▼
-explorer agent                  agents/explorer.md (Sonnet 5.6, effort high); the presets differ in model and effort only
+explorer agent                  agents/explorer.md (Sonnet 5.6, effort medium); the presets differ in model and effort only
         │  tool calls           tools: this plugin's MCP tools only
         ▼
 MCP server "explorer"           server/certinia_i18n_explorer/, Python, started by uv
@@ -62,7 +62,7 @@ its prompt fixes what it may change (Save; Submit only if the use case says so; 
 Reject; never another week; delete only the rows the use case says, or an unsaved row it added that blocks a
 Save) and how it works: start
 with `read_page`, move by clicking what it shows, take a screenshot only when layout matters. It has no
-access to files, the shell or the web outside the browser. The four agents (`explorer`, `explorer-quick`,
+access to files, the shell or the web outside the browser. The four agents (`explorer`, `explorer-sonnet-high`,
 `explorer-opus-low`, `explorer-opus-medium`) have the same instructions and tools; only the model and the
 effort level differ, and a test fails if they drift apart.
 

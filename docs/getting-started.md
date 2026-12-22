@@ -210,8 +210,8 @@ From 90% of a limit the agent is told to wrap up and write what it found. For fu
 
 | Command | Model | Effort | |
 |---|---|---|---|
-| `/i18n-explore` | `claude-sonnet-5-6` | `high` | The default. |
-| `/i18n-explore-quick` | `claude-sonnet-5-6` | `medium` | Faster, finds fewer problems. |
+| `/i18n-explore` | `claude-sonnet-5-6` | `medium` | The default. |
+| `/i18n-explore-sonnet-high` | `claude-sonnet-5-6` | `high` | A few more minor problems, takes longer. |
 | `/i18n-explore-opus-low` | `claude-opus-5-6` | `low` | Uses your plan's limits faster. |
 | `/i18n-explore-opus-medium` | `claude-opus-5-6` | `medium` | Uses your plan's limits faster. |
 

@@ -15,7 +15,7 @@
     ],
     "SubagentStop": [
       {
-        "matcher": "^certinia-i18n-explorer:explorer(-quick|-opus-low|-opus-medium)?$",
+        "matcher": "^certinia-i18n-explorer:explorer(-sonnet-high|-opus-low|-opus-medium)?$",
         "hooks": [
           {
             "type": "mcp_tool",

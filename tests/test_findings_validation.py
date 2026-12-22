@@ -99,6 +99,8 @@ def test_every_preset_is_a_valid_preset():
     for preset in PRESETS:
         document["run"]["preset"] = preset
         validate_document(document, load_schema())
+    document["run"]["preset"] = "quick"  # still in the enum; runs since 0.22.0 do not write it
+    validate_document(document, load_schema())
     document["run"]["preset"] = "opus-high"
     with pytest.raises(jsonschema.ValidationError):
         validate_document(document, load_schema())
@@ -155,8 +157,8 @@ def test_the_lists_of_finish_are_optional_in_a_document_and_required_by_the_tool
 
 def test_the_schema_version_is_4_2_0():
     document = _document_with(None)
-    assert document["run"]["schema_version"] == "4.2.0"
-    assert load_schema()["$id"] == "urn:i18n-explorer:findings:4.2.0"
+    assert document["run"]["schema_version"] == "4.3.0"
+    assert load_schema()["$id"] == "urn:i18n-explorer:findings:4.3.0"
 
 
 WRAP_UP = {"limit": "time", "tool_call": 65, "minutes": 22.72}

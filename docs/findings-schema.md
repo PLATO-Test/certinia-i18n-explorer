@@ -2,14 +2,15 @@
 
 `findings.json` in every run folder follows the JSON Schema
 [`server/certinia_i18n_explorer/schema/findings.schema.json`](../server/certinia_i18n_explorer/schema/findings.schema.json)
-(draft 2020-12, `$id` `urn:i18n-explorer:findings:4.2.0`).
+(draft 2020-12, `$id` `urn:i18n-explorer:findings:4.3.0`).
 
-**Current version: 4.2.0.** The version is in `run.schema_version`. It follows semantic
+**Current version: 4.3.0.** The version is in `run.schema_version`. It follows semantic
 versioning: a new optional field is a minor version; a removed, renamed or retyped field,
 or a new required one, is a major version; a change of descriptions only is a patch. Changes are listed in the [changelog](../CHANGELOG.md).
 
 | Version | Plugin | Change |
 |---|---|---|
+| 4.3.0 | 0.22.0 | `run.preset` accepts one more value: `sonnet-high`. `quick` stays in the list, but runs no longer write it. Since 0.22.0 `default` runs at effort `medium` (before: `high`); `effort_configured` tells which. |
 | 4.2.0 | 0.20.0 | New optional `run.budget_used.wrap_up`: when the agent was told to wrap up near a limit. `budget_used.minutes` and `exhausted` no longer change after `finish`. Existing fields are unchanged. |
 | 4.1.0 | 0.19.0 | New optional `run` fields `skipped_steps` (the use case steps the agent did not do, with the reason) and `deleted_rows` (the rows it deleted). Existing fields are unchanged. |
 | 4.0.0 | 0.15.0 | Removed `target_url` and `en_url` from a finding: Timesheet Entry is a single-page app, so the page URL did not say where a finding is. A finding is located by `pass`, `checkpoint`, `evidence` (screenshot and trajectory step) and `element`. A document with either field does not validate against 4.0.0. `run.base_url` stays. |
@@ -37,10 +38,10 @@ or a new required one, is a major version; a change of descriptions only is a pa
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schema_version` | `"4.2.0"` | Version of this schema. |
+| `schema_version` | `"4.3.0"` | Version of this schema. |
 | `run_id` | string | Also the run folder's name: `<YYYYMMDD-HHMMSS>-<host>[-<port>]`, local time. |
 | `plugin_version` | string | Version of the plugin that produced the run. |
-| `preset` | `default`, `quick`, `opus-low` or `opus-medium` | Since 1.1.0; `opus-low` and `opus-medium` since 1.4.0. The preset the run was started with: `default` (`/i18n-explore`), `quick` (`/i18n-explore-quick`), `opus-low` (`/i18n-explore-opus-low`) or `opus-medium` (`/i18n-explore-opus-medium`). |
+| `preset` | `default`, `sonnet-high`, `quick`, `opus-low` or `opus-medium` | Since 1.1.0; `opus-low` and `opus-medium` since 1.4.0, `sonnet-high` since 4.3.0. The preset the run was started with: `default` (`/i18n-explore`), `sonnet-high` (`/i18n-explore-sonnet-high`), `opus-low` (`/i18n-explore-opus-low`) or `opus-medium` (`/i18n-explore-opus-medium`). `quick` (`/i18n-explore-quick`) only in runs of 0.21.0 and earlier. |
 | `model_configured` | string | The model set in the explorer agent's configuration. |
 | `effort_configured` | enum | Since 1.1.0. The effort level set in the explorer agent's configuration: `low`, `medium`, `high`, `xhigh` or `max`. |
 | `base_url` | string | The URL the run started from: the org's instance URL plus the home page path. |
@@ -77,7 +78,7 @@ the agent's last response when the hook runs, so the counts can be one short.
 |---|---|---|
 | `source` | `"subagent_stop_hook"` | How the values were recorded. |
 | `recorded_at` | date-time | When they were recorded. |
-| `agent_type` | string or null | The agent that ran: `certinia-i18n-explorer:explorer` (default), `certinia-i18n-explorer:explorer-quick` (quick), `certinia-i18n-explorer:explorer-opus-low` (opus-low) or `certinia-i18n-explorer:explorer-opus-medium` (opus-medium). |
+| `agent_type` | string or null | The agent that ran: `certinia-i18n-explorer:explorer` (default), `certinia-i18n-explorer:explorer-sonnet-high` (sonnet-high), `certinia-i18n-explorer:explorer-quick` (quick, up to 0.21.0), `certinia-i18n-explorer:explorer-opus-low` (opus-low) or `certinia-i18n-explorer:explorer-opus-medium` (opus-medium). |
 | `models` | object or null | API responses per model, from the transcript, for example `{"claude-sonnet-5-6": 22}`. More than one model means Claude Code switched models during the run, for example after a safety fallback. |
 | `effort_levels` | object or null | API responses per effort level, from the transcript, for example `{"high": 22}`. |
 | `effort_at_stop` | enum or null | The agent's effort level when it stopped, from the hook input. |

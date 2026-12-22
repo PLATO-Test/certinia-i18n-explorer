@@ -297,7 +297,7 @@ def test_select_page_info_a_truncated_read_and_a_clipped_full_page_screenshot(sa
     assert 'text "closed"' in read  # the page saw the change
     assert "[truncated at 16000 of " in read and "Row 399" not in read
     assert "html lang: en" in text_of(r["info"]) and "/lightning/page/home" in text_of(r["info"])
-    assert "screenshot 1/20 saved" in text_of(r["shot"])
+    assert "screenshot 1/35 saved" in text_of(r["shot"])
     run_dir = only_run(tmp_path)
     shot = next(e for e in run_outputs(run_dir).events if e["tool"] == "screenshot")
     assert (shot["full_page"], shot["clipped"]) == (True, True)

@@ -37,7 +37,8 @@ uv --version
 git --version
 ```
 
-**You should see** three versions, for example `2.1.345 (Claude Code)`, `uv 0.13.13 (...)` (0.9.0 or later),
+**You should see** three versions, for example `2.1.355 (Claude Code)` (2.1.354 or later;
+older: `claude update`), `uv 0.13.13 (...)` (0.9.0 or later),
 `git version 2.56.1.windows.1`.
 
 **If not:** `is not recognized`: the window is older than the install; open a new one (or restart the laptop).
@@ -198,8 +199,8 @@ minutes at the latest (`--max-minutes`): no summary after 30 minutes means somet
 | `--usecase ID` | | The use case (`usecases/<ID>.md`). It sets the user. |
 | `--role ROLE` | | Without a use case: explore freely as this user. |
 | `--lang LANGUAGE:LOCALE` | | The target language, as Salesforce language and locale (`fr:fr_CA`, `de:de_DE`); `fr` alone means `fr:fr_CA`. It must be active in the sandbox. Without `--lang`: one pass in the user's own language; the week is not cleaned and the language is not switched. |
-| `--max-tool-calls` | 120 | Steps the agent may take. |
-| `--max-screenshots` | 20 | Screenshots it may take. |
+| `--max-tool-calls` | 200 | Steps the agent may take. |
+| `--max-screenshots` | 35 | Screenshots it may take. |
 | `--max-minutes` | 25 | Longest run time. |
 | `--output-dir` | `i18n-explorer-runs` | Where the run folders go, in the working folder. |
 | `--headed` | off | Shows the browser. Do not click or type in it. |
@@ -209,10 +210,10 @@ From 90% of a limit the agent is told to wrap up and write what it found. For fu
 
 | Command | Model | Effort | |
 |---|---|---|---|
-| `/i18n-explore` | `claude-sonnet-5-5` | `high` | The default. |
-| `/i18n-explore-quick` | `claude-sonnet-5-5` | `medium` | Faster, finds fewer problems. |
-| `/i18n-explore-opus-low` | `claude-opus-5-5` | `low` | Uses your plan's limits faster. |
-| `/i18n-explore-opus-medium` | `claude-opus-5-5` | `medium` | Uses your plan's limits faster. |
+| `/i18n-explore` | `claude-sonnet-5-6` | `high` | The default. |
+| `/i18n-explore-quick` | `claude-sonnet-5-6` | `medium` | Faster, finds fewer problems. |
+| `/i18n-explore-opus-low` | `claude-opus-5-6` | `low` | Uses your plan's limits faster. |
+| `/i18n-explore-opus-medium` | `claude-opus-5-6` | `medium` | Uses your plan's limits faster. |
 
 All four take the same options; results depend on the model and effort.
 
@@ -286,6 +287,7 @@ Certinia's stay English until the org adds translations.
 2. In PowerShell:
 
    ```powershell
+   claude update
    claude plugin marketplace update certinia-i18n-explorer
    claude plugin update certinia-i18n-explorer@certinia-i18n-explorer
    ```

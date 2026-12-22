@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.21.0] - 2026-12-22
+
+### Changed
+
+- All four presets run on Claude 5.6: `claude-sonnet-5-6` (default, quick) and `claude-opus-5-6` (opus-low,
+  opus-medium). Efforts are unchanged. In measured runs 5.6 found more problems than 5.5 and took about a minute
+  longer.
+- Default limits: 200 tool calls (was 120) and 35 screenshots (was 20). 25 minutes is unchanged.
+- Needs Claude Code 2.1.354 or later (`claude update`).
+
 ## [0.20.0] - 2026-12-22
 
 ### Added

@@ -39,10 +39,10 @@ class Preset:
 # Must match the agents' frontmatter (a test checks it); the server cannot see which
 # model and effort level the agent actually runs on (see observe.py).
 PRESETS = {
-    "default": Preset(agent="explorer", model="claude-sonnet-5-5", effort="high"),
-    "quick": Preset(agent="explorer-quick", model="claude-sonnet-5-5", effort="medium"),
-    "opus-low": Preset(agent="explorer-opus-low", model="claude-opus-5-5", effort="low"),
-    "opus-medium": Preset(agent="explorer-opus-medium", model="claude-opus-5-5", effort="medium"),
+    "default": Preset(agent="explorer", model="claude-sonnet-5-6", effort="high"),
+    "quick": Preset(agent="explorer-quick", model="claude-sonnet-5-6", effort="medium"),
+    "opus-low": Preset(agent="explorer-opus-low", model="claude-opus-5-6", effort="low"),
+    "opus-medium": Preset(agent="explorer-opus-medium", model="claude-opus-5-6", effort="medium"),
 }
 DEFAULT_PRESET = "default"
 

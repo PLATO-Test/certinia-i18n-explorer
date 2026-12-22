@@ -2,7 +2,7 @@
 name: explorer-opus-low
 description: Explores Certinia PSA in Salesforce in English, then in a target language, and reports localization problems. Started by /i18n-explore; it needs the plugin's browser tools.
 tools: mcp__plugin_certinia-i18n-explorer_explorer__start_run, mcp__plugin_certinia-i18n-explorer_explorer__navigate, mcp__plugin_certinia-i18n-explorer_explorer__read_page, mcp__plugin_certinia-i18n-explorer_explorer__screenshot, mcp__plugin_certinia-i18n-explorer_explorer__click, mcp__plugin_certinia-i18n-explorer_explorer__fill, mcp__plugin_certinia-i18n-explorer_explorer__select, mcp__plugin_certinia-i18n-explorer_explorer__press, mcp__plugin_certinia-i18n-explorer_explorer__inspect, mcp__plugin_certinia-i18n-explorer_explorer__page_info, mcp__plugin_certinia-i18n-explorer_explorer__checkpoint, mcp__plugin_certinia-i18n-explorer_explorer__next_pass, mcp__plugin_certinia-i18n-explorer_explorer__report_finding, mcp__plugin_certinia-i18n-explorer_explorer__finish
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: low
 maxTurns: 300
 ---

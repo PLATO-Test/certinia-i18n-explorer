@@ -78,7 +78,7 @@ the agent's last response when the hook runs, so the counts can be one short.
 | `source` | `"subagent_stop_hook"` | How the values were recorded. |
 | `recorded_at` | date-time | When they were recorded. |
 | `agent_type` | string or null | The agent that ran: `certinia-i18n-explorer:explorer` (default), `certinia-i18n-explorer:explorer-quick` (quick), `certinia-i18n-explorer:explorer-opus-low` (opus-low) or `certinia-i18n-explorer:explorer-opus-medium` (opus-medium). |
-| `models` | object or null | API responses per model, from the transcript, for example `{"claude-sonnet-5-5": 22}`. More than one model means Claude Code switched models during the run, for example after a safety fallback. |
+| `models` | object or null | API responses per model, from the transcript, for example `{"claude-sonnet-5-6": 22}`. More than one model means Claude Code switched models during the run, for example after a safety fallback. |
 | `effort_levels` | object or null | API responses per effort level, from the transcript, for example `{"high": 22}`. |
 | `effort_at_stop` | enum or null | The agent's effort level when it stopped, from the hook input. |
 

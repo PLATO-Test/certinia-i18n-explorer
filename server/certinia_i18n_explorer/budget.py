@@ -15,8 +15,8 @@ WRAP_UP_AT = 0.9
 
 @dataclass(frozen=True)
 class Limits:
-    max_tool_calls: int = 120
-    max_screenshots: int = 20
+    max_tool_calls: int = 200
+    max_screenshots: int = 35
     max_minutes: float = 25.0
 
     def as_dict(self) -> dict[str, float]:

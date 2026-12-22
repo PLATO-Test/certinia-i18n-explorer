@@ -7,7 +7,7 @@ The logic lives in the MCP server; the command and the agent stay thin.
 (-quick, -opus-low, -opus-medium: same, other agent)
         │  runs in a separate context (fork)
         ▼
-explorer agent                  agents/explorer.md (Sonnet 5.5, effort high); the presets differ in model and effort only
+explorer agent                  agents/explorer.md (Sonnet 5.6, effort high); the presets differ in model and effort only
         │  tool calls           tools: this plugin's MCP tools only
         ▼
 MCP server "explorer"           server/certinia_i18n_explorer/, Python, started by uv

@@ -54,6 +54,7 @@ In Claude Code, in your own working folder:
 ```powershell
 uv sync                  # creates .venv with the test dependencies
 uv run pytest            # tests; none calls the model
+claude plugin test .     # tests of the band above the prompt
 claude plugin validate .
 ```
 

@@ -25,6 +25,8 @@ Tests check most of these; keep them in step by hand where they do not.
   `findings.schema.json` (a schema change: see the ground rules).
 - `skills/i18n-setup/` may run only the venv's python with `setup.py`, and names only its subcommands.
 - `hooks/sync_venv.py` uses the launcher's uv options and Python, and the startup marker names of `startup.py`.
+- `hooks/progress.tsx` (the band above the prompt) names the server's tools and reads the words of seven results in
+  `texts/tools.yaml`; its usual run time is also in `docs/getting-started.md`.
 - uv's Python and Chromium live in the data folder (Claude Desktop, an MSIX package, redirects `AppData`): the
   folder names in `hooks/hooks.json` (the PowerShell line), `.mcp.json` `env`, `sync_venv.tool_folders` and
   `setup.BROWSERS_DIR` agree.
@@ -35,7 +37,8 @@ Tests check most of these; keep them in step by hand where they do not.
 
 - Windows; Claude Code runs natively with a subscription login. There is no API key, and nothing may require one.
 - Python 3.14 via uv (0.9.0 or later): `uv sync`, `uv run pytest` (`-m "not browser"` skips the Chromium tests),
-  `claude plugin validate .` (its warning that `CLAUDE.md` is not loaded is expected: this file is for maintainers).
+  `claude plugin test .` (the band, `tests/progress.test.tsx`), `claude plugin validate .` (its warning
+  that `CLAUDE.md` is not loaded is expected: this file is for maintainers).
 - Try the working tree from a separate working folder with `claude --plugin-dir <this repository>` (`/i18n-setup`
   refuses the plugin's own folder). People install from `main` through the GitHub marketplace.
 - No test calls the model; whole runs are checked live on the sandbox (`../project/design.md` §1).
@@ -69,7 +72,7 @@ Tests check most of these; keep them in step by hand where they do not.
   new version: a patch for fixes and docs, a minor for new behaviour. A release: the version in `pyproject.toml`
   and `.claude-plugin/plugin.json`; `uv lock` (the server starts with `uv run --locked`, a stale lock stops it);
   `uv run python -m certinia_i18n_explorer.launcher_data`; a `## [X.Y.Z] - YYYY-MM-DD` entry at the top of
-  `CHANGELOG.md`; tests and `claude plugin validate .` pass (`test_versions_agree`, `test_launcher`); commit on
+  `CHANGELOG.md`; `uv run pytest`, `claude plugin test .` and `claude plugin validate .` pass; commit on
   `main`, `git tag vX.Y.Z`, `git push origin main vX.Y.Z`.
 - User docs are short: they say what to do, not what general terms mean. Keep them in step with the code.
 - Paths inside run outputs are relative to the run folder; use `pathlib` for all paths. No cost figures in reports.

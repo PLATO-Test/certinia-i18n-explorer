@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.24.0] - 2026-12-23
+
+### Added
+
+- During a run, two lines above the prompt say which pass it is in, what it is doing, the time, how many screens it
+  has saved or compared and how many problems it has found. They cost no tokens and no tool calls.
+
 ## [0.23.0] - 2026-12-22
 
 ### Removed

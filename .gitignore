@@ -13,5 +13,9 @@ i18n-explorer-runs/
 # Local Claude Code settings (per developer)
 .claude/settings.local.json
 
+# Claude Code writes these beside a plugin it loads with --plugin-dir
+.claude-plugin/types/
+/tsconfig.json
+
 # IDE
 .idea/

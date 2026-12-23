@@ -137,6 +137,38 @@ def test_subagent_stop_hook_records_the_agent():
 
 
 SERVER = ROOT / "server" / "certinia_i18n_explorer"
+BAND = ROOT / "hooks" / "progress.tsx"
+
+
+def test_the_band_watches_the_server_tools():
+    text = BAND.read_text(encoding="utf-8")
+    assert json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["modules"] == [f"./{BAND.name}"]
+    assert f"const TOOL = /^{PREFIX}/" in text
+    doing = re.search(r"const DOING.*?= \{\n(.*?)\n\}", text, re.DOTALL)[1]
+    # start_run and next_pass have a line of their own; record_agent is the hook's, after the run
+    assert set(re.findall(r"^  (\w+): '", doing, re.MULTILINE)) == {t.name for t in Explorer().tools()} - {
+        "start_run", "next_pass", RECORD_AGENT}
+
+
+def test_the_band_reads_the_results_as_the_server_words_them():
+    """What the band counts (hooks/progress.tsx, RESULTS) matches the message of that name and no refusal."""
+    block = re.search(r"const RESULTS = \{\n(.*?)\n\}", BAND.read_text(encoding="utf-8"), re.DOTALL)[1]
+    patterns = dict(re.findall(r"^  (\w+): /(.+)/,(?: //.*)?$", block, re.MULTILINE))
+    assert set(patterns) == {"run_started", "run_not_started", "no_run", "pass_2_started", "checkpoint_saved", "recorded", "finish_result"}
+    messages = load_texts().messages
+    values = {name: "1" for text in messages.values() if isinstance(text, str)
+              for _, name, _, _ in string.Formatter().parse(text) if name} | {"lang": "fr:fr_CA", "name": "a.b-c_1"}
+    for key, pattern in patterns.items():
+        assert re.match(pattern, messages[key].format(**values)), key
+        others = {k for k in messages if isinstance(messages[k], str) and k != key
+                  and re.match(pattern, messages[k].format(**values))}
+        assert others <= ({"finished"} if key == "finish_result" else set()), key
+    assert re.match(patterns["pass_2_started"], messages["pass_2_started"].format(**values))[1] == "fr:fr_CA"
+
+
+def test_the_band_and_the_docs_give_the_same_usual_time():
+    low, high = re.search(r"'a run usually takes (\d+)-(\d+) min'", BAND.read_text(encoding="utf-8")).groups()
+    assert f"about {low} to {high} minutes" in (ROOT / "docs" / "getting-started.md").read_text(encoding="utf-8")
 
 
 def _constants(node: ast.AST) -> list[str] | None:

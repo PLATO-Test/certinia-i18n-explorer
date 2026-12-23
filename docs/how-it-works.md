@@ -169,6 +169,12 @@ written anywhere else.
 - **Start-up timing** (`hooks/sync_venv.py`, `startup.py`). Claude Code waits 30 s for a server unless
   `MCP_TIMEOUT` is set; a plugin cannot set it, so `/i18n-setup` (`setup settings`) writes it into the working
   folder's `.claude/settings.local.json`. The hook's own timeout is in `hooks/hooks.json`.
+- **The band above the prompt** (`hooks/progress.tsx`, `types/index.d.ts`). A hooks module: Claude Code runs it itself
+  (no Node, nothing to install). It watches the agent's calls of the plugin's tools and draws two lines; it changes
+  no call and no result, and when it fails the run goes on without it. It counts by the words of the results, because
+  a refused call is not an MCP error. The band goes away at `finish`, when `start_run` fails and when the agent stops.
+  An organization can switch such modules off (`allowManagedModsOnly`); then there is no band and the rest works.
+  Seen in the terminal; not tested in Desktop. Tests: `claude plugin test .`.
 - **Salesforce access** (`sf_rest.py`, `sf_auth.py`). `SfRest.frontdoor` checks the user through userinfo before
   each login link; a 403 from `singleaccess` fetches a new token and checks the user again, once (an expired token gets a 403 there,
   not a 401); a 403 that stays is a missing permission, for the Salesforce admins. `Connector.prefetch` fetches the

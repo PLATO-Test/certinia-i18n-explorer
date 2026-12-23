@@ -184,10 +184,18 @@ Do not use the staff user in a browser until the run ends.
 /i18n-explore --usecase UC-01 --lang fr:fr_CA
 ```
 
-**You should see**, after about 5 to 10 minutes, a summary and the report's path, for example
-`i18n-explorer-runs\20261210-194650-<name>.sandbox.my.salesforce.com\report.md`. The browser is hidden; Claude
-Code shows the agent working and asks nothing meanwhile. Keep the window open. A run ends by itself after 25
-minutes at the latest (`--max-minutes`): no summary after 30 minutes means something is wrong.
+**You should see**, in the terminal, two lines above the prompt: the whole run, and what it is doing now. The time ticks all along:
+
+```text
+UC-01 · Running for 5:12, a run usually takes 4-10 min
+Pass 2 of 2: fr:fr_CA · Filling in a field · Screen 5 of about 12 · Problems: 8
+```
+
+The row under the prompt is Claude Code's own; you do not need it. After about 4 to 10 minutes the two lines go away,
+and a summary with the report's path follows, for example
+`i18n-explorer-runs\20261210-194650-<name>.sandbox.my.salesforce.com\report.md`. The browser is hidden, and Claude
+Code asks nothing meanwhile. Keep the window open. After 25 minutes (`--max-minutes`) the agent only reports
+what it has found and ends the run, which takes a little longer. No summary after 30 minutes: something is probably wrong.
 
 **If not:** [Troubleshooting](#troubleshooting). A run that stops early keeps what it found; its report says
 `incomplete`.
@@ -201,7 +209,7 @@ minutes at the latest (`--max-minutes`): no summary after 30 minutes means somet
 | `--headed` | off | Run the browser in headed mode: its window is visible during the run. Do not click or type in it. |
 | `--max-tool-calls` | 200 | Max number of tool calls (steps) the agent may make. |
 | `--max-screenshots` | 35 | Max number of screenshots the agent may take. |
-| `--max-minutes` | 25 | Max run time in minutes. |
+| `--max-minutes` | 25 | Max exploration time in minutes. |
 | `--output-dir` | `i18n-explorer-runs` | Where the run folders go, in the working folder. |
 | `--viewport` | `1920x1080` | Browser size. Runs with different sizes are not directly comparable. |
 

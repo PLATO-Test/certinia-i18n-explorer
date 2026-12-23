@@ -33,7 +33,7 @@ from pathlib import Path, PureWindowsPath
 
 import yaml
 
-from .sf_auth import project_dir
+from .sf_auth import mask_tokens, project_dir
 
 FOLDER = "usecases"
 SUFFIX = ".md"
@@ -69,7 +69,7 @@ def indent(text: str, prefix: str) -> str:
 
 
 def _shown(line: str) -> str:
-    line = line.strip()
+    line = mask_tokens(line.strip())  # before the cut: half a token is not recognized
     return line if len(line) <= SHOWN else line[:SHOWN - 3] + "..."
 
 

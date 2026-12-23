@@ -1,6 +1,6 @@
 {
   "name": "certinia-i18n-explorer",
-  "version": "0.24.0",
+  "version": "0.24.1",
   "description": "An AI agent that explores Certinia PSA in Salesforce in English, then in a target language, and reports localization problems.",
   "author": { "name": "Alex Hotvianskyi" },
   "types": "./types/index.d.ts",

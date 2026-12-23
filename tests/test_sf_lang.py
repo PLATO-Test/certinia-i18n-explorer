@@ -1,7 +1,7 @@
 
 import pytest
 
-from certinia_i18n_explorer import sf_lang
+from certinia_i18n_explorer import sf_auth, sf_lang
 from certinia_i18n_explorer.sf_lang import LangError, LanguageSwitcher, Pair, load_languages, parse_pair
 from certinia_i18n_explorer.sf_rest import Connector, cli_token
 from sfdoubles import FAKE_TOKEN, INSTANCE, ROLE, FakeOrg, describe_result
@@ -204,16 +204,16 @@ def test_a_swallowed_request_validation_failure_still_fails_the_teardown_check()
 
 
 # --- the language note (sf_auth "The language note") --------------------------------------------
-from certinia_i18n_explorer import sf_auth  # noqa: E402
-
-
 def test_the_note_is_written_before_the_switch_and_cleared_after_the_restore(tmp_path, monkeypatch):
     monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path))
     org = FakeOrg("en_US", "en_CA")
+    at_the_write = []  # the note as each User update finds it
+    org.fail_update = lambda values: at_the_write.append(sf_auth.read_pending(ROLE.username))  # None: it does not fail
     with switcher(org) as sw:
         assert sf_auth.read_pending(ROLE.username) is None
         sw.switch("en_US:en_US")
         sw.switch("fr")
+        assert [note["original"] for note in at_the_write] == ["en_US:en_CA"] * 2
         assert sf_auth.read_pending(ROLE.username)["original"] == "en_US:en_CA"
     assert org.pair == Pair("en_US", "en_CA") and sf_auth.read_pending(ROLE.username) is None
 

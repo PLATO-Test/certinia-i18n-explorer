@@ -146,6 +146,7 @@ class Session:
     prefetch_roles: tuple[Role, ...] = ()  # the roles whose tokens are fetched while the browser starts
 
     def __post_init__(self) -> None:
+        self.browser.scrub = self._redact
         self.budget = Budget(self.limits)
         self.started_at = _now()
         self.lock = asyncio.Lock()
@@ -320,7 +321,7 @@ class Session:
                 except ToolError as exc:
                     blocks, is_error = [_text(str(exc))], not isinstance(exc, Refused)
                 except Exception as exc:  # a tool must never crash the run
-                    blocks, is_error = [_text(self.texts.msg("error", message=str(exc)[:300]))], True
+                    blocks, is_error = [_text(self.texts.msg("error", message=self._redact(str(exc))[:300]))], True
                 if winding_down and name == "report_finding":
                     self.grace_reports += 1
             browser_call = accepted and name not in ("report_finding", "finish")

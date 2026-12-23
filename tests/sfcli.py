@@ -131,6 +131,8 @@ def link_transport(sf, fail=None, sandbox=True, patch_fail=None):
     from certinia_i18n_explorer.sf_rest import NetworkError
 
     def transport(request):
+        if not request.url.startswith(INSTANCE + "/"):
+            return sf._refuse("request outside the configured instance")
         path, _, query = request.url[len(INSTANCE):].partition("?")
         alias = request.headers.get("Authorization", "").removeprefix("Bearer 00DFAKE!token-")
         username = sf.aliases.get(alias)

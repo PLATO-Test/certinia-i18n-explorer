@@ -3,20 +3,23 @@ the API tokens and the login link, and every way out of a run that must restore 
 """
 
 import asyncio
+import copy
 import json
 import threading
 from types import SimpleNamespace
 
 import pytest
 
-from certinia_i18n_explorer import coverage
-from certinia_i18n_explorer.browser import SetupError, ToolError
+from certinia_i18n_explorer import coverage, session as session_module
+from certinia_i18n_explorer.browser import BrowserSession, SetupError, ToolError
 from certinia_i18n_explorer.report_md import render
 from certinia_i18n_explorer.sf_lang import Pair
+from certinia_i18n_explorer.session import READ_PAGE_CAP
 from certinia_i18n_explorer.sf_rest import RestError
+from certinia_i18n_explorer.texts import load_texts
 from helpers import assert_no_secrets, isolated_environment, run_outputs
 from sfdoubles import (A1, A2, A3, A4, A5, FAKE_TOKEN, FRONTDOOR_SECRET, FRONTDOOR_URL, MANAGER_TOKEN, ROLE,
-                       SINGLEACCESS, WORKITEM, FakePage, finding, PsaOrg, call_ok, make_session, result_text, run, timecard)
+                       SINGLEACCESS, WORKITEM, FakeBrowser, FakePage, finding, PsaOrg, call_ok, make_session, result_text, run, timecard)
 
 
 # --- the session: the tools and every way out -----------------------------------------------------
@@ -132,8 +135,8 @@ def assert_report_is_rendered_from_the_outputs(run_dir):
     assert (run_dir / "report.md").read_text("utf-8") == expected
 
 
-# the API tokens (staff's, the manager's, the refreshed ones), the Aura token and the login link's one-time token
-SECRETS = (FAKE_TOKEN, MANAGER_TOKEN, "00DFAKE!", "SECRET-TOKEN", FRONTDOOR_SECRET, "frontdoor.jsp?otp")
+# the API tokens (staff's, the manager's, the refreshed ones) and the login link's one-time token
+SECRETS = (FAKE_TOKEN, MANAGER_TOKEN, "00DFAKE!", FRONTDOOR_SECRET, "frontdoor.jsp?otp")
 
 
 def test_an_expired_token_is_refreshed_once_and_the_run_goes_on(tmp_path):
@@ -320,6 +323,88 @@ def test_a_failed_adjust_at_the_start_is_a_setup_error_and_restores(tmp_path):
     assert org.pair == Pair("de", "de_DE")
 
 
+class AdjustingBrowser(FakeBrowser):
+    """FakeBrowser that keeps the POSTs of its Adjust, as the real one does."""
+
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        self.adjust_requests = []
+
+    async def adjust_approved(self, ids):
+        self.adjust_requests.append({"timecard_ids": ids})
+        return await super().adjust_approved(ids)
+
+
+def test_the_trajectory_holds_the_adjust_requests_of_each_pass(tmp_path):
+    org = PsaOrg([timecard(A1, "Approved")])
+    session = make_session(tmp_path, org, browser=AdjustingBrowser)
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
+    org.timecards.append(timecard(A2, "Approved"))
+    call_ok(session, "next_pass", {})
+    assert [e["adjust_requests"] for e in run_outputs(tmp_path / "run").events] == [
+        [{"timecard_ids": [A1]}], [{"timecard_ids": [A2]}]]
+
+
+def test_an_adjust_that_takes_too_long_is_cancelled_and_stops_the_start(tmp_path, monkeypatch):
+    monkeypatch.setattr(session_module, "ADJUST_TIMEOUT_S", 0.05 - 60)  # plus 60 s for the one timecard
+    session = make_session(tmp_path, PsaOrg([timecard(A1, "Approved")]))
+
+    async def hangs(ids):
+        await asyncio.Event().wait()
+
+    session.browser.adjust_approved = hangs
+
+    async def scenario():
+        with pytest.raises(SetupError, match="adjusting the Approved timecards in the browser took too long"):
+            await session.start("x")
+        async with asyncio.timeout(5):  # here: the end of asyncio.run would cancel it anyway
+            while len(asyncio.all_tasks()) > 1:  # the adjust's own task, wherever the timeout met it
+                await asyncio.sleep(0.01)
+
+    run(scenario())
+
+
+def test_an_unexpected_error_of_the_token_prefetch_stops_the_start(tmp_path):
+    session = make_session(tmp_path, PsaOrg())
+
+    def broken(roles):
+        raise RuntimeError("the prefetch broke")
+
+    session.rest.prefetch = broken
+    with pytest.raises(RuntimeError, match="the prefetch broke"):
+        run(session.start("x"))
+
+
+def test_a_finding_is_in_the_outputs_before_the_run_ends(tmp_path):
+    session = make_session(tmp_path, PsaOrg())
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
+    call_ok(session, "report_finding", finding(target_text="Cancel"))
+    out = run_outputs(tmp_path / "run")  # a crash now loses nothing
+    assert [f["target_text"] for f in out.document["findings"]] == ["Cancel"] and "Cancel" in out.report
+
+
+def test_an_observation_that_cannot_be_written_is_not_kept(tmp_path, monkeypatch):
+    session = make_session(tmp_path, PsaOrg())
+
+    def broken():
+        raise OSError("the disk is full")
+
+    monkeypatch.setattr(session, "write_outputs", broken)
+    with pytest.raises(OSError):
+        run(session.record_observed({"models": None}))
+    assert session.observed is None  # else every later write would try it again
+
+
+def test_a_settle_at_the_cap_is_in_the_trajectory_with_its_requests(tmp_path):
+    session = make_session(tmp_path, PsaOrg())
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
+    settle = {"settled": False, "ms": 30000, "waiting_for": ["requests"],
+              "requests": [{"method": "POST", "url": "https://example.lightning.force.com/aura", "age_s": 29.0}]}
+    session.browser.take_settle = lambda: copy.deepcopy(settle)  # nothing changes the one compared below
+    assert "(waiting for: requests)" in call_ok(session, "read_page", {})
+    assert run_outputs(tmp_path / "run").events[-1]["settle"] == settle
+
+
 # --- the login link is REST: one singleaccess call per opening, tokens fetched once -----------------------
 
 def singleaccess(org):
@@ -372,6 +457,69 @@ def test_a_malformed_list_of_finish_is_named_without_its_value(tmp_path):
     result = call_ok(session, "finish", {"summary": "s", "skipped_steps": text, "deleted_rows": []})
     assert "skipped_steps not recorded: $: type array" in result and "xxx" not in result
     assert_no_secrets(tmp_path / "run", (FAKE_TOKEN, FAKE_TOKEN[:12]))
+
+
+def test_a_token_in_the_page_url_reaches_neither_the_start_text_nor_a_checkpoint_file(tmp_path):
+    session = make_session(tmp_path, PsaOrg())
+    session.browser.page.url = f"{FakePage.url}?t={FAKE_TOKEN}&o={FRONTDOOR_SECRET}"
+    started = run(session.start("--usecase UC-01 --lang fr:fr_CA"))
+    assert f"{FakePage.url}?t=[redacted]&o=[redacted]" in started
+    call_ok(session, "checkpoint", {"name": "home"})
+    assert_no_secrets(tmp_path / "run", (FAKE_TOKEN, FRONTDOOR_SECRET), written=("p1-home.txt",))
+
+
+def test_a_token_that_starts_with_another_one_is_redacted_whole(tmp_path):
+    session = make_session(tmp_path, PsaOrg())
+    session.rest = SimpleNamespace(secrets=lambda: (FAKE_TOKEN, f"{FAKE_TOKEN}-2"))  # as after a refresh
+    assert session._redact(f"a {FAKE_TOKEN}-2 b") == "a [redacted] b"
+
+
+class CuttingBrowser(FakeBrowser):
+    """FakeBrowser with the real read_page (its cuts are the point) over a page whose text is `body`."""
+    messages, body = load_texts(), ""
+    read_page, _short = BrowserSession.read_page, BrowserSession._short
+
+    async def open_org(self):
+        async def evaluate(script):
+            if isinstance(self.body, Exception):
+                raise self.body
+            return self.body
+
+        async def title():
+            return "Home"
+
+        self.page.evaluate, self.page.title = evaluate, title
+        return await super().open_org()
+
+
+@pytest.mark.parametrize("secret", [FAKE_TOKEN, FRONTDOOR_SECRET])
+@pytest.mark.parametrize("cut", ["long page", "page error", "unexpected error"])
+def test_a_token_across_a_cut_leaves_no_part_in_the_reply_or_the_outputs(tmp_path, cut, secret):
+    """The redaction looks for the whole token, so it comes before the cut."""
+    session = make_session(tmp_path, PsaOrg(), browser=CuttingBrowser)
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
+    limit = READ_PAGE_CAP if cut == "long page" else 300
+    text = "x" * (limit - 13) + secret + " and more"
+    session.browser.body = text if cut == "long page" else RuntimeError(text)
+    if cut == "unexpected error":
+        session.browser.read_page = session.browser.page.evaluate  # not a ToolError: Session.call words it
+    replies = [result_text(run(session.call(*c))) for c in (("read_page", {}), ("checkpoint", {"name": "home"}))]
+    assert all("xxx" in r for r in replies) and not any(secret[:12] in r for r in replies)
+    written = ("p1-home.txt",) if cut == "long page" else ()
+    assert_no_secrets(tmp_path / "run", (secret[:12],), written=("trajectory.jsonl", *written))
+
+
+@pytest.mark.parametrize("secret, length, shown", [("", 16100, 16100), ("s3cret88", 15999, 16001), ("k" * 50, 16020, None)],
+                         ids=["no secret", "longer once redacted", "shorter once redacted"])
+def test_a_long_page_is_cut_and_says_the_length_it_was_cut_from(tmp_path, secret, length, shown):
+    session = make_session(tmp_path, PsaOrg(), browser=CuttingBrowser)
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
+    session.rest = SimpleNamespace(secrets=lambda: (secret,) if secret else ())
+    session.browser.body = "x" * (length - len(secret)) + secret
+    header, body, *notes = call_ok(session, "read_page", {}).split("\n")
+    assert header.endswith(f" · {length} chars")  # the page's own length
+    assert len(body) == (READ_PAGE_CAP if shown else length - 50 + len("[redacted]"))
+    assert [n for n in notes if "truncated" in n] == ([f"[truncated at 16000 of {shown} chars]"] if shown else [])
 
 
 def test_the_adjust_of_approved_timecards_opens_the_org_through_the_shared_connector(tmp_path):

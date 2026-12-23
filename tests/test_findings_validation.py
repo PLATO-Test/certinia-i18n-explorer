@@ -155,7 +155,7 @@ def test_the_lists_of_finish_are_optional_in_a_document_and_required_by_the_tool
     assert finish["required"] == ["summary", *FINISH_LISTS] == list(finish["properties"])
 
 
-def test_the_schema_version_is_4_2_0():
+def test_the_fixture_and_schema_id_have_the_current_version():
     document = _document_with(None)
     assert document["run"]["schema_version"] == "4.3.0"
     assert load_schema()["$id"] == "urn:i18n-explorer:findings:4.3.0"

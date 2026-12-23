@@ -125,9 +125,11 @@ def test_two_submitted_timecards_are_each_rejected_by_their_own_workitem_then_de
     assert sorted(record.rejected) == sorted([A1, A2]) and org.timecards == []
 
 
-def test_a_reject_the_api_answers_without_rejecting_deletes_nothing_more():
-    org = PsaOrg([timecard(A1), timecard(A2, "Submitted")], reject_status="Pending")
-    with pytest.raises(PassError, match=rf"Reject of workitem {WORKITEM} was not accepted \(instanceStatus Pending\)"):
+@pytest.mark.parametrize("answer, status", [({"reject_status": "Pending"}, "Pending"),
+                                            ({"reject_success": False}, "Rejected")])
+def test_a_reject_the_api_answers_without_rejecting_deletes_nothing_more(answer, status):
+    org = PsaOrg([timecard(A1), timecard(A2, "Submitted")], **answer)
+    with pytest.raises(PassError, match=rf"Reject of workitem {WORKITEM} was not accepted \(instanceStatus {status}\)"):
         passes(org).begin()
     assert org.deleted == [A1] and [t["Id"] for t in org.timecards] == [A2]
 
@@ -141,9 +143,11 @@ def test_a_scan_row_that_is_not_a_record_id_means_no_write_at_all():
 
 def test_unknown_status_stops_before_any_write():
     org = PsaOrg([timecard(A1), timecard(A2, "Draft")])
+    p = passes(org)
     with pytest.raises(PassError, match=rf"{A2} \(Draft\).*nothing was written"):
-        passes(org).begin()
+        p.begin()
     assert org.writes == [] and org.pair == Pair("en_US", "en_CA")
+    assert p.restore() and org.writes == []  # nothing to put back
 
 
 def test_an_approved_timecard_without_a_browser_stops_before_any_write():
@@ -251,15 +255,6 @@ def test_begin_saves_the_original_cleans_and_sets_en_us():
     assert any("FROM pse__Timecard_Header__c" in str(c[3]) for c in org.calls[:first_write])
 
 
-def test_a_blocked_week_stops_begin_before_any_write():
-    org = PsaOrg([timecard("a0X000000000001", "Draft")])
-    p = passes(org)
-    with pytest.raises(PassError, match="does not handle"):
-        p.begin()
-    assert org.writes == [] and org.pair == Pair("en_US", "en_CA")
-    assert p.restore() and org.writes == []  # nothing to put back
-
-
 def test_next_pass_switches_to_the_target_once():
     org = PsaOrg()
     p = passes(org)
@@ -314,6 +309,17 @@ def test_a_failed_restore_is_reported_and_retried():
     assert "could not restore" in p.restore() and p.restored is False and "/i18n-setup" in p.restore_error
     org.fail_update = None
     assert p.restore().startswith("language restored") and p.restored is True
+
+
+def test_a_restore_never_raises_whatever_goes_wrong():
+    p = passes(PsaOrg(language="de", locale="de_DE"))
+    p.begin()
+
+    def broken():
+        raise RuntimeError("not a LangError")
+
+    p.switcher.restore = broken
+    assert "could not restore staff to de:de_DE: not a LangError" in p.restore() and p.restored is False
 
 
 def test_checkpoint_names_and_references():

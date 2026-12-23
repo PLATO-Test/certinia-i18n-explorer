@@ -267,7 +267,8 @@ def make_runner(sf_command: list[str] | None, timeout: float | None = SF_TIMEOUT
             if isinstance(payload, dict):
                 return proc.returncode, payload
         text = (proc.stderr or proc.stdout or "").strip()
-        return proc.returncode, {"name": "NoJson", "message": text[:500]}
+        # masked before the cut; only the start, as the mask is slow on a long text without spaces
+        return proc.returncode, {"name": "NoJson", "message": mask_tokens(text[:5000])[:500]}
 
     return run
 

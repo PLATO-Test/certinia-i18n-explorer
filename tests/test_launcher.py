@@ -63,7 +63,8 @@ class Client:
         self.proc = subprocess.Popen([sys.executable, "-I", "-c", run], stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE)
         self.lines: queue.Queue[bytes] = queue.Queue()
-        threading.Thread(target=lambda: [self.lines.put(x) for x in self.proc.stdout], daemon=True).start()
+        self.reader = threading.Thread(target=lambda: [self.lines.put(x) for x in self.proc.stdout], daemon=True)
+        self.reader.start()
 
     def send(self, id_, method: str, params: dict | None = None) -> None:
         msg = {"jsonrpc": "2.0", "method": method, "params": params if params is not None else dict(META)}
@@ -84,12 +85,17 @@ class Client:
         return self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
 
     def close(self) -> int:
-        self.proc.stdin.close()
+        # EOF lets the launcher close its own child, even when the test only needed an early reply.
         try:
+            self.proc.stdin.close()
             return self.proc.wait(READ_TIMEOUT_S)
         except subprocess.TimeoutExpired:
             self.proc.kill()
+            self.proc.wait()
             raise
+        finally:
+            self.reader.join(READ_TIMEOUT_S)
+            self.proc.stdout.close()
 
 
 @pytest.fixture
@@ -97,8 +103,7 @@ def clients():
     made: list[Client] = []
     yield made
     for client in made:
-        if client.proc.poll() is None:
-            client.proc.kill()
+        client.close()
 
 
 def text(answer: dict) -> str:

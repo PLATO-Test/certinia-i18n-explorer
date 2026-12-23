@@ -248,12 +248,12 @@ def adjust_request_ids(post_data: str) -> list[str] | None:
 SECRET_AURA_FIELDS = ("aura.token", "aura.context", "sid")
 
 
-def redact_aura_post(post_data: str, limit: int = 1500) -> str:
+def redact_aura_post(post_data: str, limit: int = 1500, scrub: Callable[[str], str] = str) -> str:
     """An Aura POST body for a log: the form fields with the token, the context and any sid left out, each
-    value cut to `limit` characters. Never log the raw body."""
+    value redacted by `scrub`, then cut to `limit` characters. Never log the raw body."""
     fields = []
     for key, value in parse_qsl(post_data or "", keep_blank_values=True):
-        shown = f"<{len(value)} chars left out>" if key.lower() in SECRET_AURA_FIELDS else value[:limit]
+        shown = f"<{len(value)} chars left out>" if key.lower() in SECRET_AURA_FIELDS else scrub(value)[:limit]
         fields.append(f"{key}={shown}")
     return "&".join(fields) or f"<{len(post_data or '')} chars, not a form>"
 
@@ -325,9 +325,16 @@ class BrowserSession:
 
     def __post_init__(self) -> None:
         self.origin = self.org.origin
+        # what every text goes through before it is cut (a cut token is not recognised any more); the session puts
+        # its own redaction here, which knows the API tokens too
+        self.scrub: Callable[[str], str] = self.redact
 
     def redact(self, text: str) -> str:
         return redact(text, self._secrets)
+
+    def _short(self, exc: Exception) -> str:
+        text = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
+        return self.scrub(text)[:300]
 
     def info(self) -> dict[str, Any]:
         """The browser this session runs, for the run's outputs. Only valid after start()."""
@@ -354,7 +361,7 @@ class BrowserSession:
             await self.close()
             if "Executable doesn't exist" in str(exc):
                 raise SetupError(self.messages.msg("chromium_missing")) from None  # setup install-chromium
-            raise SetupError(f"Chromium could not start: {_short(exc)}") from None
+            raise SetupError(f"Chromium could not start: {self._short(exc)}") from None
         await self._open_context()
 
     async def _open_context(self) -> None:
@@ -593,7 +600,7 @@ class BrowserSession:
                 if (loose_count := await loose.count()) > 0:
                     loc, count = loose, loose_count
         except Exception as exc:
-            raise ToolError(self.messages.msg("error", message=_short(exc))) from None
+            raise ToolError(self.messages.msg("error", message=self._short(exc))) from None
         if count == 0:
             raise ToolError(self.messages.msg("no_match", target=target.describe()))
         if target.index is not None:
@@ -646,7 +653,7 @@ class BrowserSession:
         except ToolError:
             raise
         except Exception as exc:
-            raise ToolError(self.messages.msg("error", message=_short(exc))) from None
+            raise ToolError(self.messages.msg("error", message=self._short(exc))) from None
 
     async def _column_header(self, column: str) -> Locator:
         """The one column header whose visible text is `column`, else whose accessible name is,
@@ -719,7 +726,7 @@ class BrowserSession:
             # a timeout can come after a redirect to another site has committed
             if off_site := await self._return_if_off_site(url_before):
                 raise Refused(self.redirected_text(off_site)) from None
-            raise ToolError(self.messages.msg("error", message=_short(exc))) from None
+            raise ToolError(self.messages.msg("error", message=self._short(exc))) from None
         await self._settle()
         if off_site := await self._return_if_off_site(url_before):
             raise Refused(self.redirected_text(off_site))
@@ -752,15 +759,16 @@ class BrowserSession:
         self.adjust_requests.clear()
         def failed(why: str) -> ToolError:
             if self.adjust_requests:  # what the page sent, redacted: the evidence for a guard that refused
-                why += "; POSTs that named adjustTimecard: " + json.dumps(self.adjust_requests, ensure_ascii=False)[:3000]
-            return ToolError(self.messages.msg("error", message=redact(why, self._secrets)))
+                why += ("; POSTs that named adjustTimecard: "
+                        + self.scrub(json.dumps(self.adjust_requests, ensure_ascii=False))[:3000])
+            return ToolError(self.messages.msg("error", message=self.scrub(why)))
 
         async def guard(route) -> None:
             request = route.request
             post = request.post_data if request.method == "POST" else None
             found = adjust_request_ids(post) if post else None
             if found is not None:  # every POST that names the method, kept for diagnosis (redacted)
-                self.adjust_requests.append({"timecard_ids": found, "body": redact_aura_post(post)})
+                self.adjust_requests.append({"timecard_ids": found, "body": redact_aura_post(post, scrub=self.scrub)})
             if found and not set(found) <= allowed:
                 violations.append(f"an adjust request for {', '.join(sorted(set(found) - allowed))}")
                 await route.abort()
@@ -802,7 +810,7 @@ class BrowserSession:
                     if violations:
                         raise failed(f"stopped: {violations[-1]} was refused by the guard; adjusted so far: "
                                      f"{', '.join(adjusted) or 'none'}") from None
-                    raise failed(f"{_short(exc)}; adjusted so far: {', '.join(adjusted) or 'none'}") from None
+                    raise failed(f"{self._short(exc)}; adjusted so far: {', '.join(adjusted) or 'none'}") from None
                 await self._settle()
                 if not ok:
                     raise failed(f"the Aura response of the adjustment of {', '.join(request_ids)} was not SUCCESS; "
@@ -848,7 +856,7 @@ class BrowserSession:
         try:
             await action()
         except Exception as exc:
-            raise ToolError(self.messages.msg("error", message=_short(exc))) from None
+            raise ToolError(self.messages.msg("error", message=self._short(exc))) from None
         await self._settle()
         redirected = await self._return_if_off_site(url_before)
         popup, popup_off_site = await self._follow_popups()
@@ -908,7 +916,7 @@ class BrowserSession:
         except ToolError:
             raise
         except Exception as exc:
-            raise ToolError(self.messages.msg("error", message=_short(exc))) from None
+            raise ToolError(self.messages.msg("error", message=self._short(exc))) from None
         return CellFill(typed=typed, accepted=not refused, cell=text, row=row)
 
     async def fill(self, target: Target, value: str) -> str:
@@ -918,7 +926,7 @@ class BrowserSession:
             await self._settle()  # typeahead, totals, inline validation
             return await loc.input_value(timeout=ACTION_TIMEOUT_MS)
         except Exception as exc:
-            raise ToolError(self.messages.msg("error", message=_short(exc))) from None
+            raise ToolError(self.messages.msg("error", message=self._short(exc))) from None
 
     async def select(self, target: Target, value: str) -> str:
         loc = await self.locate(target)
@@ -933,7 +941,7 @@ class BrowserSession:
             if off_site is None:
                 return await loc.evaluate("(el) => el.selectedOptions[0] ? el.selectedOptions[0].text.trim() : ''")
         except Exception as exc:
-            raise ToolError(self.messages.msg("error", message=_short(exc))) from None
+            raise ToolError(self.messages.msg("error", message=self._short(exc))) from None
         raise Refused(self.redirected_text(off_site))
 
     # -- reading -----------------------------------------------------------
@@ -943,8 +951,9 @@ class BrowserSession:
             body = await page.evaluate(READ_PAGE_JS)
             title = await page.title()
         except Exception as exc:
-            raise ToolError(self.messages.msg("error", message=_short(exc))) from None
-        header = self.messages.msg("read_page_header", url=page.url, title=title, chars=len(body))
+            raise ToolError(self.messages.msg("error", message=self._short(exc))) from None
+        header = self.messages.msg("read_page_header", url=page.url, title=title, chars=len(body))  # the page's own
+        body = self.scrub(body)
         if len(body) > cap:
             cut = body[:cap]
             cut = cut[: cut.rfind("\n")] if "\n" in cut else cut
@@ -956,10 +965,10 @@ class BrowserSession:
         try:
             m = await loc.evaluate(INSPECT_JS)
         except Exception as exc:
-            raise ToolError(self.messages.msg("error", message=_short(exc))) from None
+            raise ToolError(self.messages.msg("error", message=self._short(exc))) from None
         box = m["box"]
         return "\n".join([
-            f'tag: {m["tag"]} · text {json.dumps(m["text"], ensure_ascii=False)}',
+            f'tag: {m["tag"]} · text {json.dumps(self.scrub(m["text"])[:300], ensure_ascii=False)}',
             f'box: x={box["x"]} y={box["y"]} width={box["width"]} height={box["height"]}',
             f'scrollWidth {m["scrollWidth"]} / clientWidth {m["clientWidth"]} · '
             f'scrollHeight {m["scrollHeight"]} / clientHeight {m["clientHeight"]}',
@@ -973,7 +982,7 @@ class BrowserSession:
         try:
             info = await page.evaluate(PAGE_INFO_JS)
         except Exception as exc:
-            raise ToolError(self.messages.msg("error", message=_short(exc))) from None
+            raise ToolError(self.messages.msg("error", message=self._short(exc))) from None
         alternates = " ; ".join(f'{a["hreflang"]} -> {a["href"]}' for a in info["alternates"]) or "none"
         path = urlsplit(page.url).path
         segment = path.strip("/").split("/", 1)[0] if path.strip("/") else ""
@@ -1000,7 +1009,7 @@ class BrowserSession:
             else:
                 data = await page.screenshot(full_page=False, scale="css", type="png")
         except Exception as exc:
-            raise ToolError(self.messages.msg("error", message=_short(exc))) from None
+            raise ToolError(self.messages.msg("error", message=self._short(exc))) from None
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
         return data, clipped
@@ -1008,8 +1017,3 @@ class BrowserSession:
 
 class Refused(ToolError):
     """navigate() to another site."""
-
-
-def _short(exc: Exception) -> str:
-    text = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
-    return text[:300]

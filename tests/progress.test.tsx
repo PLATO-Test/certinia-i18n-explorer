@@ -23,8 +23,8 @@ const setup = ($: any, on: any) => {
     answer = text
     return $.tool.call({ tool: `mcp__plugin_certinia-i18n-explorer_explorer__${tool}`, agentId, ...input })
   }
-  const lines = async () => {
-    const ui = await $.ui.mount(BAND)
+  const lines = async (hasSurvey = false) => {
+    const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, hasSurvey } })
     const first = (await ui.find({ type: 'Text', text: /usually/ }))?.text
     const second = (await ui.find({ type: 'Text', text: /^(Preparing|Pass|One pass|Switching)/ }))?.text
     await ui.unmount()
@@ -184,8 +184,36 @@ test('a second run starts from zero; without --lang there is one pass', async ($
   await say('start_run', STARTED, { arguments: START })
   await say('report_finding', 'recorded (finding 1)')
   await clock.advance(60000)
-  await say('start_run', STARTED, { arguments: '--headed\n--usecase\n"UC-02"' }, 'a2')
-  expect(await lines()).toEqual([run('0:00', 'UC-02'), 'One pass · Reading the page · Problems: 0'])
+  await say('start_run', async () => {
+    expect(await lines()).toEqual([run('0:00', 'UC-02'), 'Preparing Salesforce: signing in'])
+    return STARTED
+  }, { arguments: '--headed\n--usecase\n"UC-02"' }, 'a2')
+  expect(await lines(true)).toBe(null)
+  await clock.advance(3000)
+  expect(await lines()).toEqual([run('0:03', 'UC-02'), 'One pass · Reading the page · Problems: 0'])
+})
+
+test('one timer runs until finish or the agent stops', async ($, on) => {
+  let ticks = 0
+  on('state.set', (_: unknown, e: any, next: any) => {
+    if (e.key === 'now') ticks++
+    return next(e)
+  })
+  const { clock, say, stopped } = setup($, on)
+  const advance = async (expected: number) => {
+    ticks = 0
+    await clock.advance(2000)
+    expect(ticks).toBe(expected)
+  }
+  await say('start_run', STARTED, { arguments: START })
+  await advance(2)
+  await say('start_run', STARTED, { arguments: START }, 'a2')
+  await advance(2)
+  await say('finish', 'run finished', {}, 'a2')
+  await advance(0)
+  await say('start_run', STARTED, { arguments: START })
+  await stopped('a1')
+  await advance(0)
 })
 
 test('the calls and their results pass through unchanged', async ($, on) => {

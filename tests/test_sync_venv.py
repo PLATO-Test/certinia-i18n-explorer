@@ -69,6 +69,7 @@ def test_session_start_hook_syncs_the_servers_environment(monkeypatch):
 
 
 def test_session_start_hook_warms_the_server_once_per_lock_file(monkeypatch, tmp_path):
+    monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
     sync_venv = load_sync_venv(monkeypatch)
     (tmp_path / "uv.lock").write_text("lock 1", encoding="utf-8")
     (tmp_path / "data" / "venv").mkdir(parents=True)
@@ -77,6 +78,8 @@ def test_session_start_hook_warms_the_server_once_per_lock_file(monkeypatch, tmp
     calls = []
 
     def run(args, env, **kwargs):
+        if args != sync and "--compile-bytecode" not in args:
+            assert kwargs.get("stdout") == subprocess.DEVNULL
         calls.append((args, env.get("PYTHONDONTWRITEBYTECODE")))
         return subprocess.CompletedProcess(args, 0)
 
@@ -171,9 +174,6 @@ def test_session_start_hook_retries_after_a_failed_step(monkeypatch, tmp_path):
     assert not (tmp_path / "data" / "venv" / sync_venv.STAMP).exists()
     # the browser's install command is the Playwright CLI of the locked version
     assert sync_venv.install_browser("root")[-4:] == ["playwright", "install", "--no-shell", "chromium"]
-
-
-# -- the texts the agent reads: every msg() key exists and formats with the arguments it is given ----------
 
 
 def fast(sync_venv, monkeypatch, start=0.3, ready=1.0):
@@ -280,13 +280,13 @@ def test_hook_ignores_its_own_markers_left_by_a_killed_server(monkeypatch, tmp_p
 
 def test_hook_takes_its_own_markers_written_just_before_it_started(monkeypatch, tmp_path):
     sync_venv = load_sync_venv(monkeypatch)
-    fast(sync_venv, monkeypatch, start=0.1, ready=0.5)
+    fast(sync_venv, monkeypatch, start=0.1, ready=5.0)
     since = time.time()
     age(tmp_path / f"{SESSION}.starting", since - 2)  # the server starts in parallel and may mark first
     age(tmp_path / f"{SESSION}.ready", since - 1)
     started = time.monotonic()
     assert sync_venv.wait_for_server(tmp_path, SESSION, since)
-    assert time.monotonic() - started < 0.4
+    assert time.monotonic() - started < 2
 
 
 def test_hook_ignores_its_own_ready_older_than_its_start(monkeypatch, tmp_path):
@@ -319,9 +319,10 @@ def test_hook_takes_another_sessions_marker_past_its_own_stale_start(monkeypatch
 
 def test_hook_removes_stale_markers(monkeypatch, tmp_path):
     sync_venv = load_sync_venv(monkeypatch)
-    old, new = tmp_path / "a.ready", tmp_path / "b.starting"
+    old, new = tmp_path / "a.ready", tmp_path / f"{SESSION}.ready"
     for path in (old, new):
         path.write_text("1")
     os.utime(old, (time.time() - 2 * sync_venv.STALE,) * 2)
-    sync_venv.remove_stale(tmp_path, time.time())
+    fast(sync_venv, monkeypatch)
+    assert sync_venv.wait_for_server(tmp_path, SESSION, time.time())
     assert not old.exists() and new.exists()

@@ -152,8 +152,11 @@ def test_the_band_watches_the_server_tools():
 
 def test_the_band_reads_the_results_as_the_server_words_them():
     """What the band counts (hooks/progress.tsx, RESULTS) matches the message of that name and no refusal."""
-    block = re.search(r"const RESULTS = \{\n(.*?)\n\}", BAND.read_text(encoding="utf-8"), re.DOTALL)[1]
-    patterns = dict(re.findall(r"^  (\w+): /(.+)/,(?: //.*)?$", block, re.MULTILINE))
+    match = re.search(r"const[ \t]+RESULTS[ \t]*=[ \t]*\{[ \t]*\n(.*?)\n[ \t]*\}",
+                      BAND.read_text(encoding="utf-8"), re.DOTALL)
+    assert match, "hooks/progress.tsx: could not find the RESULTS block"
+    block = match[1]
+    patterns = dict(re.findall(r"^[ \t]*(\w+)[ \t]*:[ \t]*/(.+)/[ \t]*,[ \t]*(?://.*)?$", block, re.MULTILINE))
     assert set(patterns) == {"run_started", "run_not_started", "no_run", "pass_2_started", "checkpoint_saved", "recorded", "finish_result"}
     messages = load_texts().messages
     values = {name: "1" for text in messages.values() if isinstance(text, str)

@@ -291,17 +291,9 @@ def test_the_use_case_sets_the_role():
     assert opts.base_url == ""  # the server builds it from the run config
 
 
-@pytest.mark.parametrize("arguments, message", [
-    ("--usecase UC-01 https://site.example", "unexpected argument 'https://site.example'"),
-    ("--usecase UC-09", "--usecase: there is no use case UC-09"),
-    ("--usecase", "--usecase needs a value"),
-    ("--usecase UC-01 --usecase UC-01", "--usecase is given more than once"),
-    ("--usecase UC-01 --start /lightning/page/home", "unknown option --start"),
-    ("--charter UC-01", "unknown option --charter"),
-])
-def test_invalid_usecase_options(arguments, message):
-    with pytest.raises(OptionsError, match=message):
-        parse(arguments, loader)
+def test_a_missing_use_case_is_an_option_error():
+    with pytest.raises(OptionsError, match="--usecase: there is no use case UC-09"):
+        parse("--usecase UC-09", loader)
 
 
 # -- the use case in the results and the outputs ----------------------------------

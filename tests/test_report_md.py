@@ -35,7 +35,7 @@ EVENTS = [
 ]
 
 
-def report(document=DOCUMENT, events=EVENTS, target="fr") -> str:
+def report(document=DOCUMENT, events=EVENTS) -> str:
     return render(document, coverage.build(events))
 
 
@@ -161,7 +161,7 @@ def test_a_german_run_has_no_french_in_its_report():
     document = json.loads(json.dumps(DOCUMENT).replace("fr:fr_CA", "de:de_DE").replace("fr-CA", "de-DE"))
     document["run"]["target"] = {"language": "de", "locale": "de_DE", "name": "German"}
     events = json.loads(json.dumps(EVENTS).replace('"fr"', '"de"'))
-    text = report(document, events, "de")
+    text = report(document, events)
     assert "A person who reads both English and German must review each one" in text
     assert "- **Appears in:** German version" in text
     assert "- **DE text:** `` Total : 1,234.50 `h` ``" in text
@@ -174,7 +174,7 @@ def test_a_german_run_has_no_french_in_its_report():
 
 def test_a_run_without_a_recorded_target_says_the_target_language():
     run = {k: v for k, v in DOCUMENT["run"].items() if k != "target"}
-    text = report({**DOCUMENT, "run": run}, target=None)
+    text = report({**DOCUMENT, "run": run})
     assert "reads both English and the target language must review" in text
 
 

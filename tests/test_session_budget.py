@@ -103,6 +103,16 @@ def test_a_finish_without_a_valid_list_still_ends_the_run_and_keeps_the_other_li
     assert "**Use case steps not done:** not reported by the agent." in run_outputs(session.run_dir).report
 
 
+def test_a_malformed_list_of_deleted_rows_is_named_and_the_skipped_steps_are_kept(tmp_path):
+    session = make_session(tmp_path, PsaOrg())
+    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
+    skipped = [{"passes": [1], "step": "Log out", "reason": "refused"}]
+    result = result_text(run(session.call("finish", {"summary": "s", "skipped_steps": skipped, "deleted_rows": "none"})))
+    assert "deleted_rows not recorded: $: type array" in result and "skipped_steps not recorded" not in result
+    document = document_of(session)["run"]
+    assert document["skipped_steps"] == skipped and "deleted_rows" not in document
+
+
 def test_every_call_after_finish_is_refused(tmp_path):
     org = PsaOrg(language="de", locale="de_DE")
     session = make_session(tmp_path, org)

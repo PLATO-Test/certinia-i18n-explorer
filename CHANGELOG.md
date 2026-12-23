@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.24.1] - 2026-12-23
+
+### Fixed
+
+- A long error or page text was cut before its tokens were redacted, so the first characters of a token that lay
+  across the cut could stay in a result, `trajectory.jsonl` or a checkpoint. It is now redacted first. Found by a
+  review with a made-up token; no real case is known.
+- When the browser could not be closed at the end of a run and the user's language could not be put back either, the
+  next run with `--lang` was not refused.
+- After `/i18n-setup` had put the user's language back, runs with `--lang` stayed refused until Claude Code was
+  restarted.
+
 ## [0.24.0] - 2026-12-23
 
 ### Added

@@ -124,6 +124,8 @@ class Explorer:
         self.schema = load_schema()
         self.session: Session | None = None
         self.unrestored: str | None = None  # a run's language could not be put back: say so, do not stack runs
+        self.unrestored_run: Passes | None = None  # the passes of that run
+        self.unrestored_note: Path | None = None  # its language note, if there was one when the restore failed
         self._start_lock = asyncio.Lock()
 
     def tools(self) -> list[types.Tool]:
@@ -147,6 +149,8 @@ class Explorer:
                 return _result(self.texts.msg("run_not_started", message=sf_auth.mask_tokens(str(exc)), usage=options.USAGE), True)
             opts = dataclasses.replace(opts, base_url=sf.base_url)
             await self.close()
+            if self.unrestored and self._note_is_gone():
+                self.unrestored = None
             if opts.lang is not None and self.unrestored:
                 return _result(self.texts.msg("run_not_started", message=self.unrestored, usage=options.USAGE), True)
             base = project_dir()
@@ -164,9 +168,11 @@ class Explorer:
             try:
                 text = await session.start(arguments)
             except BaseException as exc:  # any way out of a start puts the language back
-                with anyio.CancelScope(shield=True):
-                    await session.close()
-                self._note_restore(session)
+                try:
+                    with anyio.CancelScope(shield=True):
+                        await session.close()
+                finally:
+                    self._note_restore(session)
                 if isinstance(exc, SetupError):
                     return _result(self.texts.msg("error", message=session._redact(str(exc))), True)
                 raise
@@ -203,19 +209,49 @@ class Explorer:
             return _result(self.texts.msg("error", message=f"unknown tool {name}"), True)
         if self.session is None:
             return _result(self.texts.msg("no_run"), True)
-        result = await self.session.call(name, arguments)
+        session = self.session
+        try:
+            result = await session.call(name, arguments)
+        finally:
+            self._note_restore(session)  # finish: now, while the note of a failed restore is still there
         return types.CallToolResult(content=[_content(b) for b in result["content"]],
                                     isError=bool(result.get("is_error")))
 
     def _note_restore(self, session: Session) -> None:
-        if session.passes is not None and session.passes.restored is False:
-            self.unrestored = session.passes.restore_error
+        """Remember a run whose language is not back; a later restore of the same run that works ends that."""
+        passes = session.passes
+        if passes is None or passes.restored is None:
+            return
+        if not passes.restored:
+            if passes is not self.unrestored_run:
+                self.unrestored_run, self.unrestored_note = passes, None
+            self.unrestored = passes.restore_error
+            note = sf_auth.pending_file(passes.role.username)
+            if note is not None and os.path.lexists(note):  # once there, kept: a repeat may come after /i18n-setup
+                self.unrestored_note = note
+        elif passes is self.unrestored_run:
+            self.unrestored = None
+
+    def _note_is_gone(self) -> bool:
+        """/i18n-setup put the language back and removed the note: it was there when the restore failed, and now its
+        folder is there without it. Anything else (no note then, one that cannot be looked at) says nothing."""
+        if self.unrestored_note is None:
+            return False
+        try:
+            self.unrestored_note.lstat()
+        except FileNotFoundError:
+            return self.unrestored_note.parent.is_dir()
+        except OSError:
+            pass
+        return False
 
     async def close(self) -> None:
         if self.session is not None:
             session, self.session = self.session, None
-            await session.close()
-            self._note_restore(session)
+            try:
+                await session.close()
+            finally:
+                self._note_restore(session)
 
 
 def build_server(explorer: Explorer) -> Server:

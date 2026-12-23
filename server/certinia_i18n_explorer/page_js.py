@@ -285,7 +285,7 @@ INSPECT_JS = r"""
   for (const a of el.attributes) attrs[a.name] = a.value;
   return {
     tag: el.tagName.toLowerCase(),
-    text: (el.innerText || el.value || "").replace(/\s+/g, " ").trim().slice(0, 300),
+    text: (el.innerText || el.value || "").replace(/\s+/g, " ").trim(),
     box: {x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height)},
     scrollWidth: el.scrollWidth, clientWidth: el.clientWidth,
     scrollHeight: el.scrollHeight, clientHeight: el.clientHeight,

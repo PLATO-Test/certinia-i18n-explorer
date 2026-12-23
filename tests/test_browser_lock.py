@@ -2,10 +2,17 @@
 limits, origins and relative paths, and the frontdoor URL and secrets kept out of text (browser.redact)."""
 
 
+import asyncio
+import json
+from types import SimpleNamespace
+from urllib.parse import urlencode
+
 import pytest
 
-from certinia_i18n_explorer.browser import BrowserSession, Org, Refused, off_limits, origin_of, redact
+from certinia_i18n_explorer.browser import (ADJUST_METHOD, BrowserSession, Org, Refused, ToolError, off_limits,
+                                            origin_of, redact)
 from certinia_i18n_explorer.texts import load_texts
+from sfdoubles import FAKE_TOKEN, FRONTDOOR_SECRET, FRONTDOOR_URL
 
 
 SANDBOX = "https://example--test.sandbox.my.salesforce.com"
@@ -112,4 +119,41 @@ def test_redact_drops_login_urls_and_secrets():
     assert redact("https://h/lightning/page/home?a=1") == "https://h/lightning/page/home?a=1"
 
 
-# -- a run on a local imitation of Salesforce -----------------------------------
+def test_the_one_time_token_is_redacted_outside_a_login_url_too():
+    browser = BrowserSession(base_url=SANDBOX + "/lightning/page/home", messages=load_texts(), org=ORG,
+                             opener=lambda: FRONTDOOR_URL)
+
+    async def done(*args, **kwargs):
+        return "Home"
+
+    browser.page = SimpleNamespace(goto=done, wait_for_url=done, title=done, url=SANDBOX)
+    browser._settle = done
+    asyncio.run(browser.open_org())
+    assert browser.redact(f"the page shows {FRONTDOOR_SECRET}") == "the page shows [redacted]"
+
+
+@pytest.mark.parametrize("cut", ["a field of a POST", "all POSTs"])
+def test_a_token_across_a_cut_of_the_adjust_evidence_leaves_no_part(cut):
+    browser = BrowserSession(base_url=SANDBOX + "/lightning/page/home", messages=load_texts(), org=ORG)
+    browser.scrub = lambda text: redact(text, (FAKE_TOKEN,))  # the session's redaction
+    guards = []
+
+    async def route(matches, guard):
+        guards.append(guard)
+
+    async def rows():  # the page has sent its POST; two rows where the scan found one: the adjust stops
+        if cut == "a field of a POST":
+            post = urlencode({"message": ADJUST_METHOD + "x" * (1500 - 13 - len(ADJUST_METHOD)) + FAKE_TOKEN})
+            await guards[0](SimpleNamespace(request=SimpleNamespace(method="POST", post_data=post), fallback=done))
+        else:
+            start = len(json.dumps([{"body": ""}])) - 3
+            browser.adjust_requests.append({"body": "x" * (3000 - 13 - start) + FAKE_TOKEN})
+        return ["row 1", "row 2"]
+
+    async def done(*args):
+        pass
+
+    browser.page, browser._approved_rows = SimpleNamespace(route=route, unroute=done), rows
+    with pytest.raises(ToolError) as error:
+        asyncio.run(browser.adjust_approved(["aHW000000000101"]))
+    assert "xxx" in str(error.value) and FAKE_TOKEN[:12] not in str(error.value)

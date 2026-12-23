@@ -1,4 +1,4 @@
-"""setup.py: the commands behind /i18n-setup. Local folders only; the sf CLI is `sfdoubles.FakeSf`."""
+"""setup.py: the commands behind /i18n-setup. Local folders only; the sf CLI is `sfcli.FakeSf`."""
 
 import hashlib
 import json
@@ -8,10 +8,11 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from certinia_i18n_explorer import sf_auth, sf_cli, setup, usecases
+from certinia_i18n_explorer import launcher, sf_auth, sf_cli, setup, usecases
 from helpers import ROOT, fake_cli, load_sync_venv, unpacked_cli
 from sfcli import LOGIN_ACCESS, LOGIN_REFRESH, MANAGER_USER, STAFF_USER, FakeSf, link_transport, sf_error
 from sfdoubles import FRONTDOOR_SECRET, INSTANCE
@@ -366,10 +367,24 @@ def test_install_chromium_reinstalls_a_build_whose_marker_outlived_chrome_exe(wo
     assert code == 1 and len(calls) == 2 and "Chromium is still missing after the install" in out
 
 
+def test_install_chromium_leaves_a_build_outside_the_browser_folder_alone(work, data, tmp_path, monkeypatch, capsys):
+    build = tmp_path / "other" / "chromium-1194"
+    build.mkdir(parents=True)
+    marker = build / "INSTALLATION_COMPLETE"
+    marker.touch()
+    calls = fake_install(monkeypatch, [(0, "", False)] * 2, build / "chrome-win" / "chrome.exe")
+    code, out = run_setup(work, data, "install-chromium", capsys=capsys)
+    assert code == 1 and "Chromium is still missing" in out
+    assert marker.exists() and len(calls) == 1
+
+
 @pytest.mark.skipif(os.name != "nt", reason="ends the tree with taskkill")
-def test_install_chromium_timeout_ends_the_whole_process_tree(tmp_path, monkeypatch):
+@pytest.mark.parametrize("killer", ["setup", "launcher"])
+def test_install_chromium_timeout_ends_the_whole_process_tree(tmp_path, monkeypatch, killer):
     """Playwright's entry point runs a Node child that holds the output: at the timeout both end, and the wait
     returns (the output goes to a file, not a pipe the child keeps open)."""
+    if killer == "launcher":  # exercise both tree killers with the same timed-out parent and child
+        monkeypatch.setattr(setup, "kill_tree", lambda proc: launcher.Child.kill_tree(SimpleNamespace(proc=proc)))
     pid_file = tmp_path / "grandchild.pid"
     child = ("import subprocess, sys, time\n"
              f"p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
@@ -383,7 +398,7 @@ def test_install_chromium_timeout_ends_the_whole_process_tree(tmp_path, monkeypa
     assert time.monotonic() - started < 30
     pid = pid_file.read_text(encoding="utf-8")
     listed = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, encoding="utf-8",
-                            errors="replace").stdout
+                            errors="replace", check=True).stdout
     assert f" {pid} " not in listed
 
 
@@ -828,7 +843,8 @@ def test_language_with_a_wrong_user_alias_writes_nothing(work, data, tmp_path, m
     sf_auth.write_pending(STAFF_USER, "en_US:en_CA", "fr:fr_CA")
     sf.aliases["ts-staff"] = MANAGER_USER  # the alias is another user
     code, out = run_setup(work, data, "language", "--role", "staff", sf=sf, capsys=capsys)
-    assert code == 1 and "wrong-user" in out and not any(c[:3] == ["data", "update", "record"] for c in sf.calls)
+    assert code == 1 and "wrong-user" in out
+    assert sf.rest_updates == [] and sf_auth.pending_file(STAFF_USER).exists()
 
 
 def test_language_with_nothing_to_fix_is_ok_and_with_an_unknown_pair_writes_nothing(work, data, tmp_path, monkeypatch, capsys):
@@ -838,7 +854,8 @@ def test_language_with_nothing_to_fix_is_ok_and_with_an_unknown_pair_writes_noth
     sf_auth.pending_file(STAFF_USER).write_text('{"original": "bad value"}', encoding="utf-8")
     sf.users[STAFF_USER].update(LanguageLocaleKey="fr", LocaleSidKey="fr_CA")
     code, out = run_setup(work, data, "language", "--role", "staff", sf=sf, capsys=capsys)
-    assert code == 1 and "Settings > Language" in out and not any(c[:3] == ["data", "update", "record"] for c in sf.calls)
+    assert code == 1 and "Settings > Language" in out
+    assert sf.rest_updates == [] and sf_auth.pending_file(STAFF_USER).exists()
 
 
 def language_world(work, data, tmp_path, monkeypatch, **cfg):

@@ -13,6 +13,7 @@ test catches the exception.
 
 import asyncio
 import json
+import re
 from pathlib import Path
 from urllib.parse import parse_qs
 
@@ -229,7 +230,7 @@ class PsaOrg(FakeOrg):
     def __init__(self, timecards=(), contacts=1, fail_delete=None, manager=MANAGER.username, manager_alias_user=None,
                  workitem_status="Pending", workitem_actor=MANAGER_ID, workitems=None, reject_ok=True,
                  manager_logged_in=True, reject_effect="rejected", scan_answer=None, manager_id=MANAGER_ID,
-                 reject_status="Rejected", **kw):
+                 reject_status="Rejected", reject_success=True, **kw):
         super().__init__(**kw)
         self.timecards = list(timecards)
         # each Submitted timecard its own workitem: WORKITEM for the first, then 04iFAKE00000002, ... (one added
@@ -246,6 +247,7 @@ class PsaOrg(FakeOrg):
         # "none" (still Submitted), "flag" (Rejected with Submitted still true), "gone" (no header any more)
         self.reject_effect = reject_effect
         self.reject_status = reject_status  # the instanceStatus of a Reject the API accepts
+        self.reject_success = reject_success  # the `success` of a Reject answered with HTTP 200
         self.manager_id = manager_id  # staff's User.ManagerId (MANAGER_ID: the manager role's own user)
         self.scan_answer = scan_answer  # a Response sent instead of the scan's real answer (a malformed one)
         self.manager_logged_in = manager_logged_in
@@ -258,17 +260,20 @@ class PsaOrg(FakeOrg):
 
     def _query(self, alias, soql):
         self._staff_only(alias, "query")
-        if "FROM Contact" in soql:
-            self._check(f"pse__Salesforce_User__c = '{USER_ID}'" in soql, f"Contact query: {soql}")
+        parts = re.fullmatch(r"SELECT (.+?) FROM (\w+) WHERE (.+)", " ".join(soql.split()))
+        fields, table, where = parts.groups() if parts else ("", "", "")
+        if table == "Contact":  # the whole condition: one more OR would take other people's records
+            self._check(where == f"pse__Salesforce_User__c = '{USER_ID}'", f"Contact query: {soql}")
             return _json(200, {"totalSize": self.contacts, "done": True,
                                "records": [_record("Contact", {"Id": CONTACT_ID})] * self.contacts})
-        if f"FROM {HEADER}" in soql:
-            self._check(f"pse__Resource__c = '{CONTACT_ID}'" in soql
-                        and "pse__Start_Date__c <= TODAY AND pse__End_Date__c >= TODAY" in soql, f"scan query: {soql}")
+        if table == HEADER:
+            self._check(where == f"pse__Resource__c = '{CONTACT_ID}' AND pse__Start_Date__c <= TODAY "
+                                 "AND pse__End_Date__c >= TODAY", f"scan query: {soql}")
             self.log.append("scan")
             if self.scan_answer is not None:
                 return self.scan_answer
-            rows = [_record(HEADER, {k: v for k, v in t.items() if not k.startswith("_")}) for t in self.timecards]
+            asked = [f.strip() for f in fields.split(",")]
+            rows = [_record(HEADER, {f: t[f] for f in asked}) for t in self.timecards]  # only what was asked for
             return _json(200, {"totalSize": len(rows), "done": True, "records": rows})
         if "FROM User WHERE Id" in soql and "Manager.Username" in soql:
             manager = {"attributes": {"type": "User"}, "Username": self.manager} if self.manager else None
@@ -287,6 +292,8 @@ class PsaOrg(FakeOrg):
         if method == "DELETE" and path.startswith(f"{DATA}/sobjects/{HEADER}/"):
             self._staff_only(alias, "delete")
             record_id = path.rsplit("/", 1)[1]
+            status = next((t["pse__Status__c"] for t in self.timecards if t["Id"] == record_id), "not in the week")
+            self._check(status in ("Saved", "Rejected"), f"delete of timecard {record_id} ({status})")
             if self.fail_delete == record_id:
                 return _error(400, "ENTITY_IS_LOCKED", "ENTITY_IS_LOCKED")
             self.log.append(f"delete:{record_id}")
@@ -311,7 +318,7 @@ class PsaOrg(FakeOrg):
                 self.timecards.remove(target)
             elif self.reject_effect != "none":
                 target["pse__Status__c"], target["pse__Submitted__c"] = "Rejected", self.reject_effect == "flag"
-            return _json(200, [{"success": True, "instanceStatus": "Rejected"}])
+            return _json(200, [{"success": self.reject_success, "instanceStatus": "Rejected"}])
         return super()._other(alias, method, path, body)
 
 
@@ -414,12 +421,12 @@ class FakeBrowser:
         return b"png", False
 
 
-def make_session(tmp_path, org, target="fr:fr_CA", shows=None, limits=None):
+def make_session(tmp_path, org, target="fr:fr_CA", shows=None, limits=None, browser=None):
     info = RunInfo(run_id="run", base_url="https://example.my.salesforce.com/lightning/page/home",
                    plugin_version="0", preset="default", model_configured="m", effort_configured="high",
                    run_dir=tmp_path / "run", display_dir="run", role="staff")
     connect = connector(org)
-    browser = FakeBrowser(org, shows, opener=lambda: connect(ROLE).frontdoor("/lightning/page/home"))
+    browser = (browser or FakeBrowser)(org, shows, opener=lambda: connect(ROLE).frontdoor("/lightning/page/home"))
     return Session(info=info, texts=load_texts(), limits=limits or Limits(), browser=browser, schema=load_schema(),
                    passes=passes(org, target, connect=connect) if target else None, rest=connect,
                    prefetch_roles=(ROLE, MANAGER) if target else (ROLE,))  # target None: a run without --lang

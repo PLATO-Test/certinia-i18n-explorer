@@ -201,13 +201,17 @@ def test_the_step_by_step_flow_still_works_and_escape_cancels(site):
 
 def test_a_selected_record_reads_as_one_row(site):
     box = {"target": {"role": "checkbox", "name": "Select row", "index": 2}}
-    out = calls([("click", box), ("read_page", {}), ("click", cell("Analysis", "Mon 7")), ("click", box)])
+    other = {"target": {"role": "checkbox", "name": "Select row", "index": 1}}
+    out = calls([("click", box), ("read_page", {}), ("click", cell("Analysis", "Mon 7")),
+                 ("click", other), ("click", box), ("click", other)])
     assert 'selected rows now (1): "Design and Execution"' in out[0][0], out[0][0]
     selected = [line.strip() for line in out[1][0].splitlines() if "selected" in line]
     assert selected == ["- row selected", '- row selected (continues row "Design and Execution")'], selected
     assert '- row (continues row "Analysis")' in out[1][0]
     assert "selected rows" not in out[2][0]  # a click that changes no selection says nothing of it
-    assert "selected rows now: none" in out[3][0], out[3][0]
+    assert 'selected rows now (2): "Analysis", "Design and Execution"' in out[3][0], out[3][0]
+    assert 'selected rows now (1): "Analysis"' in out[4][0], out[4][0]
+    assert "selected rows now: none" in out[5][0], out[5][0]
 
 
 def test_a_cell_can_be_pressed_directly_and_the_column_found_by_its_accessible_name(site):

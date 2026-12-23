@@ -36,7 +36,8 @@ fetch('/aura?r=1').then(() => {
     '<a href="/lightning/setup/SetupOneHome/home" target="_blank">Setup tab</a>' +
     '<a href="/lightning/n/pse__Time_Entry">Time Entry</a>' +
     '<button id=oldui>Time Entry menu</button>' +
-    '<a href="https://elsewhere.example/x">Elsewhere</a>');
+    '<a href="https://elsewhere.example/x">Elsewhere</a>' +
+    '<button aria-label="Long text">' + 'x'.repeat(295) + '__SECRET__</button>');
   // Lightning's navigation items route in the page (no request): like the app menu's Time Entry item
   document.getElementById('oldui').onclick = () => history.pushState({}, '', '/lightning/n/pse__Time_Entry');
   document.getElementById('today').onclick = () => {
@@ -48,7 +49,7 @@ fetch('/aura?r=1').then(() => {
     setTimeout(() => document.getElementById('toast').remove(), 300);
   };
 });
-</script></body></html>"""
+</script></body></html>""".replace("__SECRET__", SECRET)
 
 EMPTY = "<!doctype html><html lang=en><title>Empty</title><body><main><h1>Only a heading</h1></main></body></html>"
 
@@ -81,6 +82,7 @@ def salesforce_run(tmp_path_factory):
             explorer = Explorer()
             r = {"start": await explorer.call("start_run", {"arguments": "--usecase UC-01 --max-tool-calls 30"})}
             r["read"] = await explorer.call("read_page", {})
+            r["inspect"] = await explorer.call("inspect", {"target": {"role": "button", "name": "Long text"}})
             r["today"] = await explorer.call("click", {"target": {"role": "button", "name": "Today"}})
             r["fill"] = await explorer.call("fill", {"target": {"role": "textbox", "name": "Hours"}, "value": "8"})
             r["setup_link"] = await explorer.call("click", {"target": {"role": "link", "name": "Setup"}})
@@ -170,6 +172,11 @@ def test_salesforce_run_refuses_other_sites(salesforce_run):
     blocked = [e.get("blocked_navigations") for e in salesforce_run.events if e["tool"] == "click"
                and e["args"]["target"]["name"] == "Elsewhere"]
     assert blocked == [["https://elsewhere.example/x"]]
+
+
+@pytest.mark.browser
+def test_salesforce_run_inspect_redacts_the_text_before_it_cuts_it(salesforce_run):
+    assert f'text "{"x" * 295}[reda"' in salesforce_run.text["inspect"], salesforce_run.text["inspect"]
 
 
 @pytest.mark.browser

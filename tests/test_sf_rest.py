@@ -2,6 +2,7 @@
 
 import dataclasses
 import json
+import subprocess
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -9,11 +10,12 @@ from urllib.parse import quote
 
 import pytest
 
-from certinia_i18n_explorer import sf_rest
+from certinia_i18n_explorer import sf_auth, sf_rest
 from certinia_i18n_explorer.sf_auth import AuthError, Role
 from certinia_i18n_explorer.sf_rest import (DATA, READ_ATTEMPTS, Connector, NetworkError, Request, Response,
                                             RestError, SfRest, cli_token, urllib_transport)
 from helpers import serve
+from sfcli import LOGIN_ACCESS
 from sfdoubles import ROLE
 
 INSTANCE = "https://example.my.salesforce.com"
@@ -207,14 +209,26 @@ def test_a_get_recovers_after_a_network_error():
     assert c.query("SELECT Id FROM User") == [{"Id": "1"}] and len(t.requests) == 2
 
 
-@pytest.mark.parametrize("call", [
+WRITES = pytest.mark.parametrize("call", [
     lambda c: c.update("User", "005X", {"A": "b"}),
     lambda c: c.delete("User", "005X"),
     lambda c: c.post("/process/approvals/", {"requests": []}),
 ])
+
+
+@WRITES
 def test_a_write_is_never_retried_and_says_it_may_have_been_applied(call):
     c, t = client(NetworkError("timed out"), ok(status=204))
     with pytest.raises(RestError, match="may or may not have been applied"):
+        call(c)
+    assert len(t.requests) == 1
+
+
+@WRITES
+@pytest.mark.parametrize("status", [500, 503])
+def test_a_write_answered_with_a_server_error_is_not_repeated(call, status):
+    c, t = client(Response(status, b""), ok(status=204))
+    with pytest.raises(RestError, match=f"HTTP {status}"):
         call(c)
     assert len(t.requests) == 1
 
@@ -315,6 +329,15 @@ def test_cli_token_reads_the_token_of_the_alias():
 
     assert cli_token(run, INSTANCE)(ROLE) == "00D!abc"
     assert calls == [["org", "auth", "show-access-token", "--target-org", "ts-staff", "--json"]]
+
+
+def test_a_cli_answer_that_is_not_json_leaves_no_part_of_a_token(monkeypatch):
+    """The error shows the first 500 characters of the output: here a token is across that cut."""
+    monkeypatch.setattr(sf_auth.subprocess, "run", lambda args, **kw: subprocess.CompletedProcess(
+        args, 1, stdout="", stderr="x" * 488 + LOGIN_ACCESS))
+    with pytest.raises(AuthError) as err:
+        cli_token(sf_auth.make_runner(["sf"]), INSTANCE)(ROLE)
+    assert "x" * 488 in str(err.value) and LOGIN_ACCESS[:12] not in str(err.value)
 
 
 def test_cli_token_not_logged_in():

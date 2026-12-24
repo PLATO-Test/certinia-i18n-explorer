@@ -9,18 +9,32 @@ SessionStart hook installs). A missing build fails the tests; it does not skip t
 
 import asyncio
 import time
+from contextlib import asynccontextmanager
 
 import pytest
 from playwright.async_api import async_playwright
 
+from certinia_i18n_explorer.browser import BrowserSession, Org, Target, ToolError, click_control
 from certinia_i18n_explorer.page_js import PAGE_STATE_JS, READ_PAGE_JS
+from certinia_i18n_explorer.texts import load_texts
 
 pytestmark = pytest.mark.browser
 
 
-async def launch(p):
-    """The server's Chromium build (browser.BrowserSession.start), not Playwright's default headless shell."""
-    return await p.chromium.launch(channel="chromium")
+
+@asynccontextmanager
+async def page_of(html: str):
+    """A page with `html`, in the server's Chromium build (browser.BrowserSession.start), not Playwright's default
+    headless shell."""
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(channel="chromium")
+        try:
+            page = await browser.new_page()
+            await page.set_content(html)
+            yield page
+        finally:
+            await browser.close()
+
 
 PAGE = """<!DOCTYPE html><html lang="en"><body>
 <main>
@@ -67,16 +81,9 @@ customElements.define("c-timesheet", Timesheet);
 
 
 def read_page_of(html: str, script: str = READ_PAGE_JS):
-
-    async def run() -> str:
-        async with async_playwright() as p:
-            browser = await launch(p)
-            try:
-                page = await browser.new_page()
-                await page.set_content(html)
-                return await page.evaluate(script)
-            finally:
-                await browser.close()
+    async def run():
+        async with page_of(html) as page:
+            return await page.evaluate(script)
 
     return asyncio.run(run())
 
@@ -104,22 +111,14 @@ SLDS_CHECKBOX = """<!DOCTYPE html><html><body>
 
 
 def test_a_clipped_slds_checkbox_is_clicked_through_the_dom():
-    from certinia_i18n_explorer.browser import click_control
-
     async def run() -> tuple[bool, float]:
-        async with async_playwright() as p:
-            browser = await launch(p)
-            try:
-                page = await browser.new_page()
-                await page.set_content(SLDS_CHECKBOX)
-                box = page.get_by_role("checkbox", name="Select Item 1")
-                with pytest.raises(Exception, match="Timeout"):  # what the agent got before 0.4.0
-                    await box.click(timeout=1000)
-                began = time.monotonic()
-                await click_control(box, "checkbox")
-                return await box.is_checked(), time.monotonic() - began
-            finally:
-                await browser.close()
+        async with page_of(SLDS_CHECKBOX) as page:
+            box = page.get_by_role("checkbox", name="Select Item 1")
+            with pytest.raises(Exception, match="Timeout"):  # what the agent got before 0.4.0
+                await box.click(timeout=1000)
+            began = time.monotonic()
+            await click_control(box, "checkbox")
+            return await box.is_checked(), time.monotonic() - began
 
     checked, seconds = asyncio.run(run())
     assert checked is True
@@ -132,7 +131,6 @@ def test_a_dialog_inside_a_shadow_root_counts_as_open():
     assert state["dialog_titles"] == ["Create from Global Projects"]
 
 
-
 NAMED = """<!DOCTYPE html><html><body>
 <input type="checkbox" aria-label="Select Item 1 Choose a Row">
 <input type="checkbox" aria-label="Select Item 10 Choose a Row">
@@ -140,29 +138,20 @@ NAMED = """<!DOCTYPE html><html><body>
 
 
 def test_a_name_that_is_part_of_the_accessible_name_still_locates():
-    from certinia_i18n_explorer.browser import BrowserSession, Org, Target
-    from certinia_i18n_explorer.browser import ToolError
-    from certinia_i18n_explorer.texts import load_texts
-
     async def run() -> list[str]:
-        async with async_playwright() as p:
-            browser = await launch(p)
-            try:
-                session = BrowserSession(base_url="https://example.my.salesforce.com/lightning/page/home", messages=load_texts(),
-                                         org=Org.from_instance_url("https://example.my.salesforce.com"))
-                session.page = await browser.new_page()
-                await session.page.set_content(NAMED)
-                found = await session.locate(Target(role="checkbox", name="Select Item 1 Choose a Row"))
-                loose = await session.locate(Target(role="checkbox", name="Select Item 10"))
-                out = [await found.get_attribute("aria-label"), await loose.get_attribute("aria-label")]
-                for target in (Target(role="checkbox", name="Select Item 1"), Target(role="button", name="Cancel")):
-                    try:
-                        await session.locate(target)
-                    except ToolError as exc:
-                        out.append(str(exc))
-                return out
-            finally:
-                await browser.close()
+        async with page_of(NAMED) as page:
+            session = BrowserSession(base_url="https://example.my.salesforce.com/lightning/page/home",
+                                     messages=load_texts(), org=Org.from_instance_url("https://example.my.salesforce.com"))
+            session.page = page
+            found = await session.locate(Target(role="checkbox", name="Select Item 1 Choose a Row"))
+            loose = await session.locate(Target(role="checkbox", name="Select Item 10"))
+            out = [await found.get_attribute("aria-label"), await loose.get_attribute("aria-label")]
+            for target in (Target(role="checkbox", name="Select Item 1"), Target(role="button", name="Cancel")):
+                try:
+                    await session.locate(target)
+                except ToolError as exc:
+                    out.append(str(exc))
+            return out
 
     exact, loose, several, none = asyncio.run(run())
     assert (exact, loose) == ("Select Item 1 Choose a Row", "Select Item 10 Choose a Row")
@@ -212,15 +201,9 @@ MODAL = """<!doctype html><body>
 def test_the_controls_behind_a_modal_that_the_page_marks_aria_hidden_are_not_counted():
     """Backs the click description's note on index: read_page lists both Delete buttons, the role locator one."""
     async def run() -> tuple[int, int]:
-        async with async_playwright() as p:
-            browser = await launch(p)
-            try:
-                page = await browser.new_page()
-                await page.set_content(MODAL)
-                return (await page.get_by_role("button", name="Delete").count(),
-                        await page.get_by_role("button", name="Delete", include_hidden=True).count())
-            finally:
-                await browser.close()
+        async with page_of(MODAL) as page:
+            return (await page.get_by_role("button", name="Delete").count(),
+                    await page.get_by_role("button", name="Delete", include_hidden=True).count())
 
     assert asyncio.run(run()) == (1, 2)
 

@@ -12,6 +12,7 @@ from pathlib import Path
 from certinia_i18n_explorer.findings import load_schema
 from certinia_i18n_explorer.options import FLAGS, PRESETS, Preset
 from certinia_i18n_explorer.server import RECORD_AGENT, RECORD_SCHEMA, Explorer
+from certinia_i18n_explorer.setup import build_parser
 from certinia_i18n_explorer.texts import load_texts
 from helpers import ROOT
 
@@ -83,14 +84,15 @@ def test_the_setup_skill_runs_only_the_setup_module():
     assert importlib.util.find_spec(module) is not None
     assert skill["allowed-tools"] == 'Bash("${CLAUDE_PLUGIN_DATA}/venv/Scripts/python.exe" -P -m ' + module + " *)"
     assert f"-P -m {module} --project-dir \"${{CLAUDE_PROJECT_DIR}}\" --data-dir \"${{CLAUDE_PLUGIN_DATA}}\"" in text
-    from certinia_i18n_explorer.setup import build_parser
-
     commands = set(build_parser()._subparsers._group_actions[0].choices)
-    named = set(re.findall(r"`SETUP ([a-z][a-z-]+)", text)) | set(re.findall(r"`(config|install|settings|login|language|clear-auth-cache)\b", text))
+    named = set(re.findall(r"`SETUP ([a-z][a-z-]+)", text))
+    named |= set(re.findall(r"`(config|install|settings|login|language|clear-auth-cache)\b", text))
     assert named and named <= commands and {"doctor", "config", "install", "login", "logout"} <= named
     for flag in re.findall(r"(?<![\w-])--[a-z][a-z-]*", text):
-        assert flag in {"--project-dir", "--data-dir", "--instance-url", "--staff", "--manager", "--replace", "--role", "--usecase", "--lang"}, flag
-    assert not re.search(r"\bsf (org|data|alias|login|logout)\b", text) and "$CLAUDE_PLUGIN_DATA" not in text.replace("${CLAUDE_PLUGIN_DATA}", "")
+        assert flag in {"--project-dir", "--data-dir", "--instance-url", "--staff", "--manager", "--replace", "--role",
+                        "--usecase", "--lang"}, flag
+    assert not re.search(r"\bsf (org|data|alias|login|logout)\b", text)
+    assert "$CLAUDE_PLUGIN_DATA" not in text.replace("${CLAUDE_PLUGIN_DATA}", "")
     assert len(text.splitlines()) < 40  # thin: every decision is in Python
 
 
@@ -127,7 +129,8 @@ def test_subagent_stop_hook_records_the_agent():
         assert re.search(entry["matcher"], f"certinia-i18n-explorer:{preset.agent}")
     for other in ("", "Explore", "certinia-i18n-explorer:other", "certinia-i18n-explorer:explorer-sonnet-high-2",
                   "certinia-i18n-explorer:explorer-quick", "certinia-i18n-explorer:explorer-sonnet",
-                  "certinia-i18n-explorer:explorer-opus", "certinia-i18n-explorer:explorer-opus-high", "certinia-i18n-explorer:explorer-opus-low-2"):
+                  "certinia-i18n-explorer:explorer-opus", "certinia-i18n-explorer:explorer-opus-high",
+                  "certinia-i18n-explorer:explorer-opus-low-2"):
         assert not re.search(entry["matcher"], other)
     (hook,) = entry["hooks"]
     (server,) = json.loads((ROOT / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
@@ -157,7 +160,8 @@ def test_the_band_reads_the_results_as_the_server_words_them():
     assert match, "hooks/progress.tsx: could not find the RESULTS block"
     block = match[1]
     patterns = dict(re.findall(r"^[ \t]*(\w+)[ \t]*:[ \t]*/(.+)/[ \t]*,[ \t]*(?://.*)?$", block, re.MULTILINE))
-    assert set(patterns) == {"run_started", "run_not_started", "no_run", "pass_2_started", "checkpoint_saved", "recorded", "finish_result"}
+    assert set(patterns) == {"run_started", "run_not_started", "no_run", "pass_2_started", "checkpoint_saved", "recorded",
+                             "finish_result"}
     messages = load_texts().messages
     values = {name: "1" for text in messages.values() if isinstance(text, str)
               for _, name, _, _ in string.Formatter().parse(text) if name} | {"lang": "fr:fr_CA", "name": "a.b-c_1"}

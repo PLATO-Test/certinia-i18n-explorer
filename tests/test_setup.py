@@ -1,6 +1,8 @@
 """setup.py: the commands behind /i18n-setup. Local folders only; the sf CLI is `sfcli.FakeSf`."""
 
+import asyncio
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -12,8 +14,11 @@ from types import SimpleNamespace
 
 import pytest
 
+import sfdoubles
 from certinia_i18n_explorer import launcher, sf_auth, sf_cli, setup, usecases
-from helpers import ROOT, fake_cli, load_sync_venv, unpacked_cli
+from certinia_i18n_explorer.browser import BrowserSession, SetupError as BrowserSetupError
+from certinia_i18n_explorer.texts import load_texts
+from helpers import ROOT, fake_cli, load_sync_venv, local_org, unpacked_cli, write_usecase
 from sfcli import LOGIN_ACCESS, LOGIN_REFRESH, MANAGER_USER, STAFF_USER, FakeSf, link_transport, sf_error
 from sfdoubles import FRONTDOOR_SECRET, INSTANCE
 
@@ -80,7 +85,8 @@ def test_config_writes_run_yaml_without_aliases_and_the_first_use_case(work, dat
 
 
 def test_config_turns_a_lightning_url_into_the_my_domain_url_and_says_so(work, data, capsys):
-    code, out = run_setup(work, data, "config", "--instance-url", "https://example--test.sandbox.lightning.force.com/lightning/page/home",
+    code, out = run_setup(work, data, "config", "--instance-url",
+                          "https://example--test.sandbox.lightning.force.com/lightning/page/home",
                           "--staff", "a@x.com", "--manager", "b@x.com", capsys=capsys)
     assert code == 0 and "using the My Domain URL https://example--test.sandbox.my.salesforce.com" in out
     assert sf_auth.load_config(work / "config" / "run.yaml")[0] == "https://example--test.sandbox.my.salesforce.com"
@@ -88,7 +94,8 @@ def test_config_turns_a_lightning_url_into_the_my_domain_url_and_says_so(work, d
 
 @pytest.mark.parametrize("url", ["https://example.com", "http://x.my.salesforce.com", "example", "https://login.salesforce.com"])
 def test_config_refuses_a_bad_url_with_an_example(work, data, capsys, url):
-    code, out = run_setup(work, data, "config", "--instance-url", url, "--staff", "a@x.com", "--manager", "b@x.com", capsys=capsys)
+    code, out = run_setup(work, data, "config", "--instance-url", url, "--staff", "a@x.com", "--manager", "b@x.com",
+                          capsys=capsys)
     assert code == 2 and "Example: https://<name>.sandbox.my.salesforce.com" in out
     assert not (work / "config").exists()
 
@@ -96,7 +103,8 @@ def test_config_refuses_a_bad_url_with_an_example(work, data, capsys, url):
 @pytest.mark.parametrize("url", ["https://acme.my.salesforce.com", "https://acme.lightning.force.com/lightning/page/home",
                                  "https://acme.develop.my.salesforce.com"])
 def test_config_refuses_a_production_url(work, data, capsys, url):
-    code, out = run_setup(work, data, "config", "--instance-url", url, "--staff", "a@x.com", "--manager", "b@x.com", capsys=capsys)
+    code, out = run_setup(work, data, "config", "--instance-url", url, "--staff", "a@x.com", "--manager", "b@x.com",
+                          capsys=capsys)
     assert code == 2 and "is not a sandbox: this tool works only with a Salesforce sandbox" in out
     assert not (work / "config").exists()
 
@@ -159,7 +167,7 @@ def test_the_plugin_repo_is_refused_as_a_working_folder(data, capsys):
     assert code == 2 and "plugin's own folder" in out
 
 
-def test_output_is_ascii(work, data, capsys):
+def test_output_is_ascii(capsys):
     setup.say("café — ok")
     assert capsys.readouterr().out.encode("ascii") == b"caf? ? ok\n"
 
@@ -269,7 +277,7 @@ def test_row_environment_compares_the_stamp_with_the_lock_file(work, data):
     assert setup.row_environment(make_ctx(work)).status == "skip"
 
 
-def test_the_stamp_name_is_the_hooks(work):
+def test_the_stamp_name_is_the_hooks():
     assert setup.STAMP == re.search(r'STAMP = "([^"]+)"', (ROOT / "hooks" / "sync_venv.py").read_text(encoding="utf-8"))[1]
 
 
@@ -283,7 +291,7 @@ def test_row_chromium(monkeypatch, work, tmp_path):
     assert row.status == "fail" and row.fix == "setup install-chromium"
 
 
-def test_chromium_lives_in_the_data_folder_named_by_the_hook_and_the_server(work, data, tmp_path, monkeypatch, capsys):
+def test_chromium_lives_in_the_data_folder_named_by_the_hook_and_the_server(work, data, monkeypatch, capsys):
     sync_venv = load_sync_venv(monkeypatch)
     assert setup.BROWSERS_DIR == sync_venv.BROWSERS_DIR
     server = json.loads((ROOT / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["explorer"]
@@ -404,12 +412,6 @@ def test_install_chromium_timeout_ends_the_whole_process_tree(tmp_path, monkeypa
 
 def test_the_servers_missing_chromium_error_is_the_catalogs(monkeypatch, tmp_path):
     """BrowserSession.start with no Chromium where Playwright looks: the error the agent reads is the catalog's."""
-    import asyncio
-
-    from certinia_i18n_explorer.browser import BrowserSession, SetupError as BrowserSetupError
-    from certinia_i18n_explorer.texts import load_texts
-    from helpers import local_org
-
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(tmp_path / "empty"))
     texts = load_texts()
     session = BrowserSession(base_url="http://127.0.0.1:9/", messages=texts, org=local_org("http://127.0.0.1:9"))
@@ -460,11 +462,6 @@ def test_row_sf_cli_with_an_override_is_not_checked_further(work, data):
     assert row.status == "ok" and row.detail == "override: pwsh -File sf.ps1" and found.cli_ok
 
 
-def usecase(work, name, role="staff", body="Do it."):
-    (work / "usecases").mkdir(exist_ok=True)
-    (work / "usecases" / f"{name}.md").write_text(f"---\nrole: {role}\n---\n# {name} Title\n\n{body}\n", encoding="utf-8")
-
-
 def found_with_roles(*names):
     return setup.Findings(config=(URL, None, [sf_auth.Role(n, n, f"{n}@x.com") for n in names]))
 
@@ -473,9 +470,9 @@ def test_row_use_cases(work):
     found = found_with_roles("staff", "manager")
     row = setup.row_use_cases(make_ctx(work), found)
     assert row.status == "fail" and "setup config creates UC-01.md" in row.fix
-    usecase(work, "UC-01")
+    write_usecase(work)
     assert setup.row_use_cases(make_ctx(work), found).detail == "UC-01 (staff)"
-    usecase(work, "UC-02", role="ghost")
+    write_usecase(work, "ghost", "UC-02")
     row = setup.row_use_cases(make_ctx(work), found)
     assert row.status == "fail" and row.detail == "to fix: UC-02.md; ok: UC-01 (staff)"
     assert "the role `ghost` is not in config/run.yaml, whose roles are staff, manager" in row.fix
@@ -499,9 +496,11 @@ def test_the_use_case_messages_are_indented_under_to_fix(work):
 
 def test_row_settings_finds_the_entries_in_any_of_the_three_files(work, tmp_path):
     row = setup.row_settings(make_ctx(work))
-    assert row.status == "warn" and row.fix == "setup settings" and "tool permission" in row.detail and "MCP_TIMEOUT" in row.detail
+    assert row.status == "warn" and row.fix == "setup settings"
+    assert "tool permission" in row.detail and "MCP_TIMEOUT" in row.detail
     (work / ".claude").mkdir()
-    (work / ".claude" / "settings.json").write_text(json.dumps({"permissions": {"allow": [setup.PERMISSION + "__start_run"]}}), encoding="utf-8")
+    one_tool = {"permissions": {"allow": [setup.PERMISSION + "__start_run"]}}
+    (work / ".claude" / "settings.json").write_text(json.dumps(one_tool), encoding="utf-8")
     assert setup.row_settings(make_ctx(work)).detail == "missing: MCP_TIMEOUT"
     (tmp_path / "claude").mkdir()
     (tmp_path / "claude" / "settings.json").write_text(json.dumps({"env": {"MCP_TIMEOUT": "1"}}), encoding="utf-8")
@@ -534,8 +533,6 @@ def test_a_check_that_raises_becomes_its_own_row():
 def test_a_call_the_fake_cli_refuses_fails_the_test_even_when_doctor_makes_it_a_row():
     """safely() turns the fake's refusal into an ordinary fail row; the refusal is recorded all the same, so the
     autouse check in conftest.py fails a doctor test that would otherwise pass on its exit code."""
-    import sfdoubles
-
     row = setup.safely("role staff", lambda: FakeSf().run(["org", "list"]))
     assert row.status == "fail" and "unexpected sf call" in sfdoubles.refused_requests()[0]
     sfdoubles.REGISTRY.clear()  # the point is made; the autouse check would fail this test otherwise
@@ -561,7 +558,7 @@ def test_doctor_from_nothing_shows_the_role_rows_as_skip_and_is_ascii(work, tmp_
 def world(work, data, tmp_path, monkeypatch, sf=None, with_cli=True, **cfg):
     quiet_machine(monkeypatch, tmp_path)
     config(work, **cfg)
-    usecase(work, "UC-01")
+    write_usecase(work)
     if with_cli:
         fake_cli(data)
     (data / "venv").mkdir(exist_ok=True)
@@ -628,7 +625,8 @@ def test_doctor_network_errors_are_retry_rows_without_waiting(work, data, tmp_pa
     sf = world(work, data, tmp_path, monkeypatch)
     sf.query_error = sf_error("SfError", "getaddrinfo ENOTFOUND example.my.salesforce.com")
     code, out = doctor(work, data, sf, capsys)
-    assert code == 1 and re.search(r"role staff\s+retry", out) and "run doctor again" in out and "ask the Salesforce admins" not in out
+    assert code == 1 and re.search(r"role staff\s+retry", out)
+    assert "run doctor again" in out and "ask the Salesforce admins" not in out
     assert sum(c[:2] == ["data", "query"] for c in sf.calls) == 2  # one query per role: no retries
     assert all(call["timeout"] == setup.DOCTOR_TIMEOUT_S for call in sf.factory_calls)
 
@@ -661,7 +659,8 @@ def test_doctor_own_user_not_editable(work, data, tmp_path, monkeypatch, capsys)
 
 
 @pytest.mark.parametrize("status", [400, 403])
-def test_doctor_a_refused_login_link_goes_to_the_admins_with_status_and_code_only(work, data, tmp_path, monkeypatch, capsys, status):
+def test_doctor_a_refused_login_link_goes_to_the_admins_with_status_and_code_only(work, data, tmp_path, monkeypatch,
+                                                                                  capsys, status):
     sf = world(work, data, tmp_path, monkeypatch)
     code, out = doctor(work, data, sf, capsys, transport=link_transport(sf, fail=status))
     assert code == 1 and f"login link refused: HTTP {status} INSUFFICIENT_ACCESS" in out and "ask the Salesforce admins" in out
@@ -726,7 +725,7 @@ def test_a_dead_network_costs_one_transport_call_per_role(work, data, tmp_path, 
         return inner(request)
 
     code, out = doctor(work, data, sf, capsys, transport=counting)
-    singleaccess = [u for u in calls if u.endswith("singleaccess") or "singleaccess" in u]
+    singleaccess = [u for u in calls if "singleaccess" in u]
     assert code == 1 and len(singleaccess) == 2  # one per role, not three
 
 
@@ -742,7 +741,8 @@ def test_login_for_a_role_that_is_ok_does_nothing(work, data, tmp_path, monkeypa
 
 
 def test_login_reuses_a_login_under_another_alias_without_a_browser(work, data, tmp_path, monkeypatch, capsys):
-    sf = world(work, data, tmp_path, monkeypatch, sf=FakeSf(logged_in=(STAFF_USER, MANAGER_USER), aliases={"ts-staff": STAFF_USER, "certinia-manager": MANAGER_USER}))
+    sf = world(work, data, tmp_path, monkeypatch, sf=FakeSf(
+        logged_in=(STAFF_USER, MANAGER_USER), aliases={"ts-staff": STAFF_USER, "certinia-manager": MANAGER_USER}))
     code, out = login(work, data, sf, capsys)
     assert code == 0 and "reused the login of manager@example.com.test on this laptop" in out
     assert sf.aliases["ts-manager"] == MANAGER_USER and not any(c[:3] == ["org", "login", "web"] for c in sf.calls)
@@ -792,7 +792,8 @@ def test_login_timeout(work, data, tmp_path, monkeypatch, capsys):
 
 def test_login_failure_shows_the_masked_first_line_only(work, data, tmp_path, monkeypatch, capsys):
     sf = world(work, data, tmp_path, monkeypatch, sf=FakeSf(logged_in=(), aliases={}))
-    sf.login_error = sf_error("AuthCodeExchangeError", f"denied {LOGIN_ACCESS} https://x.my.salesforce.com/secur/frontdoor.jsp?otp=abc\nsecret stack")
+    sf.login_error = sf_error("AuthCodeExchangeError", f"denied {LOGIN_ACCESS} https://x.my.salesforce.com/secur/frontdoor.jsp"
+                              "?otp=abc\nsecret stack")
     code, out = login(work, data, sf, capsys)
     assert code == 1 and "login failed: AuthCodeExchangeError: denied" in out
     assert LOGIN_ACCESS not in out and "abc" not in out and "secret stack" not in out
@@ -965,14 +966,18 @@ def test_install_runs_the_cli_install_and_reports_a_failure(work, data, monkeypa
 
 @pytest.mark.parametrize("fault", ["download cut short", "target locked"])
 def test_install_turns_the_installers_faults_into_a_message(fault, work, data, monkeypatch, capsys):
-    import http.client
-
     real_install = sf_cli.install
-    ok = lambda root, env: (0, "@salesforce/cli/9")
+
+    def ok(root, env):
+        return 0, "@salesforce/cli/9"
+
     if fault == "download cut short":  # a chunked body that ends early: http.client.IncompleteRead, not an OSError
         class Response:
-            __enter__ = lambda self: self
-            __exit__ = lambda self, *exc: False
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
 
             def read(self, size):
                 raise http.client.IncompleteRead(b"", 50)
@@ -1004,7 +1009,7 @@ def test_without_a_data_folder_the_commands_that_need_it_say_so(work, tmp_path, 
 
 
 # -- arguments and the module entry ------------------------------------------------------------------------------
-def test_help_and_bad_arguments_exit_2(work, data):
+def test_help_and_bad_arguments_exit_2(work):
     with pytest.raises(SystemExit) as info:
         setup.main(["--project-dir", str(work), "login"])
     assert info.value.code == 2
@@ -1014,6 +1019,6 @@ def test_help_and_bad_arguments_exit_2(work, data):
 
 
 def test_the_module_runs_as_python_m(work, data):
-    done = subprocess.run([__import__("sys").executable, "-P", "-m", "certinia_i18n_explorer.setup", "--project-dir", str(work),
+    done = subprocess.run([sys.executable, "-P", "-m", "certinia_i18n_explorer.setup", "--project-dir", str(work),
                            "--data-dir", str(data), "settings"], capture_output=True, encoding="utf-8")
     assert done.returncode == 0 and "Working folder:" in done.stdout and settings_file(work).is_file()

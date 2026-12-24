@@ -20,9 +20,24 @@ HOOK_COMMAND = ("$ErrorActionPreference = 'Stop'; $env:UV_PYTHON_INSTALL_DIR = J
                 "uv run --quiet --no-project {python} (Join-Path $env:CLAUDE_PLUGIN_ROOT 'hooks\\sync_venv.py'); "
                 "exit $LASTEXITCODE")
 SESSION = "0b6f4c1e-7d2a-4c55-9e1a-2f3b4c5d6e7f"
+OTHER_SESSION = "1a2b3c4d-0000-4000-8000-000000000000"
 
 
-def test_session_start_hook_syncs_the_servers_environment(monkeypatch):
+@pytest.fixture
+def sync_venv(monkeypatch):
+    return load_sync_venv(monkeypatch)
+
+
+@pytest.fixture
+def plugin(tmp_path, monkeypatch):
+    """What main() starts from on a first install: the plugin's folder (tmp_path, with a uv.lock) and the name of
+    its data folder. The sync that would make data/venv is a stub: a test of what follows it makes the folder."""
+    (tmp_path / "uv.lock").write_text("lock 1", encoding="utf-8")
+    monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", str(tmp_path))
+    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "data"))
+
+
+def test_session_start_hook_syncs_the_servers_environment(sync_venv):
     hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
     (entry,) = hooks["SessionStart"]
     assert set(entry["matcher"].split("|")) == {"startup", "resume"}
@@ -40,7 +55,6 @@ def test_session_start_hook_syncs_the_servers_environment(monkeypatch):
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     assert project["requires-python"] == f">={PYTHON},<3.{int(PYTHON.split('.')[1]) + 1}"
 
-    sync_venv = load_sync_venv(monkeypatch)
     server = json.loads((ROOT / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["explorer"]
     # the launcher: standard library only, run as a file with -I (nothing from the working folder)
     launcher_file = "server/certinia_i18n_explorer/launcher.py"
@@ -68,13 +82,9 @@ def test_session_start_hook_syncs_the_servers_environment(monkeypatch):
     assert server["env"]["PYTHONDONTWRITEBYTECODE"] == "1"
 
 
-def test_session_start_hook_warms_the_server_once_per_lock_file(monkeypatch, tmp_path):
-    monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
-    sync_venv = load_sync_venv(monkeypatch)
-    (tmp_path / "uv.lock").write_text("lock 1", encoding="utf-8")
+def test_session_start_hook_warms_the_server_once_per_lock_file(sync_venv, plugin, monkeypatch, tmp_path):
     (tmp_path / "data" / "venv").mkdir(parents=True)
-    monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", str(tmp_path))
-    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "data"))
+    monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
     calls = []
 
     def run(args, env, **kwargs):
@@ -99,12 +109,8 @@ def test_session_start_hook_warms_the_server_once_per_lock_file(monkeypatch, tmp
     assert calls == first
 
 
-def test_session_start_hook_keeps_python_and_chromium_in_the_data_folder(monkeypatch, tmp_path):
-    sync_venv = load_sync_venv(monkeypatch)
-    (tmp_path / "uv.lock").write_text("lock", encoding="utf-8")
+def test_session_start_hook_keeps_python_and_chromium_in_the_data_folder(sync_venv, plugin, monkeypatch, tmp_path):
     (tmp_path / "data" / "venv").mkdir(parents=True)
-    monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", str(tmp_path))
-    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "data"))
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(tmp_path / "elsewhere"))  # the user's own: overridden
     monkeypatch.setenv("UV_PYTHON_INSTALL_DIR", str(tmp_path / "elsewhere"))
     seen = []
@@ -141,11 +147,7 @@ def test_the_hooks_powershell_line_sets_the_folder_and_passes_uvs_exit_code(tmp_
     assert run(str(tmp_path / "empty")).returncode == 1  # no uv on PATH (just installed, PATH not refreshed)
 
 
-def test_session_start_hook_raises_uvs_read_timeout_unless_set(monkeypatch, tmp_path):
-    sync_venv = load_sync_venv(monkeypatch)
-    (tmp_path / "uv.lock").write_text("lock", encoding="utf-8")
-    monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", str(tmp_path))
-    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "data"))
+def test_session_start_hook_raises_uvs_read_timeout_unless_set(sync_venv, plugin, monkeypatch):
     seen = []
     monkeypatch.setattr(sync_venv.subprocess, "run",
                         lambda args, env, **kw: seen.append(env["UV_HTTP_TIMEOUT"]) or subprocess.CompletedProcess(args, 1))
@@ -156,12 +158,8 @@ def test_session_start_hook_raises_uvs_read_timeout_unless_set(monkeypatch, tmp_
     assert seen == [sync_venv.UV_HTTP_TIMEOUT, "45"]
 
 
-def test_session_start_hook_retries_after_a_failed_step(monkeypatch, tmp_path):
-    sync_venv = load_sync_venv(monkeypatch)
-    (tmp_path / "uv.lock").write_text("lock", encoding="utf-8")
+def test_session_start_hook_retries_after_a_failed_step(sync_venv, plugin, monkeypatch, tmp_path):
     (tmp_path / "data" / "venv").mkdir(parents=True)
-    monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", str(tmp_path))
-    monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "data"))
     calls = []
 
     def run(args, env, **kwargs):  # the browser download fails, everything else works
@@ -183,15 +181,13 @@ def fast(sync_venv, monkeypatch, start=0.3, ready=1.0):
     monkeypatch.setattr(sync_venv, "POLL", 0.02)
 
 
-def test_hook_and_server_name_the_markers_alike(monkeypatch):
-    sync_venv = load_sync_venv(monkeypatch)
+def test_hook_and_server_name_the_markers_alike(sync_venv):
     assert (sync_venv.READY_DIR, sync_venv.STARTING, sync_venv.READY) == (
         startup.READY_DIR, startup.STARTING, startup.READY)
     assert sync_venv.SESSION_ID.pattern == startup.SESSION_ID.pattern
 
 
-def test_hook_waits_only_after_a_successful_sync(monkeypatch, tmp_path):
-    sync_venv = load_sync_venv(monkeypatch)
+def test_hook_waits_only_after_a_successful_sync(sync_venv, monkeypatch, tmp_path):
     monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path))
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", SESSION)
     waits = []
@@ -205,8 +201,7 @@ def test_hook_waits_only_after_a_successful_sync(monkeypatch, tmp_path):
     assert len(waits) == 1
 
 
-def test_hook_returns_once_the_server_is_ready(monkeypatch, tmp_path):
-    sync_venv = load_sync_venv(monkeypatch)
+def test_hook_returns_once_the_server_is_ready(sync_venv, monkeypatch, tmp_path):
     fast(sync_venv, monkeypatch, start=0.3, ready=5.0)
     (tmp_path / f"{SESSION}.starting").write_text("1")
     started = time.monotonic()  # before the timer: the lower bound below must not depend on scheduling
@@ -215,16 +210,14 @@ def test_hook_returns_once_the_server_is_ready(monkeypatch, tmp_path):
     assert 0.35 < time.monotonic() - started < 3  # past WAIT_FOR_START: a started server is waited for
 
 
-def test_hook_stops_waiting_when_no_server_started(monkeypatch, tmp_path):
-    sync_venv = load_sync_venv(monkeypatch)
+def test_hook_stops_waiting_when_no_server_started(sync_venv, monkeypatch, tmp_path):
     fast(sync_venv, monkeypatch, start=0.2, ready=5.0)
     started = time.monotonic()
     assert not sync_venv.wait_for_server(tmp_path / "ready", SESSION, time.time())  # the folder may not exist
     assert time.monotonic() - started < 2
 
 
-def test_hook_stops_waiting_for_a_server_that_never_gets_ready(monkeypatch, tmp_path):
-    sync_venv = load_sync_venv(monkeypatch)
+def test_hook_stops_waiting_for_a_server_that_never_gets_ready(sync_venv, monkeypatch, tmp_path):
     fast(sync_venv, monkeypatch, start=0.1, ready=0.5)
     (tmp_path / f"{SESSION}.starting").write_text("1")
     started = time.monotonic()
@@ -232,11 +225,10 @@ def test_hook_stops_waiting_for_a_server_that_never_gets_ready(monkeypatch, tmp_
     assert 0.45 < time.monotonic() - started < 3
 
 
-def test_hook_takes_a_marker_of_another_session_only_from_this_start(monkeypatch, tmp_path):
-    sync_venv = load_sync_venv(monkeypatch)
+def test_hook_takes_a_marker_of_another_session_only_from_this_start(sync_venv, monkeypatch, tmp_path):
     fast(sync_venv, monkeypatch)
     since = time.time()
-    other = tmp_path / "1a2b3c4d-0000-4000-8000-000000000000.ready"  # --continue: the startup ID
+    other = tmp_path / f"{OTHER_SESSION}.ready"  # --continue: the startup ID
     other.write_text("1")
     os.utime(other, (since - 60, since - 60))  # an earlier session's server, still running
     assert not sync_venv.wait_for_server(tmp_path, SESSION, since)
@@ -244,12 +236,11 @@ def test_hook_takes_a_marker_of_another_session_only_from_this_start(monkeypatch
     assert sync_venv.wait_for_server(tmp_path, SESSION, since)
 
 
-def test_hook_ignores_other_sessions_once_its_own_server_started(monkeypatch, tmp_path):
-    sync_venv = load_sync_venv(monkeypatch)
+def test_hook_ignores_other_sessions_once_its_own_server_started(sync_venv, monkeypatch, tmp_path):
     fast(sync_venv, monkeypatch, start=0.1, ready=0.5)
     since = time.time()
     (tmp_path / f"{SESSION}.starting").write_text("1")
-    (tmp_path / "1a2b3c4d-0000-4000-8000-000000000000.ready").write_text("1")  # a session started together
+    (tmp_path / f"{OTHER_SESSION}.ready").write_text("1")  # a session started together
     assert not sync_venv.wait_for_server(tmp_path, SESSION, since)
     (tmp_path / f"{SESSION}.ready").write_text("1")
     assert sync_venv.wait_for_server(tmp_path, SESSION, since)
@@ -261,8 +252,7 @@ def age(path, seconds_before):
     return path
 
 
-def test_hook_ignores_its_own_markers_left_by_a_killed_server(monkeypatch, tmp_path):
-    sync_venv = load_sync_venv(monkeypatch)
+def test_hook_ignores_its_own_markers_left_by_a_killed_server(sync_venv, monkeypatch, tmp_path):
     fast(sync_venv, monkeypatch, start=0.3, ready=5.0)
     since = time.time()
     starting, ready = tmp_path / f"{SESSION}.starting", tmp_path / f"{SESSION}.ready"
@@ -278,8 +268,7 @@ def test_hook_ignores_its_own_markers_left_by_a_killed_server(monkeypatch, tmp_p
     assert 0.35 < time.monotonic() - started < 3
 
 
-def test_hook_takes_its_own_markers_written_just_before_it_started(monkeypatch, tmp_path):
-    sync_venv = load_sync_venv(monkeypatch)
+def test_hook_takes_its_own_markers_written_just_before_it_started(sync_venv, monkeypatch, tmp_path):
     fast(sync_venv, monkeypatch, start=0.1, ready=5.0)
     since = time.time()
     age(tmp_path / f"{SESSION}.starting", since - 2)  # the server starts in parallel and may mark first
@@ -289,8 +278,7 @@ def test_hook_takes_its_own_markers_written_just_before_it_started(monkeypatch, 
     assert time.monotonic() - started < 2
 
 
-def test_hook_ignores_its_own_ready_older_than_its_start(monkeypatch, tmp_path):
-    sync_venv = load_sync_venv(monkeypatch)
+def test_hook_ignores_its_own_ready_older_than_its_start(sync_venv, monkeypatch, tmp_path):
     fast(sync_venv, monkeypatch, start=0.1, ready=0.5)
     since = time.time()
     age(tmp_path / f"{SESSION}.ready", since - 2)  # a server killed just before the resume
@@ -298,8 +286,7 @@ def test_hook_ignores_its_own_ready_older_than_its_start(monkeypatch, tmp_path):
     assert not sync_venv.wait_for_server(tmp_path, SESSION, since)
 
 
-def test_hook_counts_markers_from_its_start_less_the_margin(monkeypatch, tmp_path):
-    sync_venv = load_sync_venv(monkeypatch)
+def test_hook_counts_markers_from_its_start_less_the_margin(sync_venv, tmp_path):
     since, marker = 1_800_000_000, tmp_path / f"{SESSION}.ready"
     age(marker, since - sync_venv.SAME_START)
     assert sync_venv.written_since(marker, since) == since - sync_venv.SAME_START
@@ -308,17 +295,15 @@ def test_hook_counts_markers_from_its_start_less_the_margin(monkeypatch, tmp_pat
     assert sync_venv.written_since(tmp_path / "missing.ready", since) is None
 
 
-def test_hook_takes_another_sessions_marker_past_its_own_stale_start(monkeypatch, tmp_path):
-    sync_venv = load_sync_venv(monkeypatch)
+def test_hook_takes_another_sessions_marker_past_its_own_stale_start(sync_venv, monkeypatch, tmp_path):
     fast(sync_venv, monkeypatch)
     since = time.time()
     age(tmp_path / f"{SESSION}.starting", since - 60)  # left by a killed server
-    age(tmp_path / "1a2b3c4d-0000-4000-8000-000000000000.ready", since - 1)  # --continue: the startup ID
+    age(tmp_path / f"{OTHER_SESSION}.ready", since - 1)  # --continue: the startup ID
     assert sync_venv.wait_for_server(tmp_path, SESSION, since)
 
 
-def test_hook_removes_stale_markers(monkeypatch, tmp_path):
-    sync_venv = load_sync_venv(monkeypatch)
+def test_hook_removes_stale_markers(sync_venv, monkeypatch, tmp_path):
     old, new = tmp_path / "a.ready", tmp_path / f"{SESSION}.ready"
     for path in (old, new):
         path.write_text("1")

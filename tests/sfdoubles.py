@@ -36,6 +36,8 @@ MANAGER_TOKEN = "00DFAKE!fake-manager-token"
 FRONTDOOR_SECRET = "otpFAKE0123456789"  # a one-time login token the browser knows (BrowserSession._secrets)
 FRONTDOOR_URL = f"https://example.sandbox.my.salesforce.com/secur/frontdoor.jsp?otp={FRONTDOOR_SECRET}&startURL=%2F"
 SINGLEACCESS = "/services/oauth2/singleaccess"
+LANG_RUN = "--usecase UC-01 --lang fr:fr_CA"  # start_run's arguments: a run in two passes
+FINISH = {"summary": "s", "skipped_steps": [], "deleted_rows": []}  # finish's arguments: nothing left out or deleted
 REGISTRY = []  # every fake org created in a test: conftest.py checks that none saw an unexpected request
 
 

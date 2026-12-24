@@ -1,14 +1,16 @@
+"""sf_lang: languages.yaml, the language switch of the run user and its restore, and the language note of sf_auth."""
 
 import pytest
 
+import sfdoubles
 from certinia_i18n_explorer import sf_auth, sf_lang
 from certinia_i18n_explorer.sf_lang import LangError, LanguageSwitcher, Pair, load_languages, parse_pair
-from certinia_i18n_explorer.sf_rest import Connector, cli_token
-from sfdoubles import FAKE_TOKEN, INSTANCE, ROLE, FakeOrg, describe_result
+from certinia_i18n_explorer.sf_rest import DATA, Request
+from sfdoubles import FAKE_TOKEN, INSTANCE, ROLE, FakeOrg, connector, describe_result
+
 
 def switcher(org, languages=None):
-    connect = Connector(INSTANCE, cli_token(org.sf, INSTANCE), transport=org.http, sleep=lambda s: None)
-    return LanguageSwitcher(ROLE, connect(ROLE), languages)
+    return LanguageSwitcher(ROLE, connector(org)(ROLE), languages)
 
 
 # --- languages.yaml --------------------------------------------------------------------------
@@ -187,13 +189,10 @@ def test_never_shows_the_token(capsys):
 
 def test_a_swallowed_request_validation_failure_still_fails_the_teardown_check():
     """The code under test may catch Exception (restore, Session.call); the fake's refusal is recorded anyway."""
-    import sfdoubles
-    from certinia_i18n_explorer.sf_rest import Request
-
     org = FakeOrg()
     sw = switcher(org)
     sw.start()
-    request = Request("PATCH", f"{INSTANCE}/services/data/v68.0/sobjects/User/005FAKE0000001",
+    request = Request("PATCH", f"{INSTANCE}{DATA}/sobjects/User/{sfdoubles.USER_ID}",
                       {"Authorization": f"Bearer {FAKE_TOKEN}"}, b'{"Name": "x"}')  # a field the switcher never sets
     try:
         org.http(request)

@@ -5,7 +5,7 @@ import json
 import subprocess
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import HTTPServer
 from urllib.parse import quote
 
 import pytest
@@ -14,7 +14,7 @@ from certinia_i18n_explorer import sf_auth, sf_rest
 from certinia_i18n_explorer.sf_auth import AuthError, Role
 from certinia_i18n_explorer.sf_rest import (DATA, READ_ATTEMPTS, Connector, NetworkError, Request, Response,
                                             RestError, SfRest, cli_token, urllib_transport)
-from helpers import serve
+from helpers import Handler, serve
 from sfcli import LOGIN_ACCESS
 from sfdoubles import ROLE
 
@@ -419,12 +419,13 @@ def test_a_non_https_instance_is_refused():
 
 # 11. the real transport, against a local server -------------------------------------------------
 
-class Handler(BaseHTTPRequestHandler):
+class Answers(Handler):
+    """One answer per path; records every request."""
     seen = []
 
     def _answer(self):
         length = int(self.headers.get("Content-Length") or 0)
-        Handler.seen.append((self.command, self.path, self.rfile.read(length), self.headers.get("Authorization")))
+        Answers.seen.append((self.command, self.path, self.rfile.read(length), self.headers.get("Authorization")))
         status, body = {"/ok": (200, b'{"a": 1}'), "/empty": (204, b""),
                         "/bad": (400, b'[{"errorCode": "X", "message": "m"}]')}.get(self.path, (404, b"{}"))
         self.send_response(status)
@@ -435,14 +436,11 @@ class Handler(BaseHTTPRequestHandler):
 
     do_GET = do_PATCH = do_POST = do_DELETE = _answer
 
-    def log_message(self, *args):
-        pass
-
 
 @pytest.fixture
 def local_server():
-    Handler.seen = []
-    with serve(Handler) as site:
+    Answers.seen = []
+    with serve(Answers) as site:
         yield site
 
 
@@ -452,11 +450,11 @@ def test_the_urllib_transport_returns_every_status_as_an_answer(local_server):
     assert urllib_transport(Request("DELETE", local_server + "/empty", headers)) == Response(204, b"")
     bad = urllib_transport(Request("PATCH", local_server + "/bad", headers, b'{"x": 1}'))
     assert (bad.status, json.loads(bad.body)[0]["errorCode"]) == (400, "X")
-    assert Handler.seen[2] == ("PATCH", "/bad", b'{"x": 1}', "Bearer t")
+    assert Answers.seen[2] == ("PATCH", "/bad", b'{"x": 1}', "Bearer t")
 
 
 def test_the_urllib_transport_reports_a_closed_port_without_the_headers():
-    server = HTTPServer(("127.0.0.1", 0), Handler)
+    server = HTTPServer(("127.0.0.1", 0), Answers)
     port = server.server_port
     server.server_close()
     with pytest.raises(NetworkError) as info:
@@ -472,7 +470,7 @@ def test_the_request_repr_hides_the_headers():
 
 # 12. redirects and bodies that cannot be read, against a local server ---------------------------
 
-class Target(BaseHTTPRequestHandler):
+class Target(Handler):
     """The place a redirect points to: records what it receives."""
     seen = []
 
@@ -486,15 +484,12 @@ class Target(BaseHTTPRequestHandler):
 
     do_GET = do_PATCH = do_POST = do_DELETE = _answer
 
-    def log_message(self, *args):
-        pass
-
 
 @pytest.mark.parametrize("status", [301, 302, 307])
 def test_a_redirect_is_not_followed_and_the_target_gets_no_request(status):
     Target.seen = []
 
-    class Redirect(BaseHTTPRequestHandler):
+    class Redirect(Handler):
         def _answer(self):
             self.rfile.read(int(self.headers.get("Content-Length") or 0))
             self.send_response(status)
@@ -503,9 +498,6 @@ def test_a_redirect_is_not_followed_and_the_target_gets_no_request(status):
             self.end_headers()
 
         do_GET = do_PATCH = do_POST = do_DELETE = _answer
-
-        def log_message(self, *args):
-            pass
 
     with serve(Target) as target, serve(Redirect) as origin:
         for method in ("GET", "POST"):
@@ -521,7 +513,7 @@ def test_a_redirect_is_a_rest_error_through_the_client():
         c.query("SELECT Id FROM User")
 
 
-class Truncated(BaseHTTPRequestHandler):
+class Truncated(Handler):
     """Promises 100 bytes, sends 5 and stalls: reading the body times out."""
     status = 200
 
@@ -534,9 +526,6 @@ class Truncated(BaseHTTPRequestHandler):
         time.sleep(1.5)
 
     do_GET = do_PATCH = do_POST = do_DELETE = _answer
-
-    def log_message(self, *args):
-        pass
 
 
 @pytest.fixture(params=[200, 400])
@@ -695,6 +684,7 @@ def test_an_org_whose_domain_is_not_a_sandbox_is_refused_before_singleaccess(url
 
 
 def test_whoami_refuses_an_org_whose_domain_is_not_a_sandbox():
-    c, _ = client(ok({"user_id": "005X", "preferred_username": "a@b.test", "urls": {"custom_domain": "https://acme.my.salesforce.com"}}))
+    production = {"custom_domain": "https://acme.my.salesforce.com"}
+    c, _ = client(ok({"user_id": "005X", "preferred_username": "a@b.test", "urls": production}))
     with pytest.raises(RestError, match="Salesforce says this org is https://acme.my.salesforce.com, not a sandbox"):
         c.whoami()

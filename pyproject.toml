@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest==8.4.2"]
+dev = ["pytest==8.4.2", "ruff==0.17.8"]
 
 [build-system]
 requires = ["hatchling"]
@@ -28,3 +28,17 @@ testpaths = ["tests"]
 pythonpath = ["tests"]  # helpers.py, sfdoubles.py and sfcli.py, in any import mode
 addopts = "-ra --strict-markers"
 markers = ["browser: runs Chromium on a local imitation page (deselect with -m \"not browser\")"]
+
+[tool.ruff]
+line-length = 130  # lines are wrapped at about 120 by hand; this only catches the ones that got away
+
+[tool.ruff.lint]
+# Mistakes, not taste: no formatter and no import sorting (it would put every imported name on its own line).
+select = ["E4", "E7", "E9", "E501", "F", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# As the code was when ruff came in (0.24.1). None is a bug: the lambda of passes.py runs before the loop goes on.
+"server/**" = ["E501"]
+"server/certinia_i18n_explorer/options.py" = ["B905"]
+"server/certinia_i18n_explorer/passes.py" = ["B023"]
+"server/certinia_i18n_explorer/setup.py" = ["B904", "B905"]

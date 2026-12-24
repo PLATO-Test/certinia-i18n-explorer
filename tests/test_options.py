@@ -121,4 +121,5 @@ def test_the_unknown_option_message_lists_the_options_but_not_the_preset():
     with pytest.raises(OptionsError) as error:
         parse("--usecase UC-01 --turns 5")
     assert "--headed" in str(error.value) and "--usecase" in str(error.value)
-    assert "--role" not in str(error.value) and "--preset" not in str(error.value)  # set by the preset skills, not offered to users
+    # set by the preset skills, not offered to users
+    assert "--role" not in str(error.value) and "--preset" not in str(error.value)

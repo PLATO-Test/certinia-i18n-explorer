@@ -1,35 +1,25 @@
 """Fixtures shared by the tests. Shared helpers are in helpers.py, the Salesforce doubles in sfdoubles.py."""
 
+from contextlib import ExitStack
+
 import pytest
 
-from certinia_i18n_explorer import server as server_module
 import sfdoubles
-from helpers import isolated_environment, local_org, serve, write_usecase
+from helpers import isolated_environment, run_on_site, serve
 
 
 @pytest.fixture
 def salesforce_site(tmp_path, monkeypatch):
-    """Start a local imitation of Salesforce and point the server's run config at it.
+    """Start a local imitation of Salesforce: call it with a request handler class, and `start_run` opens the site
+    that serves it (helpers.run_on_site, with tmp_path as the working folder). It returns the site's URL. The
+    server stops when the test ends."""
+    with ExitStack() as servers:
+        def start(handler):
+            site = servers.enter_context(serve(handler))
+            run_on_site(monkeypatch, tmp_path, site)
+            return site
 
-    Call it with a request handler class: it serves the class, makes `start_run` open the site
-    (frontdoor URL `/secur/frontdoor.jsp?otp=<otp>`, then the home page), writes runs to tmp_path and
-    returns the site's URL. The server stops when the test ends."""
-    sites = []
-
-    def start(handler, otp="x"):
-        server = serve(handler)
-        site = server.__enter__()
-        sites.append(server)
-        monkeypatch.setenv("I18N_EXPLORER_PROJECT_DIR", str(tmp_path))
-        write_usecase(tmp_path)
-        frontdoor = f"{site}/secur/frontdoor.jsp?otp={otp}&startURL=%2Flightning%2Fpage%2Fhome"
-        monkeypatch.setattr(server_module, "salesforce",
-                            lambda opts: server_module.SalesforceRun(site + "/lightning/page/home", local_org(site), lambda: frontdoor))
-        return site
-
-    yield start
-    for server in sites:
-        server.__exit__(None, None, None)
+        yield start
 
 
 @pytest.fixture(autouse=True)

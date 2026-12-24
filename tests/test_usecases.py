@@ -9,7 +9,7 @@ import pytest
 from certinia_i18n_explorer import usecases
 from certinia_i18n_explorer.options import OptionsError, parse
 from certinia_i18n_explorer.usecases import UseCase, UseCaseError
-from sfdoubles import PsaOrg, call_ok, make_session, result_text, run
+from sfdoubles import FINISH, LANG_RUN, PsaOrg, call_ok, make_session, result_text, run
 
 VALID = """\
 ---
@@ -300,13 +300,13 @@ def test_a_missing_use_case_is_an_option_error():
 def test_the_agent_gets_the_use_case_at_start_and_at_next_pass(tmp_path):
     session = make_session(tmp_path, PsaOrg())
     session.info.usecase = USECASE
-    started = run(session.start("--usecase UC-01 --lang fr:fr_CA"))
+    started = run(session.start(LANG_RUN))
     assert "Use case UC-01: Create a timecard (role staff)" in started
     assert "This use case decides what you do" in started and started.endswith("Enter 8 hours.\nSave.")
     second = result_text(run(session.call("next_pass", {})))
     assert "pass 2 of 2" in second and "Use case UC-01: Create a timecard" in second
     assert "Enter 8 hours.\nSave." in second
-    call_ok(session, "finish", {"summary": "done", "skipped_steps": [], "deleted_rows": []})
+    call_ok(session, "finish", dict(FINISH, summary="done"))
     document = json.loads((tmp_path / "run" / "findings.json").read_text("utf-8"))
     assert document["run"]["usecase"] == {"id": "UC-01", "title": "Create a timecard"}
     assert "| Use case | UC-01: Create a timecard |" in (tmp_path / "run" / "report.md").read_text("utf-8")

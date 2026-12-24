@@ -8,8 +8,10 @@ from pathlib import Path
 import pytest
 
 from certinia_i18n_explorer import coverage
+from certinia_i18n_explorer.findings import load_schema
 from certinia_i18n_explorer.options import PRESETS
 from certinia_i18n_explorer.report_md import code, render
+from certinia_i18n_explorer.session import input_schemas
 
 DOCUMENT = json.loads((Path(__file__).parent / "fixtures" / "findings.json").read_text(encoding="utf-8"))
 HOME = "/lightning/page/home"
@@ -346,11 +348,8 @@ def test_values_that_were_not_observed():
 
 
 def test_the_calls_table_follows_the_servers_tool_order_and_leaves_zero_empty():
-    from certinia_i18n_explorer.coverage import BOOKKEEPING, TOOL_ORDER
-    from certinia_i18n_explorer.findings import load_schema
-    from certinia_i18n_explorer.session import input_schemas
-    assert list(TOOL_ORDER) == [t for t in input_schemas(load_schema()) if t != "start_run"]
-    assert "start_run" in BOOKKEEPING and set(BOOKKEEPING) - {"start_run"} <= set(TOOL_ORDER)
+    assert list(coverage.TOOL_ORDER) == [t for t in input_schemas(load_schema()) if t != "start_run"]
+    assert "start_run" in coverage.BOOKKEEPING and set(coverage.BOOKKEEPING) - {"start_run"} <= set(coverage.TOOL_ORDER)
     events = [{"seq": i, "tool": tool, "pass": n} for i, (tool, n) in enumerate(
         [("checkpoint", 1), ("press", 2), ("click", 1), ("navigate", 1), ("read_page", 2), ("click", 1)])]
     text = report(events=events)

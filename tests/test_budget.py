@@ -1,3 +1,5 @@
+"""The budget: the wrap-up at 90%, the limits, the clock and the stop. What the agent is told: test_session_budget.py."""
+
 from pathlib import Path
 
 from certinia_i18n_explorer.budget import Budget, Limits

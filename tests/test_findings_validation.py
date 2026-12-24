@@ -1,3 +1,5 @@
+"""findings.py: report_finding's checks, and the documents the findings schema takes and refuses."""
+
 import json
 from pathlib import Path
 
@@ -89,13 +91,17 @@ def test_a_recorded_finding_has_the_bare_testid(store):
     assert store.findings[0]["element"] == "landing-banner-image"
 
 
+def fixture_document():
+    return json.loads((Path(__file__).parent / "fixtures" / "findings.json").read_text(encoding="utf-8"))
+
+
 def test_the_fixture_document_is_valid():
-    document = json.loads((Path(__file__).parent / "fixtures" / "findings.json").read_text(encoding="utf-8"))
+    document = fixture_document()
     validate_document(document, load_schema())
 
 
 def test_every_preset_is_a_valid_preset():
-    document = json.loads((Path(__file__).parent / "fixtures" / "findings.json").read_text(encoding="utf-8"))
+    document = fixture_document()
     for preset in PRESETS:
         document["run"]["preset"] = preset
         validate_document(document, load_schema())
@@ -116,7 +122,7 @@ BROWSER = {
 
 
 def _document_with(browser):
-    document = json.loads((Path(__file__).parent / "fixtures" / "findings.json").read_text(encoding="utf-8"))
+    document = fixture_document()
     document["run"]["browser"] = browser
     return document
 

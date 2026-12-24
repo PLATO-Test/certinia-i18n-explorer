@@ -37,6 +37,7 @@ Tests check most of these; keep them in step by hand where they do not.
 
 - Windows; Claude Code runs natively with a subscription login. There is no API key, and nothing may require one.
 - Python 3.14 via uv (0.9.0 or later): `uv sync`, `uv run pytest` (`-m "not browser"` skips the Chromium tests),
+  `uv run ruff check .` (the rules: `pyproject.toml`),
   `claude plugin test .` (the band, `tests/progress.test.tsx`), `claude plugin validate .` (its warning
   that `CLAUDE.md` is not loaded is expected: this file is for maintainers).
 - Try the working tree from a separate working folder with `claude --plugin-dir <this repository>` (`/i18n-setup`
@@ -72,7 +73,7 @@ Tests check most of these; keep them in step by hand where they do not.
   new version: a patch for fixes and docs, a minor for new behaviour. A release: the version in `pyproject.toml`
   and `.claude-plugin/plugin.json`; `uv lock` (the server starts with `uv run --locked`, a stale lock stops it);
   `uv run python -m certinia_i18n_explorer.launcher_data`; a `## [X.Y.Z] - YYYY-MM-DD` entry at the top of
-  `CHANGELOG.md`; `uv run pytest`, `claude plugin test .` and `claude plugin validate .` pass; commit on
+  `CHANGELOG.md`; `uv run pytest`, `uv run ruff check .`, `claude plugin test .` and `claude plugin validate .` pass; commit on
   `main`, `git tag vX.Y.Z`, `git push origin main vX.Y.Z`.
 - User docs are short: they say what to do, not what general terms mean. Keep them in step with the code.
 - Paths inside run outputs are relative to the run folder; use `pathlib` for all paths. No cost figures in reports.

@@ -1,9 +1,13 @@
+"""sf_cli: the plugin's own sf CLI: where it is, how it is run and how it is installed. No network: the download is a fake."""
+
 import contextlib
 import hashlib
+import http.client
 import io
 import os
 import subprocess
 import tarfile
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -161,7 +165,7 @@ def test_install_unpacks_without_links(data, pinned):
     assert "already installed" in messages[0]
 
 
-def test_evil_member_fails_and_writes_nothing_outside(data, tmp_path, monkeypatch):
+def test_evil_member_fails_and_writes_nothing_outside(data, monkeypatch):
     def fetch(url, dest):
         build_archive(dest, evil=True)
         return sf_cli.ARCHIVE_SHA256
@@ -253,16 +257,12 @@ def write_and_claim_sha(content):
 
 
 def case_download_fails(data, tmp_path, monkeypatch, stack):
-    import urllib.error
-
     def fetch(url, dest):
         raise urllib.error.URLError("offline")
     return fetch, ok_version, "download failed"
 
 
 def case_download_cut_short_chunked(data, tmp_path, monkeypatch, stack):
-    import http.client
-
     fake_download(monkeypatch, FakeResponse([archive_bytes(tmp_path)[:100]], http.client.IncompleteRead(b"", 50)))
     return sf_cli._download, ok_version, "download failed"
 

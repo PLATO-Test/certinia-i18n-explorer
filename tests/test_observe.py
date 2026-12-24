@@ -102,14 +102,16 @@ def test_record_agent_rewrites_the_run_outputs(tmp_path):
 
     explorer.session = session
     transcript = write(tmp_path, TRANSCRIPT)
-    result = asyncio.run(explorer.call("record_agent", hook_input(transcript, agent_type="certinia-i18n-explorer:explorer-sonnet-high")))
+    stopped = hook_input(transcript, agent_type="certinia-i18n-explorer:explorer-sonnet-high")
+    result = asyncio.run(explorer.call("record_agent", stopped))
     assert not result.is_error
     assert result.content[0].text == f"recorded the agent's model and effort level in run {RUN_ID}"
     observed = json.loads((info.run_dir / "findings.json").read_text(encoding="utf-8"))["run"]["observed"]
     assert observed["agent_type"] == "certinia-i18n-explorer:explorer-sonnet-high"
     assert observed["models"] == {"claude-sonnet-5-5": 2, "claude-sonnet-5": 1}
     report = (info.run_dir / "report.md").read_text(encoding="utf-8")
-    assert "| Model | configured: claude-sonnet-5-5 · used: claude-sonnet-5-5 (2 responses), claude-sonnet-5 (1 response) |" in report
+    assert ("| Model | configured: claude-sonnet-5-5 · used: claude-sonnet-5-5 (2 responses), claude-sonnet-5 (1 response) |"
+            in report)
 
     other_run = tmp_path / "agent-b2.jsonl"
     other_run.write_text(entry("msg_9") + "\n", encoding="utf-8")

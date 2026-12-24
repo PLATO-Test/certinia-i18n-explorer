@@ -7,7 +7,7 @@ and the language restore of `setup language`). Every call it does not expect is 
 import json
 from urllib.parse import parse_qs
 
-from certinia_i18n_explorer.sf_rest import DATA
+from certinia_i18n_explorer.sf_rest import DATA, NetworkError
 from sfdoubles import (FRONTDOOR_URL, INSTANCE, MANAGER, REGISTRY, ROLE, SINGLEACCESS, _error, _json, _record,
                        describe_result, org_urls)
 
@@ -128,8 +128,6 @@ def link_transport(sf, fail=None, sandbox=True, patch_fail=None):
     User, recorded in `sf.rest_updates`). `fail`: an HTTP status that singleaccess answers instead, or "network"
     (no answer at all). `patch_fail`: "network" (the PATCH gets no answer and is not applied) or "lost" (applied,
     and the answer is lost)."""
-    from certinia_i18n_explorer.sf_rest import NetworkError
-
     def transport(request):
         if not request.url.startswith(INSTANCE + "/"):
             return sf._refuse("request outside the configured instance")

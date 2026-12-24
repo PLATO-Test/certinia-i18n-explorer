@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 
-from certinia_i18n_explorer import sf_cli
+from certinia_i18n_explorer import server as server_module, sf_cli
 from certinia_i18n_explorer.browser import Org
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,18 +63,19 @@ class LightningSite(Handler):
 ENVIRONMENT = ("CLAUDE_PLUGIN_DATA", "CLAUDE_CONFIG_DIR", "I18N_EXPLORER_PROJECT_DIR", "PLAYWRIGHT_BROWSERS_PATH")
 
 
-def write_usecase(project: Path, role: str = "staff") -> None:
-    """usecases/UC-01.md of a working folder, for a test whose run parses `--usecase UC-01`."""
+def write_usecase(project: Path, role: str = "staff", name: str = "UC-01") -> None:
+    """usecases/<name>.md of a working folder, for a test whose run parses `--usecase UC-01`."""
     folder = project / "usecases"
     folder.mkdir(exist_ok=True)
-    (folder / "UC-01.md").write_text(f"---\nrole: {role}\n---\n# UC-01 Title\n\nDo it.\n", encoding="utf-8")
+    (folder / f"{name}.md").write_text(f"---\nrole: {role}\n---\n# {name} Title\n\nDo it.\n", encoding="utf-8")
 
 
 @contextmanager
 def isolated_environment(folder: Path) -> Iterator[None]:
     """No plugin data folder and no working folder, and a Claude config folder of its own under `folder`, as
     long as the block runs; then the variables as they were. Restored by hand, not by monkeypatch: setup.main and
-    sf_cli.main set CLAUDE_PLUGIN_DATA (setup.main also PLAYWRIGHT_BROWSERS_PATH) in os.environ themselves, and monkeypatch undoes only its own changes."""
+    sf_cli.main set CLAUDE_PLUGIN_DATA (setup.main also PLAYWRIGHT_BROWSERS_PATH) in os.environ themselves, and
+    monkeypatch undoes only its own changes."""
     saved = {name: os.environ.get(name) for name in ENVIRONMENT}
     os.environ.pop("CLAUDE_PLUGIN_DATA", None)
     os.environ.pop("I18N_EXPLORER_PROJECT_DIR", None)
@@ -105,6 +106,16 @@ def local_org(site: str) -> Org:
     """An org whose only host is the local server: the org lock of a run on an imitation page."""
     port = int(site.rsplit(":", 1)[1])
     return Org(name="local", hosts=frozenset({"127.0.0.1"}), origin=site, scheme="http", port=port)
+
+
+def run_on_site(monkeypatch, project: Path, site: str, otp: str = "x") -> None:
+    """Make `start_run` open the imitation site instead of a sandbox (frontdoor URL `/secur/frontdoor.jsp?otp=<otp>`,
+    then the home page), with `project` as the working folder: UC-01 is in it and the runs go there."""
+    monkeypatch.setenv("I18N_EXPLORER_PROJECT_DIR", str(project))
+    write_usecase(project)
+    frontdoor = f"{site}/secur/frontdoor.jsp?otp={otp}&startURL=%2Flightning%2Fpage%2Fhome"
+    run_config = server_module.SalesforceRun(f"{site}/lightning/page/home", local_org(site), lambda: frontdoor)
+    monkeypatch.setattr(server_module, "salesforce", lambda opts: run_config)
 
 
 def text_of(result) -> str:

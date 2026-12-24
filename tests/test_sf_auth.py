@@ -1,3 +1,5 @@
+"""sf_auth: the check of a role's login, the run config, the runner of the sf CLI, masking and the language note."""
+
 import subprocess
 from pathlib import Path
 
@@ -6,6 +8,7 @@ import pytest
 from certinia_i18n_explorer import sf_auth
 from certinia_i18n_explorer.sf_auth import check_role
 from helpers import fake_cli
+from sfcli import sf_error
 from sfdoubles import FAKE_TOKEN, ROLE
 
 URL = "https://example--test.sandbox.my.salesforce.com"
@@ -22,19 +25,22 @@ def query_ok(username="staff@example.com.test", active=True, language="en_US", l
                                                     "LocaleSidKey": locale}]}}
 
 
-def error(name, message, code=1):
-    return code, {"name": name, "message": message, "status": code}
-
-
-def runner(display, query=None):
+def script(**by_command):
+    """A runner answering `org display` and `data query`, any other command is an error; a list is consumed in order."""
+    commands = {("org", "display"): "display", ("data", "query"): "query"}
     calls = []
 
     def run(args):
         calls.append(args)
-        return display if args[:2] == ["org", "display"] else query
+        answer = by_command[commands[tuple(args[:2])]]
+        return answer.pop(0) if isinstance(answer, list) else answer
 
     run.calls = calls
     return run
+
+
+def runner(display, query=None):
+    return script(display=display, query=query)
 
 
 def test_ok():
@@ -46,7 +52,7 @@ def test_ok():
 
 
 def test_missing_alias_prints_login_command():
-    r = check_role(ROLE, URL, runner(error("NamedOrgNotFoundError", "No authorization information found", 2)))
+    r = check_role(ROLE, URL, runner(sf_error("NamedOrgNotFoundError", "No authorization information found", 2)))
     assert r.status == "not-logged-in"
     assert r.fix == sf_auth.fix_cmd() and "/i18n-setup" in r.fix and "sf.ps1" not in r.fix
 
@@ -56,18 +62,18 @@ def test_missing_alias_prints_login_command():
     "Error authenticating with the refresh token due to: INVALID_GRANT",
 ])
 def test_expired_token_needs_relogin(message):
-    r = check_role(ROLE, URL, runner(display_ok(), error("SfError", message)))
+    r = check_role(ROLE, URL, runner(display_ok(), sf_error("SfError", message)))
     assert r.status == "re-login"
     assert "/i18n-setup" in r.fix
 
 
 def test_expired_token_on_display():
-    r = check_role(ROLE, URL, runner(error("RefreshTokenAuthError", "Error authenticating")))
+    r = check_role(ROLE, URL, runner(sf_error("RefreshTokenAuthError", "Error authenticating")))
     assert r.status == "re-login"
 
 
 def test_network_error_is_retry_not_relogin():
-    r = check_role(ROLE, URL, runner(display_ok(), error("SfError", "getaddrinfo ENOTFOUND example.my.salesforce.com")))
+    r = check_role(ROLE, URL, runner(display_ok(), sf_error("SfError", "getaddrinfo ENOTFOUND example.my.salesforce.com")))
     assert r.status == "retry"
     assert "login" not in r.fix
 
@@ -94,7 +100,7 @@ def test_user_not_visible():
 
 
 def test_unknown_error_shows_first_line_only():
-    r = check_role(ROLE, URL, runner(display_ok(), error("SfError", "first line\nsecret stack")))
+    r = check_role(ROLE, URL, runner(display_ok(), sf_error("SfError", "first line\nsecret stack")))
     assert r.status == "error" and r.detail == "SfError: first line"
 
 
@@ -135,20 +141,7 @@ def test_working_folder_falls_back_to_cwd(tmp_path, monkeypatch):
 
 # --- retries ---
 
-NETWORK = error("SfError", "getaddrinfo ENOTFOUND example.my.salesforce.com")
-
-
-def script(**by_command):
-    """A runner answering per sf command ('display', 'query'); a list is consumed in order."""
-    calls = []
-
-    def run(args):
-        calls.append(args)
-        answer = by_command[{"display": "display", "query": "query"}[args[1]]]
-        return answer.pop(0) if isinstance(answer, list) else answer
-
-    run.calls = calls
-    return run
+NETWORK = sf_error("SfError", "getaddrinfo ENOTFOUND example.my.salesforce.com")
 
 
 def no_sleep(_s):
@@ -238,11 +231,11 @@ REFRESH = "5AepFakeRefreshToken.xyz_789"  # not "5Aep861...": GitHub push protec
 
 
 @pytest.mark.parametrize("display, query", [
-    (error("SfError", f"bad token {ACCESS} and {REFRESH}\nmore"), None),
-    (display_ok(), error("SfError", f"session {ACCESS} refresh {REFRESH}")),
-    (error("SfError", f"ECONNRESET while sending {REFRESH}"), None),
+    (sf_error("SfError", f"bad token {ACCESS} and {REFRESH}\nmore"), None),
+    (display_ok(), sf_error("SfError", f"session {ACCESS} refresh {REFRESH}")),
+    (sf_error("SfError", f"ECONNRESET while sending {REFRESH}"), None),
 ])
-def test_cli_errors_never_carry_a_token(tmp_path, capsys, display, query):
+def test_cli_errors_never_carry_a_token(display, query):
     r = check_role(ROLE, URL, runner(display, query))
     assert ACCESS not in r.detail and REFRESH not in r.detail and "[redacted]" in r.detail
     assert sf_auth.mask_tokens(f"{ACCESS} {REFRESH}") == "[redacted] [redacted]"
@@ -263,7 +256,7 @@ def test_ok_shows_the_language_and_warns_when_it_is_not_english():
     assert r.ok and "de:de_DE (not English" in r.detail
 
 
-def test_a_language_left_by_a_run_fails_the_check_with_the_fix(tmp_path, monkeypatch, capsys):
+def test_a_language_left_by_a_run_fails_the_check_with_the_fix(tmp_path, monkeypatch):
     path = note(tmp_path, monkeypatch)
     r = check_role(ROLE, URL, runner(display_ok(), query_ok(language="fr", locale="fr_CA")))
     assert r.status == "language" and not r.ok

@@ -1,7 +1,6 @@
 """The browser's org lock without a browser: the org's hosts from the instance URL, Setup and other sites off
 limits, origins and relative paths, and the frontdoor URL and secrets kept out of text (browser.redact)."""
 
-
 import asyncio
 import json
 from types import SimpleNamespace
@@ -14,9 +13,13 @@ from certinia_i18n_explorer.browser import (ADJUST_METHOD, BrowserSession, Org, 
 from certinia_i18n_explorer.texts import load_texts
 from sfdoubles import FAKE_TOKEN, FRONTDOOR_SECRET, FRONTDOOR_URL
 
-
 SANDBOX = "https://example--test.sandbox.my.salesforce.com"
 ORG = Org.from_instance_url(SANDBOX)
+
+
+def unopened(**kw) -> BrowserSession:
+    """The browser of a run on ORG, never started: a test gives it the page it needs."""
+    return BrowserSession(base_url=SANDBOX + "/lightning/page/home", messages=load_texts(), org=ORG, **kw)
 
 
 def test_the_org_hosts_come_from_the_instance_url():
@@ -85,7 +88,7 @@ def test_origin_of_normalises_scheme_host_and_port():
 
 
 def test_relative_paths_resolve_against_the_current_page():
-    browser = BrowserSession(base_url=SANDBOX + "/lightning/page/home", messages=load_texts(), org=ORG)
+    browser = unopened()
     assert browser.check_navigation("/lightning/o/Account/home") == SANDBOX + "/lightning/o/Account/home"
     assert browser.check_navigation("other") == SANDBOX + "/lightning/page/other"
     with pytest.raises(Refused, match="is not in the Salesforce org"):
@@ -93,7 +96,7 @@ def test_relative_paths_resolve_against_the_current_page():
 
 
 def test_a_setup_url_gets_its_own_refusal():
-    browser = BrowserSession(base_url=SANDBOX + "/lightning/page/home", messages=load_texts(), org=ORG)
+    browser = unopened()
     assert browser.origin == ORG.origin
     with pytest.raises(Refused, match="is Setup or log out, which are off limits"):
         browser.check_navigation("/lightning/setup/SetupOneHome/home")
@@ -120,8 +123,7 @@ def test_redact_drops_login_urls_and_secrets():
 
 
 def test_the_one_time_token_is_redacted_outside_a_login_url_too():
-    browser = BrowserSession(base_url=SANDBOX + "/lightning/page/home", messages=load_texts(), org=ORG,
-                             opener=lambda: FRONTDOOR_URL)
+    browser = unopened(opener=lambda: FRONTDOOR_URL)
 
     async def done(*args, **kwargs):
         return "Home"
@@ -134,7 +136,7 @@ def test_the_one_time_token_is_redacted_outside_a_login_url_too():
 
 @pytest.mark.parametrize("cut", ["a field of a POST", "all POSTs"])
 def test_a_token_across_a_cut_of_the_adjust_evidence_leaves_no_part(cut):
-    browser = BrowserSession(base_url=SANDBOX + "/lightning/page/home", messages=load_texts(), org=ORG)
+    browser = unopened()
     browser.scrub = lambda text: redact(text, (FAKE_TOKEN,))  # the session's redaction
     guards = []
 

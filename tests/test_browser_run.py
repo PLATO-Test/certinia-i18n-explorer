@@ -12,13 +12,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from certinia_i18n_explorer import server as server_module
 from certinia_i18n_explorer.browser import BrowserSession, Target
 from certinia_i18n_explorer.server import Explorer
 from certinia_i18n_explorer.texts import load_texts
-from helpers import (Handler, LightningSite, assert_no_secrets, isolated_environment, local_org, only_run, run_outputs,
-                     serve, text_of, write_usecase)
-
+from helpers import (Handler, LightningSite, assert_no_secrets, isolated_environment, local_org, only_run, run_on_site,
+                     run_outputs, serve, text_of)
+from sfdoubles import FINISH
 
 SECRET = "otpSECRET0123456789"
 
@@ -72,11 +71,7 @@ def salesforce_run(tmp_path_factory):
     fill, the ways out of the org and to Setup and the old Time Entry page, and a page that never settles."""
     project = tmp_path_factory.mktemp("salesforce-run")
     with isolated_environment(project), serve(Site) as site, pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setenv("I18N_EXPLORER_PROJECT_DIR", str(project))
-        write_usecase(project)
-        frontdoor = f"{site}/secur/frontdoor.jsp?otp={SECRET}&startURL=%2Flightning%2Fpage%2Fhome"
-        monkeypatch.setattr(server_module, "salesforce",
-                            lambda opts: server_module.SalesforceRun(site + "/lightning/page/home", local_org(site), lambda: frontdoor))
+        run_on_site(monkeypatch, project, site, otp=SECRET)
 
         async def scenario():
             explorer = Explorer()
@@ -95,7 +90,7 @@ def salesforce_run(tmp_path_factory):
             r["nav_off"] = await explorer.call("navigate", {"url": "https://elsewhere.example/x"})
             explorer.session.browser.settle_cap_s = 1.5
             r["empty"] = await explorer.call("navigate", {"url": "/lightning/page/empty"})
-            r["finish"] = await explorer.call("finish", {"summary": "salesforce browser test", "skipped_steps": [], "deleted_rows": []})
+            r["finish"] = await explorer.call("finish", dict(FINISH, summary="salesforce browser test"))
             await explorer.close()
             return r
 
@@ -395,12 +390,13 @@ async def waits_until_released(session, held, action) -> dict:
 
 
 def run_cases(*cases) -> None:
-    """Run the cases at the same time; report every one that failed."""
+    """Run the cases at the same time; report every one that failed, with its traceback."""
     async def scenario():
         return await asyncio.gather(*(case() for case in cases), return_exceptions=True)
 
-    failed = [f"{case.__name__}: {error!r}" for case, error in zip(cases, asyncio.run(scenario())) if error]
-    assert not failed, "\n".join(failed)
+    failed = [error for error in asyncio.run(scenario()) if error]
+    if failed:
+        raise BaseExceptionGroup("cases that failed", failed)
 
 
 @pytest.mark.browser

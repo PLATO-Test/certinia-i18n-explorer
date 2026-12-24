@@ -19,17 +19,19 @@ import asyncio
 
 import pytest
 
+from certinia_i18n_explorer import browser
 from certinia_i18n_explorer.server import Explorer
 from helpers import LightningSite, only_run, run_outputs, text_of
 
-pytestmark = pytest.mark.browser
+pytestmark = [pytest.mark.browser, pytest.mark.usefixtures("site")]
 
 GRID = r"""<!doctype html><html lang=en><title>Home | Salesforce</title>
 <style>.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 [role=row]{display:flex}[role=gridcell],[role=columnheader]{width:90px;min-height:20px}</style>
 <body><main><c-time-entry></c-time-entry>
 <table><tr><th scope=col>Item</th><th scope=col>Qty</th></tr><tr><td>Alpha</td><td data-testid=qty-alpha>3</td></tr>
-<tr><td>Beta</td><td data-testid=qty-beta>4</td></tr><tr><td>Gamma</td><td><input aria-label="Gamma quantity" value="1"></td></tr></table></main>
+<tr><td>Beta</td><td data-testid=qty-beta>4</td></tr>
+<tr><td>Gamma</td><td><input aria-label="Gamma quantity" value="1"></td></tr></table></main>
 <script>
 const DAYS = [["Sun 6", "Sunday, December 6"], ["Mon 7", "Monday, December 7"], ["Tue 8", "Tuesday, December 8"],
   ["Wed 9", "Wednesday, December 9"], ["Thu 10", "Thursday, December 10"], ["Fri 11", "Friday, December 11"],
@@ -86,9 +88,9 @@ class TimeEntry extends HTMLElement {
         k.stopPropagation();
         if (k.key === "Enter" && parseFloat(input.value.replace(",", ".")) > 24) return;
         cell.textContent = k.key === "Enter" ? (parseFloat(input.value.replace(",", ".")) || 0).toFixed(2) : old;
-        for (const total of root.querySelectorAll(`.sum[data-day="${cell.dataset.day}"], .footer [data-day="${cell.dataset.day}"]`))
-          total.textContent = sum(cell.dataset.day);
-        const column = [...root.querySelectorAll(`.edit[data-day="${cell.dataset.day}"]`)];
+        const day = `[data-day="${cell.dataset.day}"]`;
+        for (const total of root.querySelectorAll(`.sum${day}, .footer ${day}`)) total.textContent = sum(cell.dataset.day);
+        const column = [...root.querySelectorAll(`.edit${day}`)];
         const next = k.key === "Enter" ? column[column.indexOf(cell) + 1] : null;
         if (next) openEditor(next); else cell.focus();
       });
@@ -111,7 +113,10 @@ class Site(LightningSite):
 
 
 @pytest.fixture
-def site(salesforce_site):
+def site(salesforce_site, monkeypatch):
+    """The grid changes at once and asks the network for nothing, so a settle need not watch it for the full 0.5 s
+    (test_browser_run.py keeps the real time)."""
+    monkeypatch.setattr(browser, "SETTLE_QUIET_S", 0.1)
     return salesforce_site(Site)
 
 
@@ -134,7 +139,7 @@ def calls(steps):
     return asyncio.run(scenario())
 
 
-def test_hours_go_into_the_grid_with_one_fill_per_cell(site):
+def test_hours_go_into_the_grid_with_one_fill_per_cell():
     days = ["Mon 7", "Tue 8", "Wed 9", "Thu 10", "Fri 11"]
     steps = [("fill", {**cell("Design and Execution", "Mon 7"), "value": "3"})]  # a neighbour that is not 0
     steps += [("fill", {**cell("Analysis", day), "value": "8"}) for day in days]
@@ -143,21 +148,21 @@ def test_hours_go_into_the_grid_with_one_fill_per_cell(site):
               ("inspect", cell("Analysis", "Sun 6")),
               ("read_page", {})]
     out = calls(steps)
-    for (text, error), day in zip(out[1:6], days):
+    filled, neighbours, (total, sunday, page) = out[1:6], out[6:11], (text for text, _ in out[11:])
+    for (text, error), day in zip(filled, days, strict=True):
         assert not error and (f'filled cell row "Analysis" column "{day}" with "8" and pressed Enter · '
                               'cell now "8.00"') in text, text
     assert 'Analysis" · "0.00" · "8.00" · "8.00" · "8.00" · "8.00" · "8.00" · "0.00"' \
-        in out[5][0], out[5][0]
+        in filled[-1][0], filled[-1][0]
     # Enter opened the next row's editor each time; it was cancelled, so the neighbours kept their values
-    assert 'text "3.00"' in out[6][0], out[6][0]
-    for text, _ in out[7:11]:
-        assert 'text "0.00"' in text, text
-    assert 'text "11.00"' in out[11][0]  # the assignment row sums its tasks
-    assert 'text "0.00"' in out[12][0]  # Sunday stays empty
-    assert out[13][0].count("textbox") == 1  # every editor is closed (the one left is the plain table's field)
+    for (text, _), hours in zip(neighbours, ["3.00", "0.00", "0.00", "0.00", "0.00"], strict=True):
+        assert f'text "{hours}"' in text, text
+    assert 'text "11.00"' in total  # the assignment row sums its tasks
+    assert 'text "0.00"' in sunday  # Sunday stays empty
+    assert page.count("textbox") == 1  # every editor is closed (the one left is the plain table's field)
 
 
-def test_fill_on_the_last_row_with_a_comma(site):
+def test_fill_on_the_last_row_with_a_comma():
     out = calls([("fill", {**cell("Design and Execution", "Mon 7"), "value": "2,5"}),
                  ("inspect", cell("Design and Execution", "Mon 7")), ("read_page", {})])
     assert 'with "2,5" and pressed Enter · cell now "2.50"' in out[0][0], out[0][0]
@@ -165,7 +170,7 @@ def test_fill_on_the_last_row_with_a_comma(site):
     assert out[2][0].count("textbox") == 1
 
 
-def test_a_refused_value_is_cancelled_and_said(site):
+def test_a_refused_value_is_cancelled_and_said():
     out = calls([("fill", {**cell("Analysis", "Mon 7"), "value": "30"}),
                  ("inspect", cell("Analysis", "Mon 7")), ("read_page", {})])
     text, error = out[0]
@@ -175,23 +180,23 @@ def test_a_refused_value_is_cancelled_and_said(site):
     assert out[2][0].count("textbox") == 1
 
 
-def test_a_value_the_field_does_not_take_is_said(site):
+def test_a_value_the_field_does_not_take_is_said():
     ((text, error),) = calls([("fill", {**cell("Analysis", "Mon 7"), "value": "abc"})])
     assert not error and ('filled cell row "Analysis" column "Mon 7": asked for "abc", the field held "0.00" '
                           '(it did not take the value as typed); pressed Enter · cell now "0.00"') in text, text
 
 
-def test_a_read_only_cell_opens_no_editor(site):
+def test_a_read_only_cell_opens_no_editor():
     ((text, error),) = calls([("fill", {**cell("AI Test Tool Pilot", "Mon 7"), "value": "8"})])
     assert error and 'no editor opened in cell row "AI Test Tool Pilot" column "Mon 7"' in text, text
 
 
-def test_a_cell_with_its_own_field_is_filled_without_opening_an_editor(site):
+def test_a_cell_with_its_own_field_is_filled_without_opening_an_editor():
     ((text, error),) = calls([("fill", {**cell("Gamma", "Qty"), "value": "7"})])
     assert not error and 'filled cell row "Gamma" column "Qty" with "7" and pressed Enter' in text, text
 
 
-def test_the_step_by_step_flow_still_works_and_escape_cancels(site):
+def test_the_step_by_step_flow_still_works_and_escape_cancels():
     out = calls([("click", cell("Analysis", "Mon 7")), ("press", {"key": "Enter"}),
                  ("fill", {"target": {"role": "textbox", "name": "Mon 7"}, "value": "5"}),
                  ("press", {"key": "Escape"}), ("inspect", cell("Analysis", "Mon 7"))])
@@ -199,7 +204,7 @@ def test_the_step_by_step_flow_still_works_and_escape_cancels(site):
     assert 'text "0.00"' in out[-1][0], out[-1][0]
 
 
-def test_a_selected_record_reads_as_one_row(site):
+def test_a_selected_record_reads_as_one_row():
     box = {"target": {"role": "checkbox", "name": "Select row", "index": 2}}
     other = {"target": {"role": "checkbox", "name": "Select row", "index": 1}}
     out = calls([("click", box), ("read_page", {}), ("click", cell("Analysis", "Mon 7")),
@@ -214,7 +219,7 @@ def test_a_selected_record_reads_as_one_row(site):
     assert "selected rows now: none" in out[5][0], out[5][0]
 
 
-def test_a_cell_can_be_pressed_directly_and_the_column_found_by_its_accessible_name(site):
+def test_a_cell_can_be_pressed_directly_and_the_column_found_by_its_accessible_name():
     out = calls([("press", {"key": "Enter", **cell("Design and Execution", "Monday, December 7")}),
                  ("fill", {"target": {"role": "textbox", "name": "Mon 7"}, "value": "2,5"}),
                  ("press", {"key": "Enter"}), ("inspect", cell("Design and Execution", "Mon 7"))])
@@ -228,19 +233,19 @@ def test_a_cell_can_be_pressed_directly_and_the_column_found_by_its_accessible_n
     (cell("Analysis", "Mon 7", index=3), 'no match for cell row "Analysis" column "Mon 7" index 3'),
     ({"target": {"row": "Analysis"}}, 'a cell is addressed by row and column together, got cell row "Analysis" column ""'),
 ])
-def test_a_cell_that_cannot_be_found_says_why(site, target, message):
+def test_a_cell_that_cannot_be_found_says_why(target, message):
     ((text, _),) = calls([("click", target)])
     assert message in text, text
 
 
-def test_index_picks_one_of_several_rows(site):
+def test_index_picks_one_of_several_rows():
     out = calls([("inspect", cell("Project Task", "Mon 7", index=1)),
                  ("inspect", cell("Project Task", "Work", index=1))])
     assert 'text "0.00"' in out[0][0]
     assert "Design and Execution" in out[1][0]
 
 
-def test_a_plain_table_is_addressed_by_the_header_position(site):
+def test_a_plain_table_is_addressed_by_the_header_position():
     out = calls([("inspect", cell("Alpha", "Qty")), ("inspect", cell("Beta", "Qty"))])
     assert '"data-testid": "qty-alpha"' in out[0][0], out[0][0]
     assert '"data-testid": "qty-beta"' in out[1][0], out[1][0]
@@ -255,7 +260,7 @@ def row_fill(values, row="Analysis", **extra):
     return {"target": {"row": row, **extra}, "values": values}
 
 
-def test_one_fill_enters_a_whole_row(site):
+def test_one_fill_enters_a_whole_row():
     out = calls([("fill", row_fill(FIVE)), ("inspect", cell("Design and Execution", "Mon 7")), ("read_page", {})])
     text, error = out[0]
     assert not error, text
@@ -267,7 +272,7 @@ def test_one_fill_enters_a_whole_row(site):
     assert out[2][0].count("textbox") == 1
 
 
-def test_the_trajectory_records_the_cells_of_a_row_fill(site, tmp_path):
+def test_the_trajectory_records_the_cells_of_a_row_fill(tmp_path):
     calls([("fill", row_fill({"Mon 7": "8", "Tue 8": "30", "Wed 9": "1"}))])
     run_dir = only_run(tmp_path)
     events = run_outputs(run_dir).events
@@ -276,7 +281,7 @@ def test_the_trajectory_records_the_cells_of_a_row_fill(site, tmp_path):
     assert fill["stopped_at"] == "Tue 8" and fill["cells"][0]["value"] == "8.00"
 
 
-def test_a_row_fill_stops_at_the_first_cell_that_is_refused(site):
+def test_a_row_fill_stops_at_the_first_cell_that_is_refused():
     values = {"Mon 7": "8", "Tue 8": "8", "Wed 9": "30", "Thu 10": "8", "Fri 11": "8"}
     out = calls([("fill", row_fill(values)), ("inspect", cell("Analysis", "Mon 7")), ("inspect", cell("Analysis", "Tue 8")),
                  ("inspect", cell("Analysis", "Wed 9")), ("inspect", cell("Analysis", "Thu 10")),
@@ -293,14 +298,14 @@ def test_a_row_fill_stops_at_the_first_cell_that_is_refused(site):
     assert out[6][0].count("textbox") == 1
 
 
-def test_a_row_fill_stops_at_a_value_the_field_did_not_take_as_typed(site):
+def test_a_row_fill_stops_at_a_value_the_field_did_not_take_as_typed():
     out = calls([("fill", row_fill({"Mon 7": "8", "Tue 8": "abc", "Wed 9": "8"}))])
     text, error = out[0]
     assert not error and 'filled row "Analysis": 2 of 3 cells, stopped at "Tue 8"' in text, text
     assert 'asked for "abc", the field held "0.00"' in text and 'not attempted: "Wed 9"' in text, text
 
 
-def test_a_row_fill_that_cannot_find_a_column_keeps_the_cells_done(site):
+def test_a_row_fill_that_cannot_find_a_column_keeps_the_cells_done():
     out = calls([("fill", row_fill({"Mon 7": "8", "Mon 99": "8", "Wed 9": "8"})), ("inspect", cell("Analysis", "Mon 7"))])
     text, error = out[0]
     assert not error and 'filled row "Analysis": 1 of 3 cells, stopped at "Mon 99"' in text, text
@@ -310,14 +315,14 @@ def test_a_row_fill_that_cannot_find_a_column_keeps_the_cells_done(site):
     assert 'text "8.00"' in out[1][0]
 
 
-def test_values_put_inside_target_are_taken_as_the_argument(site):
+def test_values_put_inside_target_are_taken_as_the_argument():
     # seen live: {"target": {"row": "Analysis", "values": {...}}} instead of values next to target
     out = calls([("fill", {"target": {"row": "Analysis", "values": FIVE}})])
     text, error = out[0]
     assert not error and text.splitlines()[0] == 'filled row "Analysis": 5 of 5 cells', text
 
 
-def test_a_row_fill_with_the_wrong_arguments_is_an_error_and_changes_nothing(site):
+def test_a_row_fill_with_the_wrong_arguments_is_an_error_and_changes_nothing():
     """One case on the page; every other wrong argument is refused before the browser (test_session.py)."""
     out = calls([("fill", {"target": {"row": "Analysis", "column": "Mon 7"}, "values": {"Mon 7": "8"}}),
                  ("inspect", cell("Analysis", "Mon 7"))])
@@ -325,7 +330,7 @@ def test_a_row_fill_with_the_wrong_arguments_is_an_error_and_changes_nothing(sit
     assert 'text "0.00"' in out[1][0]
 
 
-def test_an_empty_value_still_clears_a_field(site):
+def test_an_empty_value_still_clears_a_field():
     out = calls([("fill", {"target": {"role": "textbox", "name": "Gamma quantity"}, "value": ""}),
                  ("inspect", {"target": {"role": "textbox", "name": "Gamma quantity"}})])
     assert not out[0][1] and 'value now ""' in out[0][0], out[0]

@@ -15,11 +15,12 @@ from certinia_i18n_explorer.browser import BrowserSession, SetupError, ToolError
 from certinia_i18n_explorer.report_md import render
 from certinia_i18n_explorer.sf_lang import Pair
 from certinia_i18n_explorer.session import READ_PAGE_CAP
-from certinia_i18n_explorer.sf_rest import RestError
+from certinia_i18n_explorer.sf_rest import Connector, RestError
 from certinia_i18n_explorer.texts import load_texts
 from helpers import assert_no_secrets, isolated_environment, run_outputs
-from sfdoubles import (A1, A2, A3, A4, A5, FAKE_TOKEN, FRONTDOOR_SECRET, FRONTDOOR_URL, MANAGER_TOKEN, ROLE,
-                       SINGLEACCESS, WORKITEM, FakeBrowser, FakePage, finding, PsaOrg, call_ok, make_session, result_text, run, timecard)
+from sfdoubles import (A1, A2, A3, A4, A5, FAKE_TOKEN, FINISH, FRONTDOOR_SECRET, FRONTDOOR_URL, INSTANCE, LANG_RUN,
+                       MANAGER_TOKEN, ROLE, SINGLEACCESS, WORKITEM, FakeBrowser, FakePage, PsaOrg, call_ok, finding,
+                       make_session, result_text, run, timecard)
 
 
 # --- the session: the tools and every way out -----------------------------------------------------
@@ -35,7 +36,7 @@ def two_pass_run(tmp_path_factory):
     reported = finding(description=f"d {FRONTDOOR_URL} {FRONTDOOR_SECRET}", checkpoint="timecard-empty")
 
     async def scenario():
-        r = {"start": await session.start("--usecase UC-01 --lang fr:fr_CA")}
+        r = {"start": await session.start(LANG_RUN)}
         r["first"] = await session.call("checkpoint", {"name": "timecard-empty"})
         r["next"] = await session.call("next_pass", {})
         r["reference"] = await session.call("checkpoint", {"name": "timecard-empty"})
@@ -142,7 +143,7 @@ SECRETS = (FAKE_TOKEN, MANAGER_TOKEN, "00DFAKE!", FRONTDOOR_SECRET, "frontdoor.j
 def test_an_expired_token_is_refreshed_once_and_the_run_goes_on(tmp_path):
     org = PsaOrg([timecard(A1)], language="de", locale="de_DE")
     session = make_session(tmp_path, org)
-    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
+    run(session.start(LANG_RUN))
     call_ok(session, "checkpoint", {"name": "timecard-empty"})
     org.expire("ts-staff")  # between the two passes
     org.timecards.append(timecard(A2))
@@ -152,7 +153,7 @@ def test_an_expired_token_is_refreshed_once_and_the_run_goes_on(tmp_path):
     assert set(session.passes.secrets()) == {FAKE_TOKEN, MANAGER_TOKEN, refreshed}
     call_ok(session, "checkpoint", {"name": "timecard-empty"})  # the page shows the refreshed token
     assert refreshed in run(session.browser.read_page(1000))
-    call_ok(session, "finish", {"summary": "s", "skipped_steps": [], "deleted_rows": []})
+    call_ok(session, "finish", FINISH)
     assert org.pair == Pair("de", "de_DE")
     assert_no_secrets(tmp_path / "run", (refreshed, FAKE_TOKEN))
 
@@ -181,7 +182,7 @@ def test_every_exit_restores_the_language(tmp_path, exit_path):
         run(session.call("next_pass", {}))
         assert org.pair == Pair("fr", "fr_CA")
     if exit_path == "finish":
-        run(session.call("finish", {"summary": "s", "skipped_steps": [], "deleted_rows": []}))
+        run(session.call("finish", FINISH))
     elif exit_path == "end_passes":
         run(session.end_passes())
     else:
@@ -230,7 +231,7 @@ def test_an_english_finding_in_pass_two_names_its_pass_one_checkpoint(tmp_path):
     """Run 20261208-105117: in pass 2 the agent saw an English problem at a state it checkpointed only in
     pass 1 (submit-dialog), and report_finding refused the name."""
     session = make_session(tmp_path, PsaOrg())
-    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
+    run(session.start(LANG_RUN))
     call_ok(session, "checkpoint", {"name": "home"})
     call_ok(session, "checkpoint", {"name": "submit-dialog"})
     call_ok(session, "next_pass", {})
@@ -244,7 +245,7 @@ def test_an_english_finding_in_pass_two_names_its_pass_one_checkpoint(tmp_path):
     refused = result_text(run(session.call("report_finding", french)))  # a French finding: its own pass only
     assert "'submit-dialog' is not a checkpoint of this pass (checkpoints: home)" in refused, refused
     assert "recorded (finding 4)" in result_text(run(session.call("report_finding", dict(french, checkpoint="home"))))
-    call_ok(session, "finish", {"summary": "done", "skipped_steps": [], "deleted_rows": []})
+    call_ok(session, "finish", dict(FINISH, summary="done"))
 
     findings = run_outputs(tmp_path / "run").document["findings"]
     assert [(f["pass"], f["checkpoint"], f["checkpoint_pass"]) for f in findings] == [
@@ -259,7 +260,7 @@ def test_an_english_finding_in_pass_two_names_its_pass_one_checkpoint(tmp_path):
 
 def test_in_pass_two_an_english_finding_cannot_name_a_checkpoint_of_pass_two_only(tmp_path):
     session = make_session(tmp_path, PsaOrg())
-    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
+    run(session.start(LANG_RUN))
     call_ok(session, "next_pass", {})
     call_ok(session, "checkpoint", {"name": "only-in-two"})
     english = finding(category="plural", locale="en", target_text=None, en_text="x", checkpoint="only-in-two")
@@ -273,14 +274,14 @@ def test_a_run_cleans_every_status_and_says_so(tmp_path):
     org = PsaOrg([timecard(A1), timecard(A2, "Submitted"), timecard(A3, "Approved"), timecard(A4, "Canceled")],
                  language="de", locale="de_DE")
     session = make_session(tmp_path, org)
-    started = run(session.start("--usecase UC-01 --lang fr:fr_CA"))
+    started = run(session.start(LANG_RUN))
     assert "2 timecards deleted (of them 1 rejected first), 1 Approved adjusted to Canceled, 1 Canceled left" in started
     assert session.browser.adjusted_in == "en_US:en_CA" and org.rejects == [WORKITEM]
     org.timecards.append(timecard(A5, "Approved"))
     second = result_text(run(session.call("next_pass", {})))
     assert "1 Approved adjusted to Canceled" in second and session.browser.adjusted_in == "en_US:en_CA"
     assert org.pair == Pair("fr", "fr_CA")
-    call_ok(session, "finish", {"summary": "s", "skipped_steps": [], "deleted_rows": []})
+    call_ok(session, "finish", FINISH)
     document = run_outputs(tmp_path / "run").document
     first = document["run"]["passes"][0]
     assert (first["deleted_timecards"], first["rejected_timecards"], first["adjusted_timecards"],
@@ -338,7 +339,7 @@ class AdjustingBrowser(FakeBrowser):
 def test_the_trajectory_holds_the_adjust_requests_of_each_pass(tmp_path):
     org = PsaOrg([timecard(A1, "Approved")])
     session = make_session(tmp_path, org, browser=AdjustingBrowser)
-    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
+    run(session.start(LANG_RUN))
     org.timecards.append(timecard(A2, "Approved"))
     call_ok(session, "next_pass", {})
     assert [e["adjust_requests"] for e in run_outputs(tmp_path / "run").events] == [
@@ -377,7 +378,7 @@ def test_an_unexpected_error_of_the_token_prefetch_stops_the_start(tmp_path):
 
 def test_a_finding_is_in_the_outputs_before_the_run_ends(tmp_path):
     session = make_session(tmp_path, PsaOrg())
-    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
+    run(session.start(LANG_RUN))
     call_ok(session, "report_finding", finding(target_text="Cancel"))
     out = run_outputs(tmp_path / "run")  # a crash now loses nothing
     assert [f["target_text"] for f in out.document["findings"]] == ["Cancel"] and "Cancel" in out.report
@@ -397,7 +398,7 @@ def test_an_observation_that_cannot_be_written_is_not_kept(tmp_path, monkeypatch
 
 def test_a_settle_at_the_cap_is_in_the_trajectory_with_its_requests(tmp_path):
     session = make_session(tmp_path, PsaOrg())
-    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
+    run(session.start(LANG_RUN))
     settle = {"settled": False, "ms": 30000, "waiting_for": ["requests"],
               "requests": [{"method": "POST", "url": "https://example.lightning.force.com/aura", "age_s": 29.0}]}
     session.browser.take_settle = lambda: copy.deepcopy(settle)  # nothing changes the one compared below
@@ -414,7 +415,7 @@ def singleaccess(org):
 def test_each_opening_is_one_singleaccess_call_with_staffs_token_and_the_cli_gives_one_token_per_role(tmp_path):
     org = PsaOrg([timecard(A1)], language="de", locale="de_DE")
     session = make_session(tmp_path, org)
-    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
+    run(session.start(LANG_RUN))
     assert [c[0] for c in singleaccess(org)] == ["ts-staff"]
     call_ok(session, "next_pass", {})
     assert [(c[0], c[3]) for c in singleaccess(org)] == [("ts-staff", "/lightning/page/home")] * 2
@@ -436,7 +437,7 @@ def test_a_run_without_lang_has_an_api_token_too_and_no_output_holds_it_or_the_l
 def test_the_lists_of_finish_reach_the_result_and_both_outputs_without_a_token(tmp_path):
     org = PsaOrg(language="de", locale="de_DE")
     session = make_session(tmp_path, org)
-    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
+    run(session.start(LANG_RUN))
     call_ok(session, "next_pass", {})
     result = call_ok(session, "finish", {
         "summary": "s", "skipped_steps": [{"passes": [1, 2], "step": "Log out", "reason": f"refused {FAKE_TOKEN}"}],
@@ -452,7 +453,7 @@ def test_the_lists_of_finish_reach_the_result_and_both_outputs_without_a_token(t
 def test_a_malformed_list_of_finish_is_named_without_its_value(tmp_path):
     """A value cut in the middle of a token would pass the redaction, which looks for the whole token."""
     session = make_session(tmp_path, PsaOrg())
-    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
+    run(session.start(LANG_RUN))
     text = "x" * 280 + FAKE_TOKEN
     result = call_ok(session, "finish", {"summary": "s", "skipped_steps": text, "deleted_rows": []})
     assert "skipped_steps not recorded: $: type array" in result and "xxx" not in result
@@ -462,7 +463,7 @@ def test_a_malformed_list_of_finish_is_named_without_its_value(tmp_path):
 def test_a_token_in_the_page_url_reaches_neither_the_start_text_nor_a_checkpoint_file(tmp_path):
     session = make_session(tmp_path, PsaOrg())
     session.browser.page.url = f"{FakePage.url}?t={FAKE_TOKEN}&o={FRONTDOOR_SECRET}"
-    started = run(session.start("--usecase UC-01 --lang fr:fr_CA"))
+    started = run(session.start(LANG_RUN))
     assert f"{FakePage.url}?t=[redacted]&o=[redacted]" in started
     call_ok(session, "checkpoint", {"name": "home"})
     assert_no_secrets(tmp_path / "run", (FAKE_TOKEN, FRONTDOOR_SECRET), written=("p1-home.txt",))
@@ -497,7 +498,7 @@ class CuttingBrowser(FakeBrowser):
 def test_a_token_across_a_cut_leaves_no_part_in_the_reply_or_the_outputs(tmp_path, cut, secret):
     """The redaction looks for the whole token, so it comes before the cut."""
     session = make_session(tmp_path, PsaOrg(), browser=CuttingBrowser)
-    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
+    run(session.start(LANG_RUN))
     limit = READ_PAGE_CAP if cut == "long page" else 300
     text = "x" * (limit - 13) + secret + " and more"
     session.browser.body = text if cut == "long page" else RuntimeError(text)
@@ -513,7 +514,7 @@ def test_a_token_across_a_cut_leaves_no_part_in_the_reply_or_the_outputs(tmp_pat
                          ids=["no secret", "longer once redacted", "shorter once redacted"])
 def test_a_long_page_is_cut_and_says_the_length_it_was_cut_from(tmp_path, secret, length, shown):
     session = make_session(tmp_path, PsaOrg(), browser=CuttingBrowser)
-    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
+    run(session.start(LANG_RUN))
     session.rest = SimpleNamespace(secrets=lambda: (secret,) if secret else ())
     session.browser.body = "x" * (length - len(secret)) + secret
     header, body, *notes = call_ok(session, "read_page", {}).split("\n")
@@ -525,18 +526,18 @@ def test_a_long_page_is_cut_and_says_the_length_it_was_cut_from(tmp_path, secret
 def test_the_adjust_of_approved_timecards_opens_the_org_through_the_shared_connector(tmp_path):
     org = PsaOrg([timecard(A3, "Approved")], language="de", locale="de_DE")
     session = make_session(tmp_path, org)
-    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
+    run(session.start(LANG_RUN))
     assert session.browser.adjusted_in == "en_US:en_CA"
     # the adjust's opening, its reload (drops the page's Unsaved copy), then the run's
     assert [c[0] for c in singleaccess(org)] == ["ts-staff"] * 3
     assert org.token_fetches == {"ts-staff": 1, "ts-manager": 1}
-    call_ok(session, "finish", {"summary": "s", "skipped_steps": [], "deleted_rows": []})
+    call_ok(session, "finish", FINISH)
 
 
 def test_start_run_and_next_pass_events_carry_the_timing_parts(tmp_path):
     org = PsaOrg([timecard(A3, "Approved")], language="de", locale="de_DE")
     session = make_session(tmp_path, org)
-    run(session.start("--usecase UC-01 --lang fr:fr_CA"))  # the Approved adjust opens the org and reloads it
+    run(session.start(LANG_RUN))  # the Approved adjust opens the org and reloads it
     call_ok(session, "next_pass", {})
     events = {e["tool"]: e for e in session.events}
     assert set(events["start_run"]["timing"]) == {"browser_start_s", "tokens_s", "cleanup_s", "opens", "language_check_s"}
@@ -562,10 +563,6 @@ def test_a_checkpoint_returns_the_page_text_then_pass_twos_reference(two_pass_ru
 def test_cancelling_the_start_waits_for_the_token_prefetch_thread(tmp_path):
     """The cancellation reaches the caller only after the sf CLI thread has finished (checked inside the loop:
     asyncio.run's executor shutdown would join the thread anyway)."""
-    import threading
-    from sfdoubles import INSTANCE
-    from certinia_i18n_explorer.sf_rest import Connector
-
     org = PsaOrg()
     session = make_session(tmp_path, org, target=None)
     running, release, finished = threading.Event(), threading.Event(), []
@@ -620,7 +617,7 @@ def test_cancelling_the_start_during_the_language_switch_waits_for_it_and_the_cl
     entered, release = gated(org)
 
     async def scenario():
-        waited = await cancel_when(entered, release, asyncio.create_task(session.start("--usecase UC-01 --lang fr:fr_CA")))
+        waited = await cancel_when(entered, release, asyncio.create_task(session.start(LANG_RUN)))
         await session.close()  # what Explorer.start_run does on every way out of a start
         return waited
 
@@ -633,7 +630,7 @@ def test_cancelling_next_pass_during_the_language_switch_waits_for_it_and_the_cl
     session = make_session(tmp_path, org)
 
     async def scenario():
-        await session.start("--usecase UC-01 --lang fr:fr_CA")
+        await session.start(LANG_RUN)
         entered, release = gated(org, writes_before=len(org.updates))
         waited = await cancel_when(entered, release, asyncio.create_task(session.call("next_pass", {})))
         await session.close()
@@ -654,7 +651,7 @@ def test_a_failed_start_whose_restore_fails_too_says_so_in_both_outputs(tmp_path
 
     session.browser.adjust_approved = broken
     with pytest.raises(SetupError):
-        run(session.start("--usecase UC-01 --lang fr:fr_CA"))
+        run(session.start(LANG_RUN))
     run(session.close())
     assert org.pair == Pair("en_US", "en_CA") and session.passes.restored is False
     document = run_outputs(tmp_path / "run").document
@@ -666,15 +663,15 @@ def test_a_failed_start_whose_restore_fails_too_says_so_in_both_outputs(tmp_path
 def test_a_token_in_a_key_of_an_output_is_redacted_too(tmp_path):
     """observe() keys the transcript's counts by model and effort names: text the run does not control."""
     session = make_session(tmp_path, PsaOrg())
-    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
+    run(session.start(LANG_RUN))
     assert FAKE_TOKEN not in json.dumps(session._redacted({FAKE_TOKEN: {"model": FAKE_TOKEN}}))
-    call_ok(session, "finish", {"summary": "s", "skipped_steps": [], "deleted_rows": []})
+    call_ok(session, "finish", FINISH)
 
 
 def test_a_browser_that_fails_to_close_still_gets_the_language_back_and_the_outputs_written(tmp_path):
     org = PsaOrg(language="de", locale="de_DE")
     session = make_session(tmp_path, org)
-    run(session.start("--usecase UC-01 --lang fr:fr_CA"))
+    run(session.start(LANG_RUN))
     call_ok(session, "next_pass", {})
 
     async def broken():
@@ -704,4 +701,4 @@ def test_a_row_fill_with_the_wrong_arguments_is_an_error_and_changes_nothing(tmp
     run(session.start("--usecase UC-01"))
     result = run(session.call("fill", args))  # FakeBrowser has no fill: a call to the browser is another error
     assert result.get("is_error") and message in result_text(result), result_text(result)
-    call_ok(session, "finish", {"summary": "s", "skipped_steps": [], "deleted_rows": []})
+    call_ok(session, "finish", FINISH)

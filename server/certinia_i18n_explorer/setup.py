@@ -59,8 +59,13 @@ USERNAME_RE = re.compile(r"^[A-Za-z0-9._%+'][A-Za-z0-9._%+'-]*@[A-Za-z0-9.-]+$")
 MY_DOMAIN_RE = re.compile(r"^https://([A-Za-z0-9-]+)\.((?:[A-Za-z0-9-]+\.)?)my\.salesforce\.com(?:[/:?#]|$)", re.I)
 LIGHTNING_RE = re.compile(r"^https://([A-Za-z0-9-]+)\.((?:sandbox\.)?)lightning\.force\.com(?:[/:?#]|$)", re.I)
 URL_EXAMPLE = sf_auth.SANDBOX_EXAMPLE
-LOGIN_TIMEOUT_S = 330  # the CLI's callback server waits 300 s (SF_WEB_OAUTH_SERVER_TIMEOUT below)
-LOGIN_SERVER_TIMEOUT_MS = "300000"
+# The login. The skill's Bash timeout is 600 s, and the whole command ends within LOGIN_TOTAL_S: the checks before the
+# browser, `org login web`, and the check after it with what is left (at least 10 s; normally minutes)
+LOGIN_MINUTES = 8  # what the person has in the browser; SKILL.md and docs/getting-started.md say it too (a test compares)
+LOGIN_SERVER_TIMEOUT_MS = str(LOGIN_MINUTES * 60_000)  # SF_WEB_OAUTH_SERVER_TIMEOUT: the CLI's callback server
+LOGIN_TIMEOUT_S = LOGIN_MINUTES * 60 + 50  # and the CLI's start before it (27 s measured cold), the token exchange after
+LOGIN_CHECK_S = 45
+LOGIN_TOTAL_S = 585
 DOCTOR_TIMEOUT_S = 60
 UV_MINIMUM = (0, 9, 0)
 REVOKE_NOTE = ("This does not revoke the login at Salesforce. To do that: Salesforce > your name > Settings > "
@@ -77,8 +82,8 @@ class SetupError(Exception):
 
 
 def say(text: str) -> None:
-    """Print as ASCII: Windows consoles and pipes are cp1252."""
-    print(text.encode("ascii", "replace").decode("ascii"))
+    """Print as ASCII: Windows consoles and pipes are cp1252. At once: `login` prints, then waits for minutes."""
+    print(text.encode("ascii", "replace").decode("ascii"), flush=True)
 
 
 RunnerFactory = Callable[..., sf_auth.Runner]
@@ -375,57 +380,78 @@ def make_runner_or_fail(ctx: Context, sf_command: list[str] | None, **kwargs) ->
         raise SetupError(str(exc)) from None
 
 
+def limited(ctx: Context, sf_command: list[str] | None, until: float) -> tuple[sf_auth.Runner, sf_auth.Sleep]:
+    """A runner and a sleep that end by `until` (time.monotonic): each call gets what is left, DOCTOR_TIMEOUT_S at
+    most, and with nothing left it is not made."""
+    def run(args: list[str]) -> tuple[int, dict]:
+        left = until - time.monotonic()
+        if left <= 0:
+            return -1, {"name": "Timeout", "message": "no time left for this check (ETIMEDOUT)"}
+        return ctx.runner(sf_command, timeout=min(DOCTOR_TIMEOUT_S, left))(args)
+
+    return run, lambda seconds: time.sleep(max(0.0, min(seconds, until - time.monotonic())))
+
+
 def cmd_login(ctx: Context, role_name: str, browser: str | None) -> int:
+    started = time.monotonic()
     url, sf_command, roles = load_roles(ctx)
     role = pick_role(roles, role_name)
-    run = make_runner_or_fail(ctx, sf_command)
-    result = sf_auth.check_with_retry(role, url, run)
+    login_run = make_runner_or_fail(ctx, sf_command, timeout=LOGIN_TIMEOUT_S,
+                                    extra_env={"SF_WEB_OAUTH_SERVER_TIMEOUT": LOGIN_SERVER_TIMEOUT_MS})
+    run, sleep = limited(ctx, sf_command, started + LOGIN_CHECK_S)
+    result = sf_auth.check_with_retry(role, url, run, sleep)
     if result.ok:
         ctx.out(f"{role.name} ({role.alias}): already logged in: {result.detail}")
         return 0
-    if result.status != "not-logged-in" and result.status not in ("re-login", "wrong-user"):
-        ctx.out(row_text(result))  # a login does not fix it
-        return 1
     if result.status == "not-logged-in":
-        reused = reuse_login(ctx, role, url, run)
-        if reused is not None:
-            if reused.ok:
-                ctx.out(f"{role.name} ({role.alias}): ok: reused the login of {role.username} on this laptop: "
-                        f"{reused.detail}")
-                return 0
-            if reused.status not in ("not-logged-in", "re-login", "wrong-user"):
-                ctx.out(row_text(reused))  # a login does not fix it
-                return 1
-    ctx.out(f"Log in as {role.username} in the browser that opens (password and verification code). If Salesforce "
-            "opens without asking for a password, it is logged in as someone else: log out there, then run this "
-            "again.")
-    login_run = make_runner_or_fail(ctx, sf_command, timeout=LOGIN_TIMEOUT_S,
-                                    extra_env={"SF_WEB_OAUTH_SERVER_TIMEOUT": LOGIN_SERVER_TIMEOUT_MS})
+        reused = reuse_login(role, url, run, sleep)
+        if reused is not None and reused.ok:
+            ctx.out(f"{role.name} ({role.alias}): ok: reused the login of {role.username} on this laptop: "
+                    f"{reused.detail}")
+            return 0
+        result = reused or result
+    helps = result.status in sf_auth.LOGIN_STATUSES
+    if (helps or result.status == "retry") and time.monotonic() - started >= LOGIN_CHECK_S:
+        # no browser now: the person would get less than the time they are told
+        raise SetupError(f"the checks before the login took over {LOGIN_CHECK_S} s (a slow computer or network?); no "
+                         "browser was opened. Run it again")
+    if not helps:
+        ctx.out(row_text(result))
+        return 1
+    ctx.out(f"Log in as {role.username} in the browser that opens (password and verification code), within "
+            f"{LOGIN_MINUTES} minutes. If Salesforce opens without asking for a password, it may be logged in as someone "
+            "else; the check after the login says so: then log out there and run this again.")
     args = ["org", "login", "web", "--instance-url", url, "--alias", role.alias]
     if browser:
         args += ["--browser", browser]
     code, payload = login_run([*args, "--json"])  # the success payload holds the tokens: it is dropped
     if code != 0:
         text = f"{payload.get('name', '')} {payload.get('message', '')}".lower()
-        if "eaddrinuse" in text:
-            raise SetupError("another Salesforce login is open (another Claude Code session?); finish or close it, "
-                             "then run this again")
-        if payload.get("name") == "Timeout" or "timed out" in text or "timeout" in text:
-            raise SetupError("no login within 5 minutes; run it again")
+        if "portinuse" in text or "eaddrinuse" in text:
+            raise SetupError("another Salesforce login is open (another Claude Code session?), or another program uses "
+                             f"port 1717; finish that login or wait {LOGIN_MINUTES} minutes, then run this again")
+        if payload.get("name") == "AuthTimeoutError":  # the CLI's: the time was up
+            raise SetupError(f"no login within {LOGIN_MINUTES} minutes; run it again")
+        if payload.get("name") == "Timeout":  # make_runner's: the CLI started or ended too slowly
+            raise SetupError(f"the sf CLI did not end the login in {LOGIN_TIMEOUT_S} s and was stopped; run it again")
         raise SetupError(f"login failed: {first_line(payload)}")
-    result = sf_auth.check_with_retry(role, url, run)
+    result = sf_auth.check_with_retry(role, url, *limited(ctx, sf_command, started + LOGIN_TOTAL_S))
     if result.ok:
         ctx.out(f"{role.name} ({role.alias}): ok: {result.detail}")
         return 0
     if result.status == "wrong-user":
-        ctx.out(f"{role.name}: the browser logged in {result.detail.split(',')[0].removeprefix('alias is ')}: log out "
+        ctx.out(f"{role.name}: wrong-user: the browser logged in {result.detail.split(',')[0].removeprefix('alias is ')}: log out "
                 "of Salesforce in that browser (or use --browser edge/chrome/firefox) and run this again")
+        return 1
+    if result.status == "retry":
+        ctx.out(f"{role.name} ({role.alias}): the login is saved, but its check got no answer ({result.detail}): run "
+                "setup doctor, it says whether the login is right")
         return 1
     ctx.out(row_text(result))
     return 1
 
 
-def reuse_login(ctx: Context, role: sf_auth.Role, url: str, run: sf_auth.Runner) -> sf_auth.Result | None:
+def reuse_login(role: sf_auth.Role, url: str, run: sf_auth.Runner, sleep: sf_auth.Sleep) -> sf_auth.Result | None:
     """The role's username is logged in on this laptop under another alias: give it this alias, no browser.
     Returns the check after the alias was set, or None when there was nothing to reuse."""
     code, out = run(["org", "display", "--target-org", role.username, "--json"])
@@ -435,7 +461,7 @@ def reuse_login(ctx: Context, role: sf_auth.Role, url: str, run: sf_auth.Runner)
     code, out = run(["alias", "set", f"{role.alias}={role.username}", "--json"])
     if code != 0:
         return None
-    return sf_auth.check_with_retry(role, url, run)
+    return sf_auth.check_with_retry(role, url, run, sleep)
 
 
 def cmd_language(ctx: Context, role_name: str) -> int:
@@ -635,8 +661,8 @@ def row_sf_cli(ctx: Context, found: Findings) -> Row:
 
 def _fix_for(role: sf_auth.Role, result: sf_auth.Result) -> str:
     if result.status in ("not-logged-in", "re-login", "wrong-user"):
-        return (f"setup login --role {role.name}"
-                + ("  (log out of Salesforce in the browser first)" if result.status == "wrong-user" else ""))
+        return (f"setup login --role {role.name}  (as {role.username}"
+                + ("; log out of Salesforce in the browser first)" if result.status == "wrong-user" else ")"))
     if result.status == "language":
         note = sf_auth.read_pending(role.username)
         return f"setup language --role {role.name}" if note and note["original"] else result.fix

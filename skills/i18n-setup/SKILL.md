@@ -16,19 +16,22 @@ Arguments: $ARGUMENTS
 - `logout`: say what it does (removes the logins from this laptop; revoking at Salesforce is separate), ask, then
   run `SETUP logout`.
 - Otherwise:
-  1. Run `SETUP doctor`.
+  1. Run `SETUP doctor`. If a role row is `skip`, `not-logged-in`, `re-login` or `wrong-user`, say now that a login in
+     the browser follows for each such user, one after the other, with the password and a verification code.
   2. If the arguments give `--instance-url`, `--staff` and `--manager`, or the `config` row is not ok (then ask the
      person for the Salesforce URL, the staff user and the manager user: the Salesforce admins issue them), run
      `SETUP config --instance-url ... --staff ... --manager ...`. If it says the file has other values, show them
-     and ask before adding `--replace`.
-  3. If the `config` or `sf cli` row was not ok, run `SETUP install` when needed (timeout 600000 ms; tell the person
-     it takes a few minutes), then `SETUP doctor` again: the role rows appear only now.
+     and ask before adding `--replace`. After a change run `SETUP doctor` again.
+  3. If the `sf cli` row is not ok, run `SETUP install` (timeout 600000 ms; tell the person it takes a few minutes),
+     then `SETUP doctor` again: the role rows appear only now.
   4. For each other row whose fix starts with `setup`, in the table's order, run that command:
      - `settings`, `clear-auth-cache`: ask first (they change Claude Code's files).
-     - `login --role R`: one role at a time. Before each, tell the person that a browser opens, to log in as the
-       username in the table, and that if Salesforce opens without asking for a password it is logged in as someone
-       else: log out there first (after the first role this is always so). Timeout 600000 ms. On `wrong-user`, say
-       so and offer to run it again.
+     - `login --role R`: one role at a time, without asking. Say in one or two sentences that a browser opens now, as
+       which username (in the row's fix) to log in, that there are 8 minutes, and that the verification code will be
+       needed; run it in the same turn (timeout 600000 ms). If the tool moves it to the background, wait for it: do
+       not start another. On `no login within` say so and start it once more; the second time, stop and say to type
+       `/i18n-setup` when they have the password and the code. `wrong-user`: the browser was still logged in as
+       someone else; ask them to log out of Salesforce there and to say when that is done, then run it again.
      - `language --role R`: run it.
      - `install-chromium`: run it (timeout 600000 ms; tell the person it takes a few minutes).
   5. Run `SETUP doctor` again. All ok: say the tool is ready (restart Claude Code if settings changed), and the next

@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [0.24.1] - 2026-12-23
+## [0.24.1] - 2026-12-24
 
 ### Fixed
 
@@ -15,6 +15,9 @@ All notable changes to this project are documented here. The format follows
   next run with `--lang` was not refused.
 - After `/i18n-setup` had put the user's language back, runs with `--lang` stayed refused until Claude Code was
   restarted.
+- The login of `/i18n-setup` gave 5 minutes, and Claude did not say so. It now gives 8, Claude says so before each login,
+  and a login that ran out of time is started once more.
+- When another Salesforce login was still open, `/i18n-setup` showed the sf CLI's error instead of saying so.
 
 ## [0.24.0] - 2026-12-23
 

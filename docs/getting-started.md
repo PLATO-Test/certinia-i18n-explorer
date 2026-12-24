@@ -13,7 +13,7 @@ don't. Stuck: [Troubleshooting](#troubleshooting).
 - **A sandbox only.** The tool refuses any other org: the URL must be `https://<name>.sandbox.my.salesforce.com`, and
   Salesforce must name the org's domain as a sandbox's.
 - Log in once as each user (sandbox login: `https://test.salesforce.com`): set the password, register MFA, check
-  that the Time Entry tab opens, then **log out**. The setup's login has 5 minutes, too short for a first login.
+  that the Time Entry tab opens, then **log out**. The setup's login has 8 minutes: too short for a first login.
 - Admin rights on the laptop.
 - The test data your use cases need (for example an assignment of the staff user with a task).
 
@@ -111,11 +111,11 @@ It walks you through the rest; answer in the chat:
 2. **The Salesforce CLI** is installed into the plugin's data folder (a few minutes).
 3. **Settings:** it asks to add the plugin's tool permission and `MCP_TIMEOUT` to `.claude\settings.local.json`.
    Say yes: without them every step of a run asks for approval, and the first start can time out.
-4. **Logins, one user at a time.** A browser opens: log in as the user Claude names (password, verification code),
-   click **Allow** if Salesforce asks, and go back to Claude Code when the browser says the login succeeded.
-   **When the browser says the first login succeeded, log out of Salesforce in that browser** before the second
-   login: Salesforce reuses the open session and would log in the first user again. If that happens the setup says
-   `wrong-user` and offers to run the login again: log out, then say yes.
+4. **Logins, one user at a time.** A browser opens by itself, and you have 8 minutes: log in as the user Claude names
+   (password, verification code), click **Allow** if Salesforce asks, and go back to Claude Code when the browser says
+   the login succeeded. If the time runs out, the setup opens the browser once more.
+   If Salesforce does not ask for a password, the browser was still logged in, perhaps as the other user: the setup
+   then says `wrong-user`. Log out of Salesforce in that browser and tell Claude; it runs the login again.
 
 At the end it shows the check table. **You should see `ok` in every row**:
 
@@ -343,8 +343,8 @@ paste it to whoever helps you.
 | `doctor`: `sf cli` `fail` | `/i18n-setup` installs it. |
 | A user is `not-logged-in` or `re-login` | `/i18n-setup` logs it in. `re-login`: the login stopped working (policy, sandbox refresh, revoke). |
 | A user is `wrong-user` | The browser was logged in as someone else. Log out of Salesforce there, then `/i18n-setup`. |
-| "no login within 5 minutes" | `/i18n-setup` again, and log in sooner. |
-| "another Salesforce login is open" | Another Claude Code session is waiting for a login. Finish or close it, then `/i18n-setup`. |
+| "no login within 8 minutes" | `/i18n-setup` again, with the password and the verification code ready. |
+| "another Salesforce login is open" | Another login is still waiting, perhaps in another Claude Code session, or another program uses port 1717. Finish that login or wait 8 minutes, then `/i18n-setup`. |
 | A user is `inactive`, or "cannot edit its own User record", "cannot get a one-time login link", "has no Manager in Salesforce", "the Manager of ... is ..." | A Salesforce setting: send the `doctor` lines to the admins. |
 | A user is `retry`, or "no answer from Salesforce (network)" | Network. Check the connection and run `doctor` again. |
 | A user is `error` | Send the line to the admins or whoever helps you. |

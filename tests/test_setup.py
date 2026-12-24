@@ -614,6 +614,15 @@ def test_doctor_role_statuses_and_their_fixes(work, data, tmp_path, monkeypatch,
     assert code == 1 and status in out and re.search(rf"^  role \w+: {re.escape(fix_start)}", out, re.M)
 
 
+def test_doctor_names_the_user_to_log_in_as(work, data, tmp_path, monkeypatch, capsys):
+    """Claude tells the person before the browser opens; `never logged in` alone does not say who."""
+    sf = world(work, data, tmp_path, monkeypatch)
+    sf.aliases = {"ts-staff": MANAGER_USER}
+    code, out = doctor(work, data, sf, capsys)
+    assert f"role manager: setup login --role manager  (as {MANAGER_USER})" in out
+    assert f"role staff: setup login --role staff  (as {STAFF_USER}; log out of Salesforce in the browser first)" in out
+
+
 def test_doctor_a_dead_refresh_token_asks_for_a_login(work, data, tmp_path, monkeypatch, capsys):
     sf = world(work, data, tmp_path, monkeypatch)
     sf.query_error = sf_error("SfError", "invalid_grant: expired access/refresh token")
@@ -755,8 +764,9 @@ def test_login_opens_the_browser_with_the_oauth_timeout_and_the_waiting_runner(w
     assert code == 0 and f"Log in as {MANAGER_USER} in the browser that opens" in out and "log out there" in out
     web = next(c for c in sf.calls if c[:3] == ["org", "login", "web"])
     assert web == ["org", "login", "web", "--instance-url", URL, "--alias", "ts-manager", "--browser", "edge", "--json"]
-    waiting = sf.factory_calls[-1]
-    assert waiting["extra_env"] == {"SF_WEB_OAUTH_SERVER_TIMEOUT": "300000"} and waiting["timeout"] == 330
+    waiting = next(c for c in sf.factory_calls if c["extra_env"])
+    assert waiting["extra_env"] == {"SF_WEB_OAUTH_SERVER_TIMEOUT": "480000"} and waiting["timeout"] == 530
+    assert "within 8 minutes" in out
     assert re.search(r"manager \(ts-manager\): ok: ", out)
 
 
@@ -774,6 +784,7 @@ def test_login_wrong_user_after_the_browser_says_what_to_do(work, data, tmp_path
     sf = world(work, data, tmp_path, monkeypatch, sf=FakeSf(logged_in=(), aliases={}, login_as=STAFF_USER))
     code, out = login(work, data, sf, capsys, "manager")
     assert code == 1 and STAFF_USER in out and "log out of Salesforce in that browser" in out and "--browser" in out
+    assert "wrong-user" in out  # the word the skill and the guide go by
 
 
 def test_login_port_in_use(work, data, tmp_path, monkeypatch, capsys):
@@ -785,9 +796,90 @@ def test_login_port_in_use(work, data, tmp_path, monkeypatch, capsys):
 
 def test_login_timeout(work, data, tmp_path, monkeypatch, capsys):
     sf = world(work, data, tmp_path, monkeypatch, sf=FakeSf(logged_in=(), aliases={}))
-    sf.login_error = (-1, {"name": "Timeout", "message": "sf did not answer in 330 s (ETIMEDOUT)"})
+    sf.login_error = sf_error("AuthTimeoutError", "The authentication session timed out. Please try again.")
     code, out = login(work, data, sf, capsys)
-    assert code == 1 and "no login within 5 minutes; run it again" in out
+    assert code == 1 and "no login within 8 minutes; run it again" in out
+    # make_runner's own: a CLI that starts or ends slowly is not a person who was late
+    sf.login_error = (-1, {"name": "Timeout", "message": "sf did not answer in 530 s (ETIMEDOUT)"})
+    code, out = login(work, data, sf, capsys)
+    assert code == 1 and "did not end the login in 530 s" in out and "no login within" not in out
+
+
+def test_login_port_in_use_in_the_words_of_the_pinned_cli(work, data, tmp_path, monkeypatch, capsys):
+    sf = world(work, data, tmp_path, monkeypatch, sf=FakeSf(logged_in=(), aliases={}))
+    sf.login_error = sf_error("PortInUseError", "Cannot start the OAuth redirect server on port 1717.")
+    code, out = login(work, data, sf, capsys)
+    assert code == 1 and "another Salesforce login is open" in out and "PortInUseError" not in out
+
+
+def test_the_login_time_is_the_one_the_person_is_told():
+    """setup.LOGIN_MINUTES is the number; the skill and the guide repeat it, and the skill's Bash timeout covers the
+    whole command (Claude Code allows 600 s at most)."""
+    skill = (ROOT / "skills" / "i18n-setup" / "SKILL.md").read_text(encoding="utf-8")
+    step = skill.split("- `login --role R`")[1].split("- `language --role R`")[0]
+    assert re.findall(r"(\d+) minutes", step) == [str(setup.LOGIN_MINUTES)]
+    assert re.findall(r"timeout (\d+) ms", step) == ["600000"] and setup.LOGIN_TOTAL_S < 600
+    assert setup.LOGIN_CHECK_S + setup.LOGIN_TIMEOUT_S < setup.LOGIN_TOTAL_S
+    guide = (ROOT / "docs" / "getting-started.md").read_text(encoding="utf-8")
+    lines = [line for line in re.sub(r"\n +", " ", guide).splitlines() if re.search(r"\blogins?\b", line, re.I)]
+    told = [n for line in lines for n in re.findall(r"(\d+) minutes", line)]
+    assert told == [str(setup.LOGIN_MINUTES)] * 4
+
+
+class SlowSf(FakeSf):
+    """Every sf call takes `seconds` on a clock of its own (nothing waits), and is cut at its timeout as make_runner
+    does; the browser login takes `browser` seconds. `now` is when the last call ended."""
+
+    def __init__(self, monkeypatch, seconds, browser=0, **kwargs):
+        super().__init__(**kwargs)
+        self.now, self.seconds, self.browser = 0.0, seconds, browser
+        monkeypatch.setattr(setup, "time", SimpleNamespace(monotonic=lambda: self.now, sleep=self.wait))
+
+    def wait(self, seconds):
+        self.now += seconds
+
+    def factory(self, sf_command, timeout=None, data_dir=None, extra_env=None):
+        super().factory(sf_command, timeout, data_dir, extra_env)
+
+        def run(args):
+            takes = self.browser if args[:3] == ["org", "login", "web"] else self.seconds
+            self.wait(min(takes, timeout))
+            if takes > timeout:
+                self.calls.append(list(args))
+                return -1, {"name": "Timeout", "message": f"sf did not answer in {timeout} s (ETIMEDOUT)"}
+            return self.run(args)
+
+        return run
+
+
+def opened(sf):
+    return any(c[:3] == ["org", "login", "web"] for c in sf.calls)
+
+
+def test_a_slow_login_ends_within_the_skills_timeout_and_says_the_login_is_saved(work, data, tmp_path, monkeypatch, capsys):
+    """The worst case: the checks and the browser take all they may, and the check after them gets no answer."""
+    sf = world(work, data, tmp_path, monkeypatch, sf=SlowSf(
+        monkeypatch, 22, setup.LOGIN_TIMEOUT_S, logged_in=(), aliases={}, login_as=MANAGER_USER))
+    code, out = login(work, data, sf, capsys)
+    assert opened(sf) and setup.LOGIN_TIMEOUT_S < sf.now <= setup.LOGIN_TOTAL_S
+    assert code == 1 and "the login is saved, but its check got no answer" in out and "run setup doctor" in out
+
+
+@pytest.mark.parametrize("aliases", [{}, {"other": MANAGER_USER}])
+def test_a_login_whose_checks_take_too_long_opens_no_browser(work, data, tmp_path, monkeypatch, capsys, aliases):
+    """Without a login, and with one under another alias (the check after `alias set` is the slow one)."""
+    sf = world(work, data, tmp_path, monkeypatch, sf=SlowSf(
+        monkeypatch, 23 if not aliases else 14, logged_in=set(aliases.values()), aliases=aliases, login_as=MANAGER_USER))
+    code, out = login(work, data, sf, capsys)
+    assert code == 1 and "no browser was opened. Run it again" in out and "Log in as" not in out
+    assert not opened(sf) and sf.now <= setup.LOGIN_CHECK_S
+
+
+def test_a_line_is_out_before_the_command_goes_on():
+    """`login` prints, then waits for minutes: a buffered line would show only at the end."""
+    code = "import os\nfrom certinia_i18n_explorer import setup\nsetup.say('Log in as'); os._exit(0)"
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, encoding="utf-8")
+    assert done.returncode == 0 and done.stdout == "Log in as\n"
 
 
 def test_login_failure_shows_the_masked_first_line_only(work, data, tmp_path, monkeypatch, capsys):

@@ -187,5 +187,6 @@ written anywhere else.
   the order of the commands and asks the person before the ones that change Claude Code's files or remove logins
   (`setup logout` itself does not ask). `doctor` is read only and prints no token, login link or sf output. `login`
   reuses an existing login of the same user, else opens the browser; it stops without one when a login would not
-  help (an inactive user, for one);
+  help (an inactive user, for one). `LOGIN_MINUTES` is the person's time; the checks around the browser are cut so that
+  the command ends within the Bash tool's 600 s;
   `logout` removes the local logins only (it does not revoke them at Salesforce).
